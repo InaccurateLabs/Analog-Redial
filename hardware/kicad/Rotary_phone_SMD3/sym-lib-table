@@ -1,5 +1,0 @@
-(sym_lib_table
-	(version 7)
-	(lib (name "MajorHack_Symbol_Library") (type "KiCad") (uri "${KIPRJMOD}/MajorHack_Symbol_Library.kicad_sym") (options "") (descr "Project symbols"))
-	(lib (name "JLCImport") (type "KiCad") (uri "${KIPRJMOD}/JLCImport.kicad_sym") (options "") (descr ""))
-)
