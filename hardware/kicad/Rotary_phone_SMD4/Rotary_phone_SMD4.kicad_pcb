@@ -1957,7 +1957,7 @@
 			)
 		)
 	)
-	(footprint "MajorHack:AG1171_SIL"
+	(footprint "Custom:AG1171_SIL"
 		(locked yes)
 		(layer "F.Cu")
 		(uuid "18f4d573-7b25-43b8-a468-1b2954354a4b")
@@ -2576,7 +2576,7 @@
 			)
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/MajorHack.3dshapes/AG1171.step"
+		(model "${KIPRJMOD}/../libraries/Custom.3dshapes/AG1171.step"
 			(offset
 				(xyz 31.25 4.3 0)
 			)
@@ -5301,7 +5301,7 @@
 			(uuid "5e1f7a90-d36a-42ed-a663-08261f999a5b")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -9132,7 +9132,7 @@
 			(uuid "32d9e10a-57b7-45d5-8dff-8b37976b636d")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/TF-01A.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/TF-01A.step"
 			(offset
 				(xyz 0.002223 -5.10134 0.14732)
 			)
@@ -9446,7 +9446,7 @@
 			)
 		)
 	)
-	(footprint "MajorHack:RJ12_Amphenol_87180_Horizontal"
+	(footprint "Custom:RJ12_Amphenol_87180_Horizontal"
 		(layer "F.Cu")
 		(uuid "6ca2e496-47f5-4d94-9e19-cdd1ec760ea1")
 		(at 61.07 88.46)
@@ -9953,7 +9953,7 @@
 			(uuid "4646e023-513b-4d2c-ae2c-bb5d372a6e46")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/MajorHack.3dshapes/87180-066LF.step"
+		(model "${KIPRJMOD}/../libraries/Custom.3dshapes/87180-066LF.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -13186,7 +13186,7 @@
 			(uuid "72bd05cd-c30a-424d-943d-4be0869bc87d")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4148W_C81598.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4148W_C81598.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -13507,7 +13507,7 @@
 			(uuid "9f754316-6225-4013-b0d9-a3a9ca7f6a23")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -13932,7 +13932,7 @@
 			(uuid "6bebff95-7707-4d7f-acec-c9360b0a3864")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -14529,7 +14529,7 @@
 			(uuid "a99e6946-9be3-44a2-ae6f-43deefcff714")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -15472,7 +15472,7 @@
 			)
 		)
 	)
-	(footprint "MajorHack:AG1171_SIL"
+	(footprint "Custom:AG1171_SIL"
 		(locked yes)
 		(layer "F.Cu")
 		(uuid "a985bd5f-37a9-446b-ae95-860e0d0a59ba")
@@ -16092,7 +16092,7 @@
 			)
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/MajorHack.3dshapes/AG1171.step"
+		(model "${KIPRJMOD}/../libraries/Custom.3dshapes/AG1171.step"
 			(offset
 				(xyz 31.25 4.3 0)
 			)
@@ -18471,7 +18471,7 @@
 			(uuid "95160650-b1ce-447c-b0a1-bb022c0f8d85")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -18792,7 +18792,7 @@
 			(uuid "ca4d5c39-4902-4b53-baa7-1ae43dccad71")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -19638,7 +19638,7 @@
 			(uuid "c078e060-728a-43a8-a654-e860425cd385")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)
@@ -19650,7 +19650,7 @@
 			)
 		)
 	)
-	(footprint "MajorHack:RJ12_Amphenol_87180_Horizontal"
+	(footprint "Custom:RJ12_Amphenol_87180_Horizontal"
 		(layer "F.Cu")
 		(uuid "da078ca4-a512-4df8-8ab6-176f37474c41")
 		(at 75.67 88.46)
@@ -20157,7 +20157,7 @@
 			(uuid "f87b9032-f1dc-4e2c-a710-eb2728d74d1e")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/MajorHack.3dshapes/87180-066LF.step"
+		(model "${KIPRJMOD}/../libraries/Custom.3dshapes/87180-066LF.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -23522,7 +23522,7 @@
 			(uuid "8b98fd14-da00-4ce0-935e-9072a003ec47")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4148W_C81598.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4148W_C81598.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -24119,7 +24119,7 @@
 			(uuid "6f7dacb0-c465-40bb-9d8f-f28a8c2ec175")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/_restore_backup_2026-08-30T20-24-25-026/JLCImport.3dshapes/1N4007W_C18199088.step"
+		(model "${KIPRJMOD}/../libraries/JLCImport.3dshapes/1N4007W_C18199088.step"
 			(offset
 				(xyz 0 0 -0.09)
 			)

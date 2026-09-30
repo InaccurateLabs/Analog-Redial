@@ -451,7 +451,7 @@
 		)
 	)
 	(embedded_fonts no)
-	(model "${KIPRJMOD}/MajorHack.3dshapes/AG1171.step"
+	(model "${KIPRJMOD}/../libraries/Custom.3dshapes/AG1171.step"
 		(offset
 			(xyz 31.25 4.3 0)
 		)

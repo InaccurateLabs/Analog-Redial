@@ -357,7 +357,7 @@
 				)
 			)
 		)
-		(property "Footprint" "MajorHack:AG1171_SIL"
+		(property "Footprint" "Custom:AG1171_SIL"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -691,7 +691,7 @@
 				(justify bottom)
 			)
 		)
-		(property "Footprint" "MajorHack:WM8731_SSOP-28"
+		(property "Footprint" "Custom:WM8731_SSOP-28"
 			(at 0 0 0)
 			(show_name no)
 			(do_not_autoplace no)
