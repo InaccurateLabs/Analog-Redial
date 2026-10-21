@@ -8,37 +8,41 @@ capacitors and diodes). You add the larger through-hole parts with a soldering i
 
 <table>
   <tr>
-    <td width="50%"><img src="pics/v6_board_front.png" alt="The Analog Redial board"></td>
+    <td width="50%"><img src="pics/V5_board_front.png" alt="The Analog Redial v5 board"></td>
     <td width="50%"><img src="../docs/assets/photo-placeholder.svg" alt=" (photo coming soon)"></td>
   </tr>
   <tr>
-    <td align="center">Analog Redial V6 top</td>
+    <td align="center">Analog Redial v5 top</td>
     <td align="center">V5 with SMT components only</td>
   </tr>
 </table>
 
 ## Which board
 
-| | **v4** (SMD4) | **v5** (SMD5) |
-|---|---|---|
-| Status | **Proven.** Built and in daily use | **Working.** First boards bench-tested; adds Bluetooth and the clone-module option |
-| Microcontroller | ESP32-C6-DevKitC-1 | ESP32-C6-DevKitC-1, or a cheaper 30-pin clone |
-| Phone lines | 1 or 2 | 1 or 2 |
-| microSD | Single-line build | Single-line build |
-| Bluetooth | No | Header for the Bluetooth companion |
-| Size | 110 × 54 mm | 115 × 54 mm |
-| Reference | [Board reference (v4)](hardware-smd4.md) | [Board reference (v5)](hardware-smd5.md) |
-| KiCad project | [`Analog Redial v4`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v4) | [`Analog Redial v5`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v5) |
+| | **v4** (SMD4) | **v5** (SMD5) | **v6** (SMD6) |
+|---|---|---|---|
+| Status | **Proven.** Built and in daily use | **Working, and the one to build.** First boards bench-tested; adds Bluetooth and the clone-module option | **Next generation, in progress.** Not built or tested yet, and the design may still change |
+| Microcontroller | ESP32-C6-DevKitC-1 | ESP32-C6-DevKitC-1, or a cheaper 30-pin clone | Same as v5; the clone footprint is corrected |
+| Phone lines | 1 or 2 | 1 or 2 | 1 or 2 |
+| microSD | Single-line build | Single-line build | Single-line build |
+| Bluetooth | No | Header for the Bluetooth companion | Header for the Bluetooth companion |
+| Size | 110 × 54 mm | 115 × 54 mm | not final |
+| Reference | [Board reference (v4)](hardware-smd4.md) | [Board reference (v5)](hardware-smd5.md) | none yet |
+| KiCad project | [`Analog Redial v4`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v4) | [`Analog Redial v5`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v5) | [`Analog Redial v6`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v6) (work in progress) |
 
 **v4** has the longest track record; **v5** adds the Bluetooth header and takes a cheaper clone ESP32 module. Both take the same parts, so the parts list and
 assembly guide cover either one.
+
+> **Build v5 for now.** The **v6** design files are in the repository, but no v6 board has been built
+> or tested yet. Treat them as a work in progress: don't order v6, and expect it to change. This page
+> will say so here when v6 has been tested.
 
 > ⚠️ **v5 board error with the 30-pin clone module: read before soldering.** On the v5 PCB the clone's
 > **bottom-right 5V pin** is wired to **GND** (the footprint is wrong for the clone's pinout). If you fit a
 > clone, **take that pin out**: cut it off the module, or leave it unsoldered, so it doesn't connect to the
 > board at all. The **bottom-left 5V pin** is then the module's only 5 V connection, and it is enough. Left
 > in, the pin shorts the 5 V rail to ground. With the power off, check with a meter that the 5 V pin has no
-> continuity to ground. The genuine 32-pin DevKitC-1 is not affected. The next board revision (v6) fixes the footprint.
+> continuity to ground. The genuine 32-pin DevKitC-1 is not affected. The next-generation board (v6) fixes the footprint, but it is still in progress and untested: build v5 for now.
 
 
 ## Three ways to get one
