@@ -216,30 +216,30 @@ Going further: [VoIP setup](docs/voip-setup.md) ·
 
 Other open-source projects that bring old phones back to life:
 
-| | [Analog Redial](https://github.com/InaccurateLabs/Analog-Redial) | [RotaryCell](https://github.com/fregacmols/RotaryCell) | [weeBell](https://github.com/danjulio/weeBell_hardware) | [Blue Pot](https://github.com/danjulio/blue_pot) | [1dcoinctrl](https://github.com/hharte/1dcoinctrl) |
-|---|---|---|---|---|---|
-| **What it is** | Standalone phone system | Cellular conversion | Bluetooth adapter | Bluetooth adapter | Payphone coin controller |
-| **MCU** | ESP32-C6 | ESP32 (LilyGO) | ESP32 (gCore) | Teensy 3.2 | PIC18F |
-| **SLIC** | AG1171 | AG1171 | AG1171 | AG1171 | — |
-| **Codec** | ES8388 | Passive | ES8388 | — | — |
-| **Custom PCB** | ✅ | ✅ | ✅ | Prototype | ✅ |
-| **Rotary dial** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Touch-tone (DTMF)** | ✅ | ❌ | ✅ | ✅ | ❌ |
-| **VoIP / SIP** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Bluetooth calling** | ✅ | ❌ | ✅ | ✅ | ❌ |
-| **Cellular (SIM)** | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **Web UI** | ✅ | ✅ Maintenance | ❌ LCD only | ❌ Serial only | ❌ |
-| **Answering machine** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Two phone lines** | ✅ +$10 | ❌ | ❌ | ✅ Up to 3 | ✅ Up to 4 |
-| **Offline phone-to-phone** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Dial codes & actions** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Home automation** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Payphone coin support** | In progress | ❌ | ❌ | ❌ | ✅ +/-130 V |
-| **OTA firmware update** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Battery powered** | ❌ | ✅ | ✅ | ❌ | ❌ |
-| **Approx. cost** | **~$37** (+$15 BT) | **~$60** + SIM | **~$60** kit | **~$50** est. | **~$50-80** est. |
-| **License** | MIT | MIT | CC0 | — | MIT |
-| **GitHub stars** | — | 196 | 18 | 32 | 75 |
+| | [Analog Redial](https://github.com/InaccurateLabs/Analog-Redial) | [RotaryCell](https://github.com/fregacmols/RotaryCell) | [weeBell](https://github.com/danjulio/weeBell_hardware) | [1dcoinctrl](https://github.com/hharte/1dcoinctrl) |
+|---|---|---|---|---|
+| **What it is** | Standalone phone system | Cellular conversion | Bluetooth adapter | Payphone coin controller |
+| **MCU** | ESP32-C6 | ESP32 (LilyGO) | ESP32 (gCore) | PIC18F |
+| **SLIC** | AG1171 | AG1171 | AG1171 | — |
+| **Codec** | ES8388 | Passive | ES8388 | — |
+| **Custom PCB** | ✅ | ✅ | ✅ | ✅ |
+| **Rotary dial** | ✅ | ✅ | ✅ | ✅ |
+| **Touch-tone (DTMF)** | ✅ | ❌ | ✅ | ❌ |
+| **VoIP / SIP** | ✅ | ❌ | ❌ | ❌ |
+| **Bluetooth calling** | ✅ | ❌ | ✅ | ❌ |
+| **Cellular (SIM)** | ❌ | ✅ | ❌ | ❌ |
+| **Web UI** | ✅ | ✅ Maintenance | ❌ LCD only | ❌ |
+| **Answering machine** | ✅ | ❌ | ❌ | ❌ |
+| **2nd phone line** | ✅ +$10 | ❌ | ❌ | ✅ Up to 4 |
+| **Offline phone-to-phone** | ✅ | ❌ | ❌ | ❌ |
+| **Dial codes & actions** | ✅ | ❌ | ❌ | ❌ |
+| **Home automation** | ✅ | ❌ | ❌ | ❌ |
+| **Payphone coin support** | In progress | ❌ | ❌ | ✅ +/-130 V |
+| **OTA firmware update** | ✅ | ✅ | ❌ | ❌ |
+| **Battery powered** | USB-C power bank | ✅ | ✅ | ❌ |
+| **Approx. cost** | **~$37** (+$15 BT) | **~$60** + SIM | **~$60** shield + gCore (~$80-100) | **~$50-80** est. |
+| **License** | MIT | MIT | CC0 | MIT |
+| **GitHub stars** | — | 196 | 18 | 75 |
 
 **RotaryCell** puts a cellular modem (LilyGO T-SIM7670G) and an AG1171
 inside a rotary phone, turning it into a standalone battery-powered cell
@@ -248,14 +248,15 @@ with an illustrated build guide and multiple documented builds. The
 published BOM is ~$52 for the core parts (LilyGO $29, PCBs $9, AG1171
 $8.50, battery $5) plus a SIM card with ongoing service.
 
-**weeBell** and **Blue Pot** are both by [danjulio](https://github.com/danjulio).
-They pair a phone to your cellphone via Bluetooth (the phone becomes a
-handset). weeBell uses the same ES8388 codec as Analog Redial and is
+**weeBell** by [danjulio](https://github.com/danjulio) pairs a phone to
+your cellphone via Bluetooth (the phone becomes a handset). It uses the
+same ES8388 codec as Analog Redial, and the gCore it runs on brings a large
+display. The POTS shield is
 [available assembled on Tindie](https://www.tindie.com/products/30895/)
-for about $60 (gCore + POTS shield kit; add an 18650 battery).
-Blue Pot is an earlier prototype on a Teensy 3.2; its cost is estimated
-at ~$50 (Teensy ~$24, BM64 ~$13, AG1171 $8.50, PCB + passives ~$5) but
-the Teensy 3.2 is discontinued, making new builds difficult.
+for about $60, but it also needs a [gCore](https://www.tindie.com/products/29204)
+(ESP32 board with a 480 × 320 display, roughly $80-100) and an 18650
+battery, so a complete build costs well over $140. weeBell replaces
+danjulio's earlier Teensy-based Blue Pot.
 
 **1dcoinctrl** by [hharte](https://github.com/hharte) is a coin-line
 controller for Western Electric 1D/2D "dumb" payphones. It generates
