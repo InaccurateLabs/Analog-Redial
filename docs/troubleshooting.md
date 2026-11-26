@@ -35,7 +35,8 @@ Also use this list if the bell only rings weakly.
 7. **Check the ringer's wiring.** Unplug the phone and trace the ringer's coil and
    capacitor back to the line cord. They should connect across the two line wires.
    Party-line phones often connected one side to a separate ground wire instead,
-   and that wire isn't connected on a two-wire line.
+   and that wire isn't connected on a two-wire line. A phone with a third "bell" wire
+   needs a capacitor added: see [three-wire phones](three-wire-phones.md).
 8. **Check the mechanics.** Flick the clapper by hand: it should swing freely and
    hit both gongs. Gongs are often mounted off-centre, so loosening one and turning
    it changes the gap.
