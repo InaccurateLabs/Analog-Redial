@@ -73,9 +73,9 @@ third wire is just a link, so wire it as the phone's own diagram says.
 sees the 48 V line plus ringing. A value of roughly **1 to 2 µF** is typical. A film capacitor
 is the safe choice, and an easy one to buy: 1 µF polyester film capacitors rated 250 V DC
 usually have leads 15 mm apart and a body about 18 mm long (for example the EPCOS B32522,
-KEMET R60 and Würth 890273425007CS series: check the datasheet for the size of the one you pick). Ceramic capacitors rated
-250 V mostly come in values well under 1 µF in small packages (the largest I found were about
-220 nF), which is too small for a bell, so a film capacitor is the practical choice.
+KEMET R60 and Würth 890273425007CS series: check the datasheet for the size of the one you pick). Ceramic capacitors rated 250 V in
+small surface-mount sizes (1206, 1210) stop at about 220 nF, which is too small for a bell, so a
+film capacitor is the practical choice.
 
 **The capacitor also sets how loud the bell is.** At the board's 20 Hz ring, a 1 µF capacitor has an
 impedance of about 8,000 ohms and a 2 µF one about 4,000 ohms, which is more than the bell coil
