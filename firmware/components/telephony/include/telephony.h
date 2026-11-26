@@ -19,6 +19,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* The wrong-number message ("We're sorry, the number you dialed ..."): its text is edited on the
+ * Dial Codes tab, and a copy made from the default text is built into every image. It plays after
+ * the intercept tone (tones.h) when a dialed number can't be completed. */
+#define WRONG_NUMBER_CLIP "wrong_number.wav"
+#define WRONG_NUMBER_DEFAULT_TEXT \
+    "We're sorry. The number you dialed is not in service. Please hang up and try again."
+
 #ifdef __cplusplus
 extern "C" {
 #endif

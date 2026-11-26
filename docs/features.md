@@ -73,7 +73,7 @@ Legend: ✅ working · 🧪 experimental, off by default · 🔜 coming soon · 
 | **Language** | ✅ | One language for the whole phone, set at setup time — no in-use switching. UI string translations are plumbed in (`i18n_str()`) but only English ships; the language picker greys out any language without a translation file on the board |
 | **Digit readback on/off** | ✅ | Explicit setting (dial 821/822). Each dialled digit is spoken from the bundled `0.wav`..`9.wav`, or a touch-tone burst if those are missing |
 | **Pi (dial 314)** | ✅ | Reads "three point one four one five..." aloud, 3 and the first 100 decimals, one digit clip at a time after a one-second pause, with a short breath after every 5 digits (about 50 seconds in all). A built-in code (recodable under Dial Codes); hang up to stop |
-| **Wrong-number handling** | ✅ | Unmatched 3+ digits → reorder tone for 3 s, then dial tone |
+| **Wrong-number handling** | ✅ | A number that can't be completed plays three rising "intercept" tones, then a spoken message (`wrong_number.wav`, default "We're sorry. The number you dialed is not in service. Please hang up and try again."; edit the text on the Dial Codes tab), then fast busy until you hang up. With no message on the board: reorder tone for 3 s, then dial tone |
 | **VoIP outbound (555-xxxx)** | ✅ | Embedded SIP UA + RTP/G.711; digest auth |
 | **VoIP inbound** | ✅ | Inbound INVITE rings the line; answer on off-hook |
 | **VoIP setup (Settings → VOIP)** | ✅ | Automatic: claim a number from the [VoIP provisioner](https://github.com/InaccurateLabs/Analog-Redial/blob/main/server/voip-provisioner/README.md) running next to Asterisk (HMAC-signed requests, per-board tokens). By hand: a web form plus a downloadable Asterisk setup script |

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regenerates the spoken clips baked into every build (firmware/assets/): operator.wav, operator_2line.wav,
-record_prompt.wav, timer_prompt.wav, msg_none.wav, msg_next.wav, msg_menu.wav, msg_menu_last.wav, am_greeting.wav, jenny.wav and the digit clips 0-9 and point.
+record_prompt.wav, timer_prompt.wav, msg_none.wav, msg_next.wav, msg_menu.wav, msg_menu_last.wav, am_greeting.wav, wrong_number.wav, jenny.wav and the digit clips 0-9 and point.
 
   ./gen_bundled_audio.py                 # all of them, in the default voice (Kokoro af_sarah)
   ./gen_bundled_audio.py --only operator.wav 3.wav
@@ -34,6 +34,8 @@ PROMPTS = {  # name -> (text, format)
                            "Or dial 8 4 6 for a timer. For other features and settings, refer to phone dot local.", "ulaw"),
     "record_prompt.wav": ("Record your message after the beep, then hang up.", "ulaw"),
     "am_greeting.wav": ("Leave a message after the beep.", "ulaw"),
+    # Plays after the three-tone intercept sound (synthesized in the firmware, components/tones).
+    "wrong_number.wav": ("We're sorry. The number you dialed is not in service. Please hang up and try again.", "ulaw"),
     "timer_prompt.wav": ("How many minutes for the timer?", "ulaw"),
     "timer_done.wav": ("Your timer is done.", "ulaw"),
     "alarm_prompt.wav": ("What time should the alarm ring? Dial four digits: the hour, then the minutes, on a 24 hour clock.", "ulaw"),

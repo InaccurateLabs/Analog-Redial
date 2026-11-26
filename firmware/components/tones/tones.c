@@ -219,6 +219,9 @@ void progress_tone_start(progress_tone_t *p, uint32_t sample_rate, call_progress
         case TONE_LOW_POWER:
             f1 = 880; f2 = 0; /* the frequency glides in progress_tone_fill() */
             break;
+        case TONE_INTERCEPT:
+            f1 = 955; f2 = 0; /* steps to 1405 then 1798 Hz in progress_tone_fill() */
+            break;
         case TONE_ANSWERING_BEEP:
             /* Continuous for its whole duration (n_phases stays 0, i.e.
              * "always on") -- telephony.c's play_transient() times the
@@ -255,6 +258,15 @@ void progress_tone_fill(progress_tone_t *p, int16_t *out, size_t n)
                 uint64_t hi = ((uint64_t)880 << 32) / p->sample_rate, lo = ((uint64_t)220 << 32) / p->sample_rate;
                 p->osc.inc[0] = (uint32_t)(hi - (hi - lo) * k / glide);
             }
+        } else if (p->kind == TONE_INTERCEPT) {
+            /* Three tones in a row (330, 330, 360 ms), then silence. The
+             * oscillator's phase increment is stepped at each boundary, so
+             * the changes are click-free. */
+            uint32_t ms = (uint32_t)((uint64_t)p->pos * 1000 / p->sample_rate);
+            int seg = ms < 330 ? 0 : ms < 660 ? 1 : 2;
+            static const uint32_t FREQ[3] = { 955, 1405, 1798 };
+            on = ms < TONE_INTERCEPT_MS;
+            p->osc.inc[0] = (uint32_t)(((uint64_t)FREQ[seg] << 32) / p->sample_rate);
         } else if (p->kind == TONE_DIAL_OUT) {
             /* three 100 ms pulses, 100 ms gaps, then steady dial tone */
             uint32_t beat = p->sample_rate / 10;

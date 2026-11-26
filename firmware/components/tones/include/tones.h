@@ -82,9 +82,15 @@ typedef enum {
      * short pulses, then settles to the normal continuous dial tone. Not
      * regionalized beyond using the region's dial frequencies. */
     TONE_DIAL_OUT,
+    /* The "intercept" tone ahead of a wrong-number message: three rising
+     * single tones, 955 / 1405 / 1798 Hz, played back to back with no gap
+     * (matched to a recording of the real thing). One-shot, TONE_INTERCEPT_MS
+     * long, then silence. Not regionalized. */
+    TONE_INTERCEPT,
 } call_progress_t;
 
 #define TONE_LOW_POWER_MS 2900
+#define TONE_INTERCEPT_MS 1020
 
 /* A cadence is an alternating on/off/on/off/... sequence of phase lengths
  * (ms) that repeats; n_phases == 0 means continuous (always on, e.g. most

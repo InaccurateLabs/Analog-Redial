@@ -1,7 +1,7 @@
 # firmware/assets/ — bundled audio (baked in at build/flash time)
 
 The files listed in `BUNDLED_AUDIO` in `firmware/main/CMakeLists.txt` —
-**`operator.wav`, `record_prompt.wav`, `timer_prompt.wav`, `timer_done.wav`, `alarm_prompt.wav`, `alarm_done.wav`, `am_greeting.wav`, `dialup.wav` and
+**`operator.wav`, `record_prompt.wav`, `timer_prompt.wav`, `timer_done.wav`, `alarm_prompt.wav`, `alarm_done.wav`, `am_greeting.wav`, `wrong_number.wav`, `dialup.wav` and
 `jenny.wav` and the spoken digits `0.wav`-`9.wav` and `point.wav`, nothing else** — get
 baked into a **read-only-in-spirit `bundled` SPIFFS partition** at build time
 and flashed alongside the firmware image (see the `bundled` entry in
@@ -44,6 +44,8 @@ Plays before the beep when you dial `211`.
 **`alarm_prompt.wav`** and **`alarm_done.wav`** — "What time should the alarm ring? Dial four digits: the hour, then the minutes, on a 24 hour clock." and "This is your alarm." for dial `256`.
 
 **`timer_done.wav`** — "Your timer is done." Plays when you answer the ringing timer.
+
+**`wrong_number.wav`** — "We're sorry. The number you dialed is not in service. Please hang up and try again." Plays after a wrong number, following the three-tone intercept sound, which the firmware makes itself (`TONE_INTERCEPT` in `components/tones`). Edit the text under Settings → Dial Codes → Wrong number.
 
 **`am_greeting.wav`** — the answering machine's default greeting, "Leave a
 message after the beep.", generated with `bringup/gen_prompt.py`. Plays on

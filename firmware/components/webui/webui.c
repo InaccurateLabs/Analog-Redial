@@ -2447,6 +2447,7 @@ static int regen_build(regen_item_t *it, int max)
     regen_add(it, &n, max, ALARM_PROMPT_NAME, ALARM_PROMPT_TEXT, false);
     regen_add(it, &n, max, ALARM_DONE_NAME, "This is your alarm.", false);
     regen_add(it, &n, max, AM_DEFAULT_GREETING_NAME, "Leave a message after the beep.", false);
+    regen_add(it, &n, max, WRONG_NUMBER_CLIP, WRONG_NUMBER_DEFAULT_TEXT, false);
 
     char lang[8];
     board_language_get(lang, sizeof(lang));
@@ -5358,6 +5359,19 @@ static int append_timer_tab(char *buf, size_t cap, int off,
     return appendf(buf, cap, off, "</div></div></div>");
 }
 
+/* Dial Codes tab: what a caller hears after dialing a number that doesn't exist. */
+static int append_wrong_number_card(char *buf, size_t cap, int off)
+{
+    off = appendf(buf, cap, off,
+        "<div class=\"card\"><h2>%s</h2><p class=\"hint\">%s</p>",
+        i18n_str("wrongnum.title", "Wrong number"),
+        i18n_str("wrongnum.hint",
+                 "Dial a number that doesn't exist and the phone plays three rising tones, then this "
+                 "message, then fast busy until you hang up."));
+    off = append_prompt_field_rows(buf, cap, off, WRONG_NUMBER_CLIP, WRONG_NUMBER_DEFAULT_TEXT, 3);
+    return appendf(buf, cap, off, "</div>");
+}
+
 static int append_record_tab(char *buf, size_t cap, int off,
                               dialplan_entry_info_t *entries, size_t n)
 {
@@ -8001,6 +8015,7 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
     else if (strcmp(tab, "dialcodes") == 0) {
         off = append_dialcodes_tab(buf, cap, off);
         off = append_operator_tab(buf, cap, off, entries, n);
+        off = append_wrong_number_card(buf, cap, off);
         off = append_record_tab(buf, cap, off, entries, n);
         off = append_timer_tab(buf, cap, off, entries, n);
         off = append_alarm_tab(buf, cap, off, entries, n);

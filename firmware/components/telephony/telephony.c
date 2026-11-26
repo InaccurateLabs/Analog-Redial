@@ -131,6 +131,7 @@ typedef struct {
     int64_t              tone_return_us; /* 0 = no auto-return */
     bool                 dialout_tone;   /* the second dial tone (after the dial-out 9) is playing */
     tel_state_t          tone_return_state;
+    uint8_t              wrong_msg;      /* wrong number: 1 = intercept tone, then the message; 2 = message playing */
     /* off-hook alert: when the current dial-tone dwell expires (0 = not
      * armed, i.e. not sitting on dial tone or the feature is disabled) */
     int64_t              offhook_alert_at_us;
@@ -413,6 +414,7 @@ static void enter_idle(int line)
     s_line[line].peer = PEER_NONE;
     s_line[line].dialing = false;
     s_line[line].dialout_tone = false;
+    s_line[line].wrong_msg = 0;
     s_line[line].tone_return_us = 0;
     dialplan_collector_reset(&s_line[line].coll);
     /* A payphone's credit lasts one pickup; coins still in the hopper go back,
@@ -452,6 +454,7 @@ static void enter_dialtone(int line)
     if (s_line[line].rb_clip) { player_stop_and_wait(line, 150); s_line[line].rb_clip = false; }
     ESP_LOGD(TAG, "line %d: %s -> DIALTONE", line, telephony_state_name(s_line[line].state));
     s_line[line].msg_active = false;
+    s_line[line].wrong_msg = 0;
     audio_tx_tone(line, TONE_DIAL);
     s_line[line].state = TEL_DIALTONE;
     s_line[line].peer = PEER_NONE;
@@ -1283,6 +1286,30 @@ static esp_err_t play_clip_any_ext_ex(int line, const char *name, bool now)
 
 static esp_err_t play_clip_any_ext(int line, const char *name) { return play_clip_any_ext_ex(line, name, false); }
 
+/* ---- wrong number ---- */
+
+/* True when a wrong-number message exists (its own, or the one baked into the build; a .wav or .mp3). */
+static bool wrong_number_clip_exists(void)
+{
+    size_t sz = 0;
+    return storage_where(WRONG_NUMBER_CLIP, &sz) != STORAGE_WHERE_NONE ||
+           storage_where("wrong_number.mp3", &sz) != STORAGE_WHERE_NONE;
+}
+
+/* A number that can't be completed: with the message, the intercept tone and then the message, then
+ * the fast-busy tone until the handset goes down; without it, 3 s of fast busy and back to dial tone. */
+static void start_wrong_number(int line)
+{
+    if (wrong_number_clip_exists()) {
+        s_line[line].wrong_msg = 1;
+        /* a little quiet after the tone, before the voice starts */
+        play_transient(line, TONE_INTERCEPT, TONE_INTERCEPT_MS + 150, TEL_REORDER, TEL_REORDER);
+    } else {
+        s_line[line].wrong_msg = 0;
+        play_transient(line, TONE_REORDER, 3000, TEL_REORDER, TEL_DIALTONE);
+    }
+}
+
 /* ---- spoken digits ---- */
 
 /* The clip for a digit ("5" -> 5.wav, "." -> point.wav). */
@@ -2027,7 +2054,7 @@ static void handle_action(int line, const dialplan_action_t *a)
         case ACT_WRONG_NUMBER:
             ESP_LOGI(TAG, "line %d: wrong number '%s'", line, s_line[line].coll.buf);
             activity_log("Line %d: wrong number '%s'", line, s_line[line].coll.buf);
-            play_transient(line, TONE_REORDER, 3000, TEL_REORDER, TEL_DIALTONE);
+            start_wrong_number(line);
             break;
     }
     dialplan_collector_reset(&s_line[line].coll);
@@ -2406,6 +2433,12 @@ static void fsm_task(void *arg)
                         } else {
                             enter_idle(e.line);
                         }
+                    } else if (s_line[e.line].state == TEL_REORDER && s_line[e.line].wrong_msg == 2) {
+                        /* The wrong-number message is over: fast busy until the handset goes down. */
+                        s_line[e.line].wrong_msg = 0;
+                        ESP_LOGI(TAG, "line %d: wrong-number message done", e.line);
+                        if (line_offhook(e.line)) play_persistent(e.line, TONE_REORDER, TEL_REORDER);
+                        else enter_idle(e.line);
                     } else if (s_line[e.line].state == TEL_TIMER_ENTRY) {
                         /* The question has been asked: wait for the minutes. */
                         s_line[e.line].timer_wait_until_us = esp_timer_get_time() + TIMER_FIRST_DIGIT_WAIT_US;
@@ -2546,6 +2579,16 @@ static void fsm_task(void *arg)
                          line, telephony_state_name(ret));
                 if (ret == TEL_DIALTONE) enter_dialtone(line);
                 else if (ret == TEL_IDLE) enter_idle(line);
+                else if (ret == TEL_REORDER && s_line[line].wrong_msg == 1) {
+                    /* The intercept tone is done: the wrong-number message, then fast busy. */
+                    s_line[line].wrong_msg = 0;
+                    if (s_line[line].state == TEL_REORDER && line_offhook(line)) {
+                        player_stop_and_wait(line, 150);   /* a digit readback may still be winding down */
+                        audio_tx_silence(line);
+                        if (play_clip_any_ext_ex(line, WRONG_NUMBER_CLIP, true) == ESP_OK) s_line[line].wrong_msg = 2;
+                        else play_persistent(line, TONE_REORDER, TEL_REORDER);
+                    }
+                }
                 else if (ret == TEL_REORDER) {
                     /* The quiet after the timer or alarm was set: still off-hook. */
                     if (s_line[line].state == TEL_REORDER) play_persistent(line, TONE_REORDER, TEL_REORDER);
