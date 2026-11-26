@@ -74,6 +74,11 @@ sees the 48 V line plus ringing. A value of roughly **1 to 2 µF** is typical. A
 is the safe choice. A ceramic one works too, but ceramic capacitors lose a good part of their
 capacitance under DC voltage, so use a larger value.
 
+**The capacitor also sets how loud the bell is.** At the board's 20 Hz ring, a 1 µF capacitor has an
+impedance of about 8,000 ohms and a 2 µF one about 4,000 ohms, which is more than the bell coil
+itself. A bigger capacitor lets more ringing current through the bell, so if a bell rings weakly,
+try a larger value before anything else.
+
 If the phone doesn't have a bell wire at all, or its bell is already wired across the two
 line wires through a capacitor, none of this applies: connect the two line wires.
 
