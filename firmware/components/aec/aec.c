@@ -177,8 +177,11 @@ esp_err_t aec_init(void)
         s_l[i].delay_samp = ms * AEC_RATE_HZ / 1000;
         reset_locked(&s_l[i]);
     }
-    for (int i = 0; i < NLINES; i++)
-        if (board_aec_on_get(i) == AEC_SAVE_VERSION) aec_set_enabled(i, true);
+    /* Never saved (a new board): ON, at the default delay. A saved Off stays off. */
+    for (int i = 0; i < NLINES; i++) {
+        uint8_t on = board_aec_on_get(i);
+        if (on == AEC_SAVE_VERSION || on == BOARD_AEC_ON_UNSET) aec_set_enabled(i, true);
+    }
     return ESP_OK;
 }
 

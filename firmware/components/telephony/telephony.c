@@ -1296,14 +1296,19 @@ static bool wrong_number_clip_exists(void)
            storage_where("wrong_number.mp3", &sz) != STORAGE_WHERE_NONE;
 }
 
-/* A number that can't be completed: with the message, the intercept tone and then the message, then
- * the fast-busy tone until the handset goes down; without it, 3 s of fast busy and back to dial tone. */
+/* A number that can't be completed. Where the region has the three-tone intercept signal it plays
+ * first; then the spoken message if there is one; then fast busy until the handset goes down. With
+ * neither tone nor message: 3 s of fast busy and back to dial tone. */
 static void start_wrong_number(int line)
 {
-    if (wrong_number_clip_exists()) {
+    bool clip = wrong_number_clip_exists();
+    if (tones_region_has_intercept()) {
         s_line[line].wrong_msg = 1;
-        /* a little quiet after the tone, before the voice starts */
-        play_transient(line, TONE_INTERCEPT, TONE_INTERCEPT_MS + 150, TEL_REORDER, TEL_REORDER);
+        /* with a message, a little quiet after the tone before the voice starts */
+        play_transient(line, TONE_INTERCEPT, TONE_INTERCEPT_MS + (clip ? 150 : 0), TEL_REORDER, TEL_REORDER);
+    } else if (clip) {
+        s_line[line].wrong_msg = 1;
+        play_transient(line, TONE_NONE, 100, TEL_REORDER, TEL_REORDER);
     } else {
         s_line[line].wrong_msg = 0;
         play_transient(line, TONE_REORDER, 3000, TEL_REORDER, TEL_DIALTONE);

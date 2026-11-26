@@ -346,7 +346,9 @@ bool board_quiet_hours_active(void);
 uint32_t board_aec_delay_get(int line, uint32_t fallback_ms);
 esp_err_t board_aec_delay_set(int line, uint32_t ms);
 /* The web page's Enable switch, per line: 0 = off, otherwise the
- * AEC_SAVE_VERSION it was saved with (aec_init compares). 0 if never saved. */
+ * AEC_SAVE_VERSION it was saved with (aec_init compares). BOARD_AEC_ON_UNSET
+ * if never saved: a new board, which comes up with echo cancellation ON. */
+#define BOARD_AEC_ON_UNSET 0xFF
 uint8_t board_aec_on_get(int line);
 esp_err_t board_aec_on_set(int line, uint8_t version);
 

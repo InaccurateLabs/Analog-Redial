@@ -85,9 +85,13 @@ typedef enum {
     /* The "intercept" tone ahead of a wrong-number message: three rising
      * single tones, 955 / 1405 / 1798 Hz, played back to back with no gap
      * (matched to a recording of the real thing). One-shot, TONE_INTERCEPT_MS
-     * long, then silence. Not regionalized. */
+     * long, then silence. North America only (tones_region_has_intercept()). */
     TONE_INTERCEPT,
 } call_progress_t;
+
+/* True when the region's network sends the three-tone intercept signal ahead of a
+ * wrong-number message (North America's SIT). Other regions skip the tone. */
+bool tones_region_has_intercept(void);
 
 #define TONE_LOW_POWER_MS 2900
 #define TONE_INTERCEPT_MS 1020

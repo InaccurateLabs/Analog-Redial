@@ -126,6 +126,7 @@ static const tone_region_extra_t *lookup_extra(void)
     return &TONE_REGION_EXTRA_FALLBACK;
 }
 
+bool tones_region_has_intercept(void) { return strcmp(lookup_region()->code, "us") == 0; }
 const tone_cadence_t *tones_region_ring_cadence(void) { return &lookup_extra()->ring; }
 
 /* Resolves a cadence's phase lengths from ms to samples once, at

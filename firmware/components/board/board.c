@@ -950,9 +950,9 @@ esp_err_t board_aec_delay_set(int line, uint32_t ms)
 uint8_t board_aec_on_get(int line)
 {
     nvs_handle_t h;
-    if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return 0;
-    uint8_t v = 0;
-    if (nvs_get_u8(h, line == 1 ? "aec_on1" : "aec_on0", &v) != ESP_OK) v = 0;
+    if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return BOARD_AEC_ON_UNSET;
+    uint8_t v = BOARD_AEC_ON_UNSET;
+    if (nvs_get_u8(h, line == 1 ? "aec_on1" : "aec_on0", &v) != ESP_OK) v = BOARD_AEC_ON_UNSET;
     nvs_close(h);
     return v;
 }
