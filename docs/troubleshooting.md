@@ -187,6 +187,32 @@ If the signal is good, the loss is near zero, and it's still choppy, copy the Ca
 the log from Settings → Diagnostics and [open an issue](https://github.com/InaccurateLabs/Analog-Redial/issues)
 or ask in the [Discord](https://discord.gg/zEZkqfcxqE).
 
+## Improving the Wi-Fi
+
+The ESP32-C6 has a small printed antenna and a 2.4 GHz-only radio, so it's a modest Wi-Fi client. The firmware already keeps the radio at full power with power-save off, scans every channel and joins the strongest access point. Most of the remaining gain is in the surroundings and the router.
+
+**Where the board sits (usually the biggest factor)**
+- **Metal cases and phone bodies block Wi-Fi.** A board inside a metal rotary phone, payphone or steel box can lose 10 to 20 dB. If the signal is weak, test the board outside the case first. If that's the cause, put the board's antenna end near a plastic part or a gap in the case, or use an external antenna (below).
+- **Keep metal, cables and other electronics away from the antenna end** of the module, the end of the board with the zig-zag trace. On a v4 or later board the antenna end hangs off the board's edge; don't tuck it under shelves or against a wall.
+- **Height and line of sight** help more than distance. A board on a shelf by a window sees the router better than one behind a desk.
+- If you can't get above -75 dBm, a **second access point** nearer the board beats a repeater. A **Wi-Fi extender** adds a second wireless hop (see [Pages load slowly](#pages-load-slowly-or-calls-break-up)).
+
+**Router settings** (menu names are TP-Link's; others are similar)
+- **Give the board a 2.4 GHz network of its own.** A name shared with the 5 GHz band (Smart Connect) lets the router steer the board between bands, and ESP32s handle that badly. A separate 2.4 GHz name, or a 2.4 GHz guest network, avoids it. Your phones and laptops can stay on the shared name.
+- **Fixed channel 1, 6 or 11, 20 MHz wide.** An "Auto" channel can change by itself, which drops every ESP32 at once; a 40 MHz channel in a crowded building is less reliable than 20.
+- **WPA2 is the safest security.** WPA2/WPA3 mixed works, but WPA2-only is the most compatible.
+- **Wi-Fi 6 options (OFDMA, TWT)** can upset some ESP32s. Turn them off only if the board still drops out after the changes above, because they apply to every device on the router.
+- **Check for a scheduled reboot or Wi-Fi schedule** if the drop-outs happen at the same time every night.
+- **Transmit power** should be High.
+
+**On the board**
+- **Settings → Hardware → Low-power idle mode** turns on Wi-Fi power-save after a few idle minutes. Turn it off while you test: a sleeping radio is slower to answer and reads a weaker signal.
+- **Use Settings → Diagnostics → Network speed** to compare changes: the live signal meter and the ping test show whether a move or a router change helped.
+- Several boards can each remember more than one network. If a board can't reach one it joins another.
+
+**An external antenna**
+The ESP32-C6-WROOM-1**U** module has a connector (U.FL) for an external antenna in place of the printed one. A small stick-on or whip antenna on a short cable can help a lot when the board is in a metal case, because the antenna can sit outside it. It isn't a cure for a weak router signal. A 2 dBi antenna in the open gains little over the printed one; the gain is in getting the antenna out of the shadow. This board's DevKit footprint is the ESP32-C6-WROOM-1 (printed antenna), so using an external antenna means a different module or board, or adding a U.FL jack. See the [Espressif hardware design guidelines](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32c6/pcb-layout-design.html) for the antenna keep-out area.
+
 ## Pages load slowly, or calls break up
 
 Open **Settings → Diagnostics → Network speed** and press **Run test**. The board pings your router
