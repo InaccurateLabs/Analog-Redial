@@ -208,6 +208,8 @@ The ESP32-C6 has a small printed antenna and a 2.4 GHz-only radio, so it's a mod
 **On the board**
 - **Settings → Hardware → Low-power idle mode** turns on Wi-Fi power-save after a few idle minutes. Turn it off while you test: a sleeping radio is slower to answer and reads a weaker signal.
 - **Use Settings → Diagnostics → Network speed** to compare changes: the live signal meter and the ping test show whether a move or a router change helped.
+- **Settings → Diagnostics → Wi-Fi history** (off by default) records the signal and the access point once a minute, and every disconnect with its reason, then draws a graph. Leave it on overnight, then look at when the signal sinks or the board drops and why ("beacon timeout" means the signal was lost; "auth" or "AP left" means the router let go). It's kept in memory, so a restart clears it; **Download CSV** saves it.
+- **Settings → Diagnostics → Wi-Fi radio options:** *20 MHz only* and *Wi-Fi 4 only (no Wi-Fi 6)*. Both are off by default. Try one at a time on a board that keeps dropping, with the history on, and compare. The board restarts when you save.
 - Several boards can each remember more than one network. If a board can't reach one it joins another.
 
 **An external antenna**

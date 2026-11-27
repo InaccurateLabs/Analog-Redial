@@ -125,6 +125,34 @@ int wifi_scan(wifi_scan_result_t *out, int max);
  * enable when nothing needs the radio to stay instantly reachable. */
 void wifi_set_power_save(bool eco);
 
+/* ---- Radio options (both off by default; take effect after a restart) ----
+ * `bw20`: use only a 20 MHz wide channel (the default lets the radio use 40 MHz when
+ * the router offers it). `no_ax`: speak only 802.11b/g/n, not Wi-Fi 6 (11ax). Either can
+ * make a flaky link steadier with a particular router. */
+void      wifi_radio_opts_get(bool *bw20, bool *no_ax);
+esp_err_t wifi_radio_opts_set(bool bw20, bool no_ax);
+
+/* ---- Wi-Fi history (off by default) ----
+ * A ring of one sample a minute (signal, channel, which access point) plus an entry
+ * for every disconnect (with its reason code) and reconnect, kept in RAM only, so a
+ * reboot clears it. For finding out when and why a board's link drops. */
+#define WIFI_HIST_CH_DOWN        0     /* a sample taken while not connected */
+#define WIFI_HIST_CH_DISCONNECT  0xFF  /* event: `a` is the reason code (uint8) */
+#define WIFI_HIST_CH_CONNECT     0xFE  /* event: `a` is the signal */
+#define WIFI_HIST_INTERVAL_S     60
+typedef struct {
+    uint32_t t_s;      /* seconds since boot */
+    uint16_t bssid;    /* last two bytes of the access point's address */
+    int8_t   a;        /* signal in dBm (a sample), or the reason code (a disconnect) */
+    uint8_t  ch;       /* channel 1..14, or one of WIFI_HIST_CH_* */
+} wifi_hist_entry_t;
+bool      wifi_history_enabled(void);
+esp_err_t wifi_history_set(bool on);       /* persisted; off frees the memory */
+void      wifi_history_clear(void);
+size_t    wifi_history_count(void);
+/* Copies up to `max` entries starting `start` entries after the oldest. */
+size_t    wifi_history_read(size_t start, wifi_hist_entry_t *out, size_t max);
+
 /* Current maximum TX power in whole dBm, or 0 if WiFi isn't running. */
 int       wifi_get_tx_power_dbm(void);
 

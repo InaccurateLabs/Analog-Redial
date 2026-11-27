@@ -6987,6 +6987,75 @@ static int append_diag_tab(char *buf, size_t cap, int off)
     /* Right of the speed test: how the last call actually arrived. */
     off = append_call_quality_card(buf, cap, off);
     off = appendf(buf, cap, off, "</div>" /* .diagrow */);
+    /* Wi-Fi radio options: for trying a steadier link with a particular router. */
+    {
+        bool bw20, no_ax;
+        wifi_radio_opts_get(&bw20, &no_ax);
+        off = appendf(buf, cap, off,
+            "<div class=\"card\"><h2>Wi-Fi radio options</h2>"
+            "<p class=\"hint\">For a board whose Wi-Fi keeps dropping. Both are off by default. Change one at a time, "
+            "turn on Wi-Fi history below, and compare. The board restarts when you save.</p>"
+            "<form method=\"POST\" action=\"/wifi_radio\" class=\"settings-form\">"
+            "<label><input type=\"checkbox\" name=\"bw20\" value=\"1\"%s> Use only 20 MHz wide channels</label><br>"
+            "<label><input type=\"checkbox\" name=\"no_ax\" value=\"1\"%s> Wi-Fi 4 only (802.11b/g/n, no Wi-Fi 6)</label><br>"
+            "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save and restart</button></div></form></div>",
+            bw20 ? " checked" : "", no_ax ? " checked" : "");
+    }
+    /* Wi-Fi history: off by default; the graph only appears once it is on. */
+    {
+        bool hon = wifi_history_enabled();
+        off = appendf(buf, cap, off,
+            "<div class=\"card\"><h2>Wi-Fi history</h2>"
+            "<p class=\"hint\">Records the signal once a minute, and every disconnect with its reason, to find "
+            "out when and why this board's Wi-Fi drops. Kept in memory only (about 15 hours, cleared by a restart). "
+            "Off by default.</p>"
+            "<form method=\"POST\" action=\"/wifi_history\" class=\"settings-form\">"
+            "<input type=\"hidden\" name=\"set\" value=\"1\">"
+            "<label><input type=\"checkbox\" name=\"on\" value=\"1\"%s> Record Wi-Fi history</label> "
+            "<button type=\"submit\">Save</button></form>", hon ? " checked" : "");
+        if (hon) {
+            off = appendf(buf, cap, off,
+                "<canvas id=\"wh-c\" style=\"width:100%%;height:200px;display:block;margin:8px 0\"></canvas>"
+                "<div class=\"statusrow\"><span class=\"label\">Summary</span><span id=\"wh-sum\">loading...</span></div>"
+                "<div class=\"statusrow\"><span class=\"label\">Access points</span><span id=\"wh-ap\">-</span></div>"
+                "<div class=\"statusrow\"><span class=\"label\">Disconnects</span><span id=\"wh-ev\">-</span></div>"
+                "<div class=\"toolbar sub\"><button type=\"button\" id=\"wh-rf\">Refresh</button> "
+                "<a class=\"button\" href=\"/api/wifi_history?csv=1\">Download CSV</a> "
+                "<form method=\"POST\" action=\"/wifi_history\" style=\"display:inline\">"
+                "<input type=\"hidden\" name=\"clear\" value=\"1\"><button type=\"submit\">Clear</button></form></div>"
+                "<script>(function(){var c=document.getElementById('wh-c');if(!c)return;"
+                "var R={1:'unspecified',2:'auth expired',3:'AP left',4:'inactivity',8:'left AP',15:'4-way handshake timeout',"
+                "200:'beacon timeout (signal lost)',201:'AP not found',202:'auth failed',204:'handshake timeout',205:'connection failed'};"
+                "var PAL=['#6b7a3a','#b0651f','#3a6b7a','#8a3a7a','#7a6b3a'];"
+                "function hm(ms){var d=new Date(ms);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}"
+                "function draw(j){var E=j.e;var base=Date.now()-j.now_up*1000;var S=E.filter(function(e){return e[1]>0&&e[1]<254;});"
+                "var dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;"
+                "var g=c.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);"
+                "var cs=getComputedStyle(document.body),fg=cs.color||'#888';"
+                "if(!E.length){document.getElementById('wh-sum').textContent='nothing recorded yet';return;}"
+                "var t0=E[0][0],t1=Math.max(j.now_up,E[E.length-1][0]);if(t1<=t0)t1=t0+60;"
+                "var L=34,B=18,T=6,Rr=6,pw=W-L-Rr,ph=H-B-T,lo=-95,hi=-30;"
+                "function X(t){return L+(t-t0)*pw/(t1-t0);}function Y(v){v=Math.max(lo,Math.min(hi,v));return T+(hi-v)*ph/(hi-lo);}"
+                "g.font='11px sans-serif';g.lineWidth=1;g.strokeStyle='rgba(128,128,128,.3)';g.fillStyle=fg;"
+                "[-30,-50,-60,-70,-75,-90].forEach(function(v){g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-Rr,Y(v));g.stroke();g.fillText(v,2,Y(v)+4);});"
+                "var n=4;for(var i=0;i<=n;i++){var t=t0+(t1-t0)*i/n;g.fillText(hm(base+t*1000),X(t)-14,H-4);}"
+                "var aps={},order=[];S.forEach(function(e){var k=('000'+e[3].toString(16)).slice(-4);if(!aps[k]){aps[k]={n:0,ch:e[1],i:order.length};order.push(k);}aps[k].n++;});"
+                "g.lineWidth=2;var prev=null;S.forEach(function(e){var k=('000'+e[3].toString(16)).slice(-4);"
+                "g.strokeStyle=PAL[aps[k].i%%PAL.length];g.fillStyle=g.strokeStyle;"
+                "if(prev&&e[0]-prev[0]<=j.interval*2.5&&prev[3]===e[3]){g.beginPath();g.moveTo(X(prev[0]),Y(prev[2]));g.lineTo(X(e[0]),Y(e[2]));g.stroke();}"
+                "else{g.beginPath();g.arc(X(e[0]),Y(e[2]),2,0,7);g.fill();}prev=e;});"
+                "var dc=0,ev=[];E.forEach(function(e){if(e[1]===255){dc++;g.strokeStyle='#c0392b';g.lineWidth=1.5;g.beginPath();g.moveTo(X(e[0]),T);g.lineTo(X(e[0]),T+ph);g.stroke();"
+                "ev.push(hm(base+e[0]*1000)+' '+(R[e[2]]||('reason '+e[2])));}});"
+                "var v=S.map(function(e){return e[2];}),mn=Math.min.apply(null,v),mx=Math.max.apply(null,v),av=Math.round(v.reduce(function(a,b){return a+b;},0)/v.length);"
+                "var down=E.filter(function(e){return e[1]===0;}).length;"
+                "document.getElementById('wh-sum').textContent=S.length?(S.length+' samples over '+Math.round((t1-t0)/60)+' min: signal '+mn+' to '+mx+' dBm, average '+av+(down?', not connected for '+down+' samples':'')):'no connected samples yet';"
+                "document.getElementById('wh-ap').innerHTML=order.map(function(k,i){return '<span style=\"color:'+PAL[i%%PAL.length]+'\">&#9632;</span> ..'+k+' (ch '+aps[k].ch+', '+aps[k].n+' samples)';}).join(' &nbsp; ')||'-';"
+                "document.getElementById('wh-ev').textContent=dc?(dc+' (red lines): '+ev.slice(-8).join('; ')):'none recorded';}"
+                "function load(){fetch('/api/wifi_history',{cache:'no-store'}).then(function(r){return r.json();}).then(draw).catch(function(){document.getElementById('wh-sum').textContent='no answer';});}"
+                "document.getElementById('wh-rf').onclick=load;load();setInterval(function(){if(!document.hidden)load();},60000);})();</script>");
+        }
+        off = appendf(buf, cap, off, "</div>");
+    }
 
 
     off = appendf(buf, cap, off, "<h2 class=\"diag-sec\" id=\"d-hw\">1 &middot; Hardware checks</h2><p class=\"hint diag-sec-hint\">The board itself: its parts and chips, the phone line ring generator, and the spare I/O pins.</p>");
@@ -8174,6 +8243,97 @@ static bool form_field(const char *body, const char *key, char *out, size_t out_
  * list plus "error":true rather than an HTTP error, so the page's JS can
  * just fall back to manual entry. */
 #define WIFI_SCAN_MAX 24
+
+static void redirect_to_referer_or(httpd_req_t *req, const char *fallback);
+
+/* ---- Wi-Fi history: GET /api/wifi_history[?csv=1], POST /wifi_history ----
+ * The recorder lives in components/wifi (off by default). JSON entries are [seconds since boot,
+ * channel, value, access point]: channel 0 = a sample while not connected, 255 = a disconnect (value is the
+ * reason code), 254 = a reconnect; otherwise a sample (value is the signal in dBm). */
+static esp_err_t wifi_history_get_handler(httpd_req_t *req)
+{
+    char q[32] = {0};
+    bool csv = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && strstr(q, "csv") != NULL;
+    uint32_t now_up = (uint32_t)(esp_timer_get_time() / 1000000);
+    time_t now = time(NULL);
+    long epoch = now > 1600000000 ? (long)now : 0;
+    char line[160];
+    if (csv) {
+        httpd_resp_set_type(req, "text/csv");
+        httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"wifi_history.csv\"");
+        httpd_resp_sendstr_chunk(req, "time,event,signal_dbm_or_reason,channel,access_point\n");
+    } else {
+        httpd_resp_set_type(req, "application/json");
+        snprintf(line, sizeof(line), "{\"on\":%s,\"now_up\":%u,\"now_epoch\":%ld,\"interval\":%d,\"e\":[",
+                 wifi_history_enabled() ? "true" : "false", (unsigned)now_up, epoch, WIFI_HIST_INTERVAL_S);
+        httpd_resp_sendstr_chunk(req, line);
+    }
+    wifi_hist_entry_t b[24];
+    size_t start = 0, n;
+    bool first = true;
+    while ((n = wifi_history_read(start, b, 24)) > 0) {
+        char out[24 * 64];
+        int o = 0;
+        for (size_t i = 0; i < n; i++) {
+            const wifi_hist_entry_t *e = &b[i];
+            if (csv) {
+                char tm[32];
+                if (epoch) {
+                    time_t t = (time_t)(epoch - (long)now_up + (long)e->t_s);
+                    struct tm lt;
+                    localtime_r(&t, &lt);
+                    strftime(tm, sizeof(tm), "%Y-%m-%d %H:%M:%S", &lt);
+                } else {
+                    snprintf(tm, sizeof(tm), "up %us", (unsigned)e->t_s);
+                }
+                const char *ev = e->ch == WIFI_HIST_CH_DISCONNECT ? "disconnect" : e->ch == WIFI_HIST_CH_CONNECT ? "connect"
+                               : e->ch == WIFI_HIST_CH_DOWN ? "down" : "sample";
+                int v = e->ch == WIFI_HIST_CH_DISCONNECT ? (int)(uint8_t)e->a : (int)e->a;
+                o += snprintf(out + o, sizeof(out) - o, "%s,%s,%d,%u,%04x\n", tm, ev, v,
+                              (e->ch == WIFI_HIST_CH_DISCONNECT || e->ch == WIFI_HIST_CH_CONNECT || e->ch == WIFI_HIST_CH_DOWN) ? 0u : e->ch,
+                              e->bssid);
+            } else {
+                int v = e->ch == WIFI_HIST_CH_DISCONNECT ? (int)(uint8_t)e->a : (int)e->a;
+                o += snprintf(out + o, sizeof(out) - o, "%s[%u,%u,%d,%u]", first ? "" : ",",
+                              (unsigned)e->t_s, e->ch, v, e->bssid);
+                first = false;
+            }
+        }
+        httpd_resp_send_chunk(req, out, o);
+        start += n;
+    }
+    if (!csv) httpd_resp_sendstr_chunk(req, "]}");
+    httpd_resp_send_chunk(req, NULL, 0);
+    return ESP_OK;
+}
+
+static esp_err_t send_reboot_page(httpd_req_t *req, const char *title, const char *body_html, bool reboot);
+
+static esp_err_t wifi_radio_post_handler(httpd_req_t *req)
+{
+    char body[96], bw[8] = {0}, ax[8] = {0};
+    READ_FORM_OR_RETURN(req, body);
+    form_field(body, "bw20", bw, sizeof(bw));
+    form_field(body, "no_ax", ax, sizeof(ax));
+    wifi_radio_opts_set(bw[0] == '1', ax[0] == '1');
+    return send_reboot_page(req, "Saved - restarting",
+        "<p>The board restarts to apply the Wi-Fi options and comes back in about 20 seconds.</p>"
+        "<meta http-equiv=\"refresh\" content=\"25;url=/settings?tab=diag\">", true);
+}
+
+static esp_err_t wifi_history_post_handler(httpd_req_t *req)
+{
+    char body[96];
+    READ_FORM_OR_RETURN(req, body);
+    char clear[8] = {0}, on[8] = {0}, set[8] = {0};
+    form_field(body, "clear", clear, sizeof(clear));
+    form_field(body, "set", set, sizeof(set));
+    form_field(body, "on", on, sizeof(on));
+    if (clear[0] == '1') wifi_history_clear();
+    else if (set[0] == '1') wifi_history_set(on[0] == '1');
+    redirect_to_referer_or(req, "/settings?tab=diag");
+    return ESP_OK;
+}
 
 /* ---- Network speed test: GET /api/ping_test ----
  * Pings the router (the station's gateway) five times from the board and reports the times, so a slow
@@ -13987,6 +14147,9 @@ esp_err_t webui_start(void)
         { .uri = "/wifi_forget",     .method = HTTP_POST, .handler = wifi_forget_handler },
         { .uri = "/api/wifi_scan",   .method = HTTP_GET,  .handler = wifi_scan_json_handler },
         { .uri = "/api/ping_test",   .method = HTTP_GET,  .handler = ping_test_handler },
+        { .uri = "/api/wifi_history", .method = HTTP_GET,  .handler = wifi_history_get_handler },
+        { .uri = "/wifi_history",    .method = HTTP_POST, .handler = wifi_history_post_handler },
+        { .uri = "/wifi_radio",      .method = HTTP_POST, .handler = wifi_radio_post_handler },
         { .uri = "/direct",          .method = HTTP_GET,  .handler = direct_handler },
         { .uri = "/ota_upload",      .method = HTTP_POST, .handler = ota_upload_handler },
         { .uri = "/ota_revert",      .method = HTTP_POST, .handler = ota_revert_handler },

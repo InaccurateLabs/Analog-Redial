@@ -12,6 +12,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
+#include "esp_timer.h"
 #include "lwip/sockets.h"
 #include <string.h>
 #include <stdio.h>
@@ -370,6 +372,150 @@ static void manager_kick(void)
     if (s_ev) xEventGroupSetBits(s_ev, EV_KICK);
 }
 
+/* ---- radio options (see wifi.h) ---- */
+void wifi_radio_opts_get(bool *bw20, bool *no_ax)
+{
+    uint8_t a = 0, b = 0;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "bw20", &a);
+        nvs_get_u8(h, "noax", &b);
+        nvs_close(h);
+    }
+    if (bw20) *bw20 = a != 0;
+    if (no_ax) *no_ax = b != 0;
+}
+
+esp_err_t wifi_radio_opts_set(bool bw20, bool no_ax)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    nvs_set_u8(h, "bw20", bw20 ? 1 : 0);
+    nvs_set_u8(h, "noax", no_ax ? 1 : 0);
+    err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
+static void apply_radio_opts(void)
+{
+    bool bw20, no_ax;
+    wifi_radio_opts_get(&bw20, &no_ax);
+    if (bw20) esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+    if (no_ax) esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+    if (bw20 || no_ax) ESP_LOGI(TAG, "radio options: %s%s", bw20 ? "20 MHz only " : "", no_ax ? "b/g/n only" : "");
+}
+
+/* ---- Wi-Fi history ----
+ * See wifi.h. One ring in RAM, allocated only while the feature is on. */
+#define HIST_N 900   /* 15 hours at one a minute, 7 KB */
+static wifi_hist_entry_t  *s_hist;
+static size_t              s_hist_head, s_hist_cnt;   /* next write slot, entries held */
+static SemaphoreHandle_t   s_hist_mu;
+static esp_timer_handle_t  s_hist_timer;
+
+static void hist_add(uint8_t ch, int8_t a, const uint8_t *bssid)
+{
+    if (!s_hist || !s_hist_mu) return;
+    wifi_hist_entry_t e = { .t_s = (uint32_t)(esp_timer_get_time() / 1000000), .a = a, .ch = ch,
+                            .bssid = bssid ? (uint16_t)((bssid[4] << 8) | bssid[5]) : 0 };
+    if (xSemaphoreTake(s_hist_mu, pdMS_TO_TICKS(50)) != pdTRUE) return;
+    if (s_hist) {
+        s_hist[s_hist_head] = e;
+        s_hist_head = (s_hist_head + 1) % HIST_N;
+        if (s_hist_cnt < HIST_N) s_hist_cnt++;
+    }
+    xSemaphoreGive(s_hist_mu);
+}
+
+static void hist_sample(void *arg)
+{
+    (void)arg;
+    wifi_ap_record_t ap;
+    if (s_connected && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) hist_add(ap.primary, ap.rssi, ap.bssid);
+    else hist_add(WIFI_HIST_CH_DOWN, 0, NULL);
+}
+
+bool wifi_history_enabled(void) { return s_hist != NULL; }
+
+static esp_err_t hist_start(void)
+{
+    if (s_hist) return ESP_OK;
+    if (!s_hist_mu) s_hist_mu = xSemaphoreCreateMutex();
+    if (!s_hist_mu) return ESP_ERR_NO_MEM;
+    wifi_hist_entry_t *m = calloc(HIST_N, sizeof(*m));
+    if (!m) return ESP_ERR_NO_MEM;
+    if (!s_hist_timer) {
+        esp_timer_create_args_t a = { .callback = hist_sample, .name = "wifi_hist" };
+        if (esp_timer_create(&a, &s_hist_timer) != ESP_OK) { free(m); return ESP_FAIL; }
+    }
+    s_hist_head = s_hist_cnt = 0;
+    s_hist = m;
+    esp_timer_start_periodic(s_hist_timer, (uint64_t)WIFI_HIST_INTERVAL_S * 1000000);
+    hist_sample(NULL);
+    return ESP_OK;
+}
+
+static void hist_stop(void)
+{
+    if (!s_hist) return;
+    if (s_hist_timer) esp_timer_stop(s_hist_timer);
+    xSemaphoreTake(s_hist_mu, portMAX_DELAY);
+    wifi_hist_entry_t *m = s_hist;
+    s_hist = NULL;
+    s_hist_head = s_hist_cnt = 0;
+    xSemaphoreGive(s_hist_mu);
+    free(m);
+}
+
+esp_err_t wifi_history_set(bool on)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "hist", on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (on) return hist_start();
+    hist_stop();
+    return ESP_OK;
+}
+
+void wifi_history_clear(void)
+{
+    if (!s_hist || !s_hist_mu) return;
+    xSemaphoreTake(s_hist_mu, portMAX_DELAY);
+    s_hist_head = s_hist_cnt = 0;
+    xSemaphoreGive(s_hist_mu);
+}
+
+size_t wifi_history_count(void) { return s_hist ? s_hist_cnt : 0; }
+
+size_t wifi_history_read(size_t start, wifi_hist_entry_t *out, size_t max)
+{
+    if (!s_hist || !s_hist_mu) return 0;
+    size_t n = 0;
+    xSemaphoreTake(s_hist_mu, portMAX_DELAY);
+    if (s_hist) {
+        size_t oldest = (s_hist_head + HIST_N - s_hist_cnt) % HIST_N;
+        for (size_t i = start; i < s_hist_cnt && n < max; i++) out[n++] = s_hist[(oldest + i) % HIST_N];
+    }
+    xSemaphoreGive(s_hist_mu);
+    return n;
+}
+
+static void hist_restore(void)
+{
+    nvs_handle_t h;
+    uint8_t on = 0;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "hist", &on);
+        nvs_close(h);
+    }
+    if (on) hist_start();
+}
+
 static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
@@ -382,6 +528,7 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
          * e.g. radio interference) apart from the AP deliberately kicking us
          * (auth/assoc codes) -- see wifi_err_reason_t in esp_wifi_types.h. */
         const wifi_event_sta_disconnected_t *d = (const wifi_event_sta_disconnected_t *)data;
+        if (d && s_connected) hist_add(WIFI_HIST_CH_DISCONNECT, (int8_t)(uint8_t)d->reason, d->bssid);
         if (s_connected) {
             ESP_LOGW(TAG, "WiFi disconnected (reason %d, RSSI %d dBm)",
                      d ? d->reason : -1, d ? d->rssi : 0);
@@ -399,6 +546,10 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
         s_connected = true;
         if (s_trying_slot >= 0) s_bad_password[s_trying_slot] = false;
         board_led_set_state(BOARD_LED_OK);
+        {
+            wifi_ap_record_t ap;
+            if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) hist_add(WIFI_HIST_CH_CONNECT, ap.rssi, ap.bssid);
+        }
         ESP_LOGI(TAG, "connected to '%s', IP=" IPSTR, s_ssid, IP2STR(&s_ip));
         if (s_ev) xEventGroupSetBits(s_ev, EV_GOT_IP);
         /* Now that the LAN is reachable, claim our mDNS name (with a collision
@@ -653,6 +804,8 @@ esp_err_t wifi_init(void)
      * host" dropouts under load -- bad for a device whose whole job is to
      * serve a web UI and (eventually) carry VoIP RTP. Keep the radio awake. */
     esp_wifi_set_ps(WIFI_PS_NONE);
+    apply_radio_opts();
+    hist_restore();
 
     /* Background SNTP client -- syncs whenever there's connectivity, no need
      * to gate this on wifi being up yet. */
