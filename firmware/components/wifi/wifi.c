@@ -194,11 +194,16 @@ esp_err_t wifi_known_remove(const char *ssid)
  *   2. The network we were last on goes first, then the rest strongest
  *      first. Each gets CONNECT_ATTEMPTS tries, with a growing pause
  *      between them (RETRY_BACKOFF_MS).
- *   3. None connected: bring up the setup AP, and rescan every
- *      FALLBACK_RESCAN_MS. When a saved network reappears (e.g. the router
- *      booted slower than we did after a power cut), connect and drop the AP.
- *      Rescans are skipped while someone is joined to the AP, because a scan
- *      briefly takes the radio off the AP's channel.
+ *   3. None connected: keep rescanning every QUIET_RESCAN_MS without a setup
+ *      AP for AP_DELAY_MS (a router rebooting shouldn't make every board
+ *      broadcast an open network), then bring up the setup AP (a board taken
+ *      somewhere its networks aren't) and rescan every FALLBACK_RESCAN_MS.
+ *      A board with no saved network at all opens the AP straight away. When
+ *      a saved network reappears, connect and drop the AP. Rescans are skipped
+ *      while someone is joined to the AP, because a scan briefly takes the
+ *      radio off the AP's channel -- but not for longer than AP_CLIENT_MAX_MS,
+ *      so a phone that auto-joined the open AP can't keep the board off its
+ *      network.
  *   4. Connected: wait for the link to drop, then start over at 1 -- which
  *      tries the same network first again.
  *
@@ -209,6 +214,9 @@ esp_err_t wifi_known_remove(const char *ssid)
 #define CONNECT_TIMEOUT_MS   15000
 #define RETRY_BACKOFF_MS     2000   /* wait 2 s before try 2, 4 s before try 3 */
 #define FALLBACK_RESCAN_MS   60000
+#define QUIET_RESCAN_MS      15000
+#define AP_DELAY_MS          120000  /* 2 min of no saved network before the setup AP */
+#define AP_CLIENT_MAX_MS     300000  /* rescan at least every 5 min even with someone on the AP */
 
 #define EV_GOT_IP  BIT0
 #define EV_DISC    BIT1
@@ -308,6 +316,7 @@ static int build_candidates(candidate_t *out, int max)
 static void manager_task(void *arg)
 {
     int scan_failures = 0;
+    int64_t fail_since_us = 0;   /* when the board last lost (or started without) a network */
     for (;;) {
         xEventGroupClearBits(s_ev, EV_KICK);
         candidate_t cand[WIFI_MAX_NETWORKS];
@@ -349,6 +358,7 @@ static void manager_task(void *arg)
         if (xEventGroupGetBits(s_ev) & EV_KICK) continue;
 
         if (connected) {
+            fail_since_us = 0;
             ap_down();
             /* Stay here until the link drops or someone changes the saved
              * networks, then go back round -- current network first. */
@@ -358,11 +368,24 @@ static void manager_task(void *arg)
             continue;
         }
 
+        /* No saved network: quietly, for a while, before opening the setup AP. */
+        int64_t now_us = esp_timer_get_time();
+        if (!fail_since_us) fail_since_us = now_us;
+        wifi_known_net_t known[WIFI_MAX_NETWORKS];
+        bool have_saved = wifi_known_list(known, WIFI_MAX_NETWORKS) > 0;
+        if (have_saved && !s_provisioning && now_us - fail_since_us < (int64_t)AP_DELAY_MS * 1000) {
+            ESP_LOGI(TAG, "no saved network yet; setup AP in %d s if none appears",
+                     (int)((AP_DELAY_MS - (now_us - fail_since_us) / 1000) / 1000));
+            xEventGroupWaitBits(s_ev, EV_KICK, pdFALSE, pdFALSE, pdMS_TO_TICKS(QUIET_RESCAN_MS));
+            continue;
+        }
         ap_up(n ? "couldn't join any saved network" : "no saved network in range");
-        /* Wait, then look again -- unless someone is using the setup AP. */
+        /* Wait, then look again -- unless someone is using the setup AP (for up to AP_CLIENT_MAX_MS). */
+        int64_t wait_start = esp_timer_get_time();
         do {
             xEventGroupWaitBits(s_ev, EV_KICK, pdFALSE, pdFALSE, pdMS_TO_TICKS(FALLBACK_RESCAN_MS));
-        } while (!(xEventGroupGetBits(s_ev) & EV_KICK) && ap_client_count() > 0);
+        } while (!(xEventGroupGetBits(s_ev) & EV_KICK) && ap_client_count() > 0 &&
+                 esp_timer_get_time() - wait_start < (int64_t)AP_CLIENT_MAX_MS * 1000);
     }
 }
 
