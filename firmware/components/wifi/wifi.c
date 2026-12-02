@@ -14,6 +14,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "lwip/sockets.h"
 #include <string.h>
 #include <stdio.h>
@@ -940,6 +941,13 @@ esp_err_t wifi_set_credentials(const char *ssid, const char *password)
     /* Make it the "current" network so the manager tries it first. */
     strncpy(s_ssid, ssid, sizeof(s_ssid) - 1);
     s_ssid[sizeof(s_ssid) - 1] = '\0';
+    if (!s_mgr_task) {
+        /* Booted into setup mode (nothing saved, or the BOOT-button AP): the connection
+         * manager, SNTP and mDNS never started. Restart to come up on the new network. */
+        ESP_LOGW(TAG, "saved '%s'; restarting to join it", ssid);
+        vTaskDelay(pdMS_TO_TICKS(500));
+        esp_restart();
+    }
     manager_kick();
     return ESP_OK;
 }

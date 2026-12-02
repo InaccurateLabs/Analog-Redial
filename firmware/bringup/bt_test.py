@@ -72,6 +72,9 @@ def find_device(name: str, seconds: int = 12) -> str | None:
 
 
 def find_audio_device(name: str, kind: str) -> int | None:
+    # PortAudio reads the device list once; refresh it, since the Bluetooth device appears after we start.
+    sd._terminate()
+    sd._initialize()
     for i, d in enumerate(sd.query_devices()):
         if name.lower() in d["name"].lower() and d[f"max_{kind}_channels"] > 0:
             return i
