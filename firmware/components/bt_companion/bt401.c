@@ -227,7 +227,9 @@ static void bt401_task(void *arg)
         if (now < next_poll) continue;
         next_poll = now + (int64_t)POLL_MS * 1000;
 
-        static const char *const startup[] = { BT401_CMD_BG_ON, BT401_CMD_QUERY_NAME, BT401_CMD_QUERY_ADDR,
+        /* Prompts off first: a later wake from sleep resets the module, and its power-up sound would play into
+         * the earpiece of whoever just lifted the handset. */
+        static const char *const startup[] = { BT401_CMD_PROMPTS_OFF, BT401_CMD_BG_ON, BT401_CMD_QUERY_NAME, BT401_CMD_QUERY_ADDR,
                                                BT401_CMD_CALLS_ON, BT401_CMD_QUERY_MODE };
         if (stage < (int)(sizeof(startup) / sizeof(startup[0]))) {
             send_line(startup[stage++], NULL);
