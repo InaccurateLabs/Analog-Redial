@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bring-up Bench</title>
+<style>
+:root{--bg:#f6f3ea;--card:#fffdf7;--fg:#2b2a26;--mute:#6f6a5c;--line:#ddd6c4;--accent:#6b7a3a;--pass:#2f7d32;--fail:#b3261e;--warn:#a86b00;--info:#4a6b8a}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1b18;--card:#262520;--fg:#ece7da;--mute:#a59f8f;--line:#3a382f;--accent:#a3b46a;--pass:#6cc070;--fail:#ef6b60;--warn:#e0a640;--info:#8fb3d6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,system-ui,sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{margin:0;font-size:20px}
+#status{color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1400px}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{margin:0 0 10px;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+button,select,input{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+button{cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.danger{border-color:var(--fail);color:var(--fail)}
+button:disabled{opacity:.45;cursor:default}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}
+td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
+td.r{font-weight:700;white-space:nowrap;width:4.5em}
+.PASS{color:var(--pass)}.FAIL{color:var(--fail)}.WARN{color:var(--warn)}.INFO,.skip{color:var(--mute)}
+tr.grp td{color:var(--mute);font-size:13px;padding-top:10px;border-top:none}
+.detail{color:var(--mute);font-size:13px}
+#log{height:420px;overflow:auto;background:#0f0f0d;color:#d7d2c3;font:12px/1.35 ui-monospace,Menlo,monospace;padding:8px;border-radius:8px;white-space:pre-wrap}
+.hint{color:var(--mute);font-size:13px;margin:6px 0}
+.wide{grid-column:1/-1}
+</style>
+</head>
+<body>
+<header><h1>Bring-up Bench</h1><span id="status">idle</span></header>
+<main>
+  <section class="card">
+    <h2>Board on USB</h2>
+    <dl id="board"><dt>Board</dt><dd>not detected yet</dd></dl>
+    <div class="row">
+      <button id="b-detect">Detect</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Run</h2>
+    <div class="row">
+      <select id="btype" title="Board type for flashing">
+        <option value="auto">Board type: detect</option>
+        <option value="smd6">v6</option><option value="smd5">v5</option>
+        <option value="smd4">v4</option><option value="smd2">v2</option>
+      </select>
+      <button class="primary" data-job="full">Flash new board and run all checks</button>
+    </div>
+    <p class="hint">Erases everything, flashes the current tree, joins the bench Wi-Fi, runs every automatic check, then uploads the prompts and clips.</p>
+    <div class="row">
+      <button data-job="checks">Run checks</button>
+      <button data-job="audio">Upload audio</button>
+      <button data-job="bluetooth">Bluetooth test</button>
+      <button data-job="confirm" title="Save the detected lines, microSD and Bluetooth module as this board's hardware">Confirm hardware</button>
+      <button data-job="save">Save results on the board</button>
+    </div>
+    <div class="row">
+      <button class="danger" id="b-ship">Reset for shipping</button>
+      <span class="hint">Erases Wi-Fi, name and all settings; uploaded audio stays.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Checks <span id="summary" class="detail"></span></h2>
+    <table id="checks"><tr><td class="detail">No checks run yet.</td></tr></table>
+  </section>
+
+  <section class="card">
+    <h2>Phone checks</h2>
+    <p class="hint">Need a phone on the line. <b>Run</b>: do the step (lift the handset, then put it down) within 15 s. <b>Ring</b> rings the phone; then answer whether it did.</p>
+    <table id="human"><tr><td class="detail">Run the checks first.</td></tr></table>
+  </section>
+
+  <section class="card wide">
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Bench settings</h2>
+    <div class="row">
+      <label>Test Wi-Fi <input id="ssid" placeholder="network name"></label>
+      <label>Password <input id="pass" type="password" placeholder="unchanged"></label>
+      <button id="b-cfg">Save</button>
+      <span class="hint">Kept in ~/.analog_redial_bench.json on this computer.</span>
+    </div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let since = 0, busy = false, cfgLoaded = false;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function post(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if (r.status === 409) alert('A job is already running.');
+}
+document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => {
+  const job = b.dataset.job;
+  if (job === 'full' && !confirm('Erase this board completely and flash it?')) return;
+  post('/api/run', {job, board: $('#btype').value});
+});
+$('#b-detect').onclick = () => post('/api/run', {job:'detect'});
+$('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };
+$('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value}); $('#pass').value=''; };
+
+function human(id, how) { post('/api/run', {job:'human', id, how}); }
+
+const BOARD_FIELDS = [['port','Port'],['mac','MAC'],['chip','Chip'],['flash','Flash'],['flash_vendor','Flash maker ID'],
+  ['type','Board type'],['pcb_hw','Hardware probe'],['lines','Lines'],['wifi','Wi-Fi'],['ip','IP']];
+
+async function tick() {
+  let s;
+  try { s = await (await fetch('/api/state?since=' + since, {cache:'no-store'})).json(); }
+  catch { $('#status').textContent = 'bench server not answering'; return; }
+  busy = s.busy;
+  $('#status').textContent = s.busy ? `${s.job}${s.step ? ' — ' + s.step : ''}` : (s.summary || 'idle');
+  document.querySelectorAll('button').forEach(b => { if (b.id !== 'b-cfg') b.disabled = busy; });
+
+  const b = s.board || {};
+  $('#board').innerHTML = Object.keys(b).length
+    ? BOARD_FIELDS.filter(([k]) => b[k] !== undefined && b[k] !== '').map(([k, l]) => `<dt>${l}</dt><dd>${esc(b[k])}</dd>`).join('')
+    : '<dt>Board</dt><dd>not detected yet</dd>';
+
+  if (s.checks.length) {
+    let html = '', grp = null;
+    for (const c of s.checks) {
+      if (c.group !== grp) { grp = c.group; html += `<tr class="grp"><td colspan="3">${esc(grp)}</td></tr>`; }
+      html += `<tr><td class="r ${esc(c.result)}">${esc(c.result)}</td><td>${esc(c.name)}</td><td class="detail">${esc(c.detail)}</td></tr>`;
+    }
+    $('#checks').innerHTML = html;
+  }
+  $('#summary').textContent = s.summary || '';
+
+  $('#human').innerHTML = s.human.length ? s.human.map(h => {
+    const ring = h.id.startsWith('ring'), confirmOnly = h.id.startsWith('dial');
+    const btns = (ring ? `<button onclick="human('${h.id}','ring')">Ring</button>` : '')
+      + (!ring && !confirmOnly ? `<button onclick="human('${h.id}','run')">Run</button>` : '')
+      + (ring || confirmOnly ? ` <button onclick="human('${h.id}','pass')">Yes</button> <button onclick="human('${h.id}','fail')">No</button>` : '');
+    return `<tr><td class="r ${esc(h.result)}">${esc(h.result)}</td><td>${esc(h.name)}</td><td>${btns}</td></tr>`;
+  }).join('') : '<tr><td class="detail">Nothing pending.</td></tr>';
+  document.querySelectorAll('#human button').forEach(x => x.disabled = busy);
+
+  if (s.log.length) {
+    const el = $('#log'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+    el.textContent += s.log.join('\n') + '\n';
+    if (atEnd) el.scrollTop = el.scrollHeight;
+  }
+  since = s.log_len;
+  if (!cfgLoaded) { $('#ssid').value = s.config.wifi_ssid; $('#pass').placeholder = s.config.has_pass ? 'saved' : 'password'; cfgLoaded = true; }
+}
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
