@@ -107,6 +107,9 @@ void bt401_get_status(bt_companion_status_t *out)
 
 /* ---- task ---------------------------------------------------------------- */
 
+static volatile int s_dac_force = -1;   /* see bt401_dac_force() */
+void bt401_dac_force(int v) { s_dac_force = v < 0 ? -1 : (v ? 1 : 0); s_dac_resync = true; }
+
 static void handle_msg(const bt401_msg_t *m, bt_call_state_t *last_call, char *last_caller)
 {
     char desc[80];
@@ -215,6 +218,7 @@ static void bt401_task(void *arg)
         portENTER_CRITICAL(&s_lock);
         bool want_dac = s_st.music || s_st.call != BT401_CALL_IDLE;
         portEXIT_CRITICAL(&s_lock);
+        if (s_dac_force >= 0) want_dac = s_dac_force == 1;
         bool resync = s_dac_resync && stage >= 4;
         if (resync) s_dac_resync = false;
         if ((want_dac != dac_on || resync) && (want_dac || stage >= 4)) {

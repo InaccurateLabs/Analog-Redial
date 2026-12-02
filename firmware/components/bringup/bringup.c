@@ -2978,6 +2978,71 @@ static int cmd_bt401_at(int argc, char **argv)
     return bt401_send_at(argv[1], argc > 2 ? atoi(argv[2]) : 1000) == ESP_OK ? 0 : 1;
 }
 
+/* ---------- Bluetooth bench test helpers (bringup/bt_test.py) ---------- */
+static int cmd_bt401_dac(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: bt401_dac <auto|on|off>\n"); return 1; }
+    int v = !strcmp(argv[1], "on") ? 1 : !strcmp(argv[1], "off") ? 0 : -1;
+    bt401_dac_force(v);
+    printf("bt401_dac: %s\n", v < 0 ? "auto" : v ? "forced on" : "forced off");
+    return 0;
+}
+
+/* Goertzel at one frequency over a diag-tap capture of line N's mic side. */
+typedef struct { float coeff, s1, s2; double energy; uint32_t n, want; volatile bool done; } tonelvl_t;
+
+static void tonelvl_tap(int line, const int16_t *x, size_t n, void *ctx)
+{
+    (void)line;
+    tonelvl_t *t = ctx;
+    if (t->done) return;
+    for (size_t i = 0; i < n && t->n < t->want; i++, t->n++) {
+        float v = x[i] / 32768.0f;
+        float s0 = v + t->coeff * t->s1 - t->s2;
+        t->s2 = t->s1; t->s1 = s0;
+        t->energy += (double)v * v;
+    }
+    if (t->n >= t->want) t->done = true;
+}
+
+static int cmd_tonelevel(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: tonelevel <hz> [ms, default 1000] [line, default 0]\n"); return 1; }
+    float hz = atof(argv[1]);
+    int ms = argc > 2 ? atoi(argv[2]) : 1000;
+    int line = argc > 3 ? atoi(argv[3]) : 0;
+    if (hz <= 0 || ms < 50 || ms > 10000 || line < 0 || line >= AUDIO_NUM_LINES) { printf("bad arguments\n"); return 1; }
+    uint32_t fs = audio_sample_rate();
+    static tonelvl_t t;
+    memset(&t, 0, sizeof(t));
+    t.coeff = 2.0f * cosf(2.0f * (float)M_PI * hz / fs);
+    t.want = (uint32_t)((uint64_t)fs * ms / 1000);
+    audio_add_diag_tap(line, tonelvl_tap, &t);
+    int64_t end = esp_timer_get_time() + (int64_t)(ms + 1000) * 1000;
+    while (!t.done && esp_timer_get_time() < end) vTaskDelay(pdMS_TO_TICKS(20));
+    audio_remove_diag_tap(line);
+    if (!t.done || t.n == 0) { printf("tonelevel: no audio captured\n"); return 1; }
+    double power = t.s1 * t.s1 + t.s2 * t.s2 - t.coeff * t.s1 * t.s2;
+    double amp = 2.0 * sqrt(power) / t.n;                 /* sine amplitude, full scale = 1 */
+    double tone_db = 20.0 * log10(amp / 1.41421356 + 1e-9);  /* as RMS dBFS */
+    double rms_db = 10.0 * log10(t.energy / t.n + 1e-18);
+    printf("tonelevel: line %d %.0f Hz %.1f dBFS, all %.1f dBFS, %lu samples\n", line, hz, tone_db, rms_db, (unsigned long)t.n);
+    return 0;
+}
+
+static int cmd_toneout(int argc, char **argv)
+{
+    if (argc < 3) { printf("usage: toneout <hz> <ms> [line, default 0] [amp 0-1, default 0.3]\n"); return 1; }
+    float hz = atof(argv[1]);
+    int ms = atoi(argv[2]);
+    int line = argc > 3 ? atoi(argv[3]) : 0;
+    float amp = argc > 4 ? atof(argv[4]) : 0.3f;
+    if (hz <= 0 || ms <= 0 || ms > 20000 || line < 0 || line >= AUDIO_NUM_LINES) { printf("bad arguments\n"); return 1; }
+    audio_tx_burst(line, hz, 0, amp, (uint32_t)ms);
+    printf("toneout: line %d %.0f Hz for %d ms\n", line, hz, ms);
+    return 0;
+}
+
 static int cmd_bt401_state(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -3265,6 +3330,9 @@ void bringup_console_start(void)
 #endif
     register_cmd("bt401_probe", "BT401: is anything answering? listens, then queries status/name/address", cmd_bt401_probe);
     register_cmd("bt401_at", "BT401: send one command: bt401_at <cmd> [listen_ms], e.g. bt401_at TS", cmd_bt401_at);
+    register_cmd("bt401_dac", "BT401 DAC for the bench test: bt401_dac <auto|on|off>", cmd_bt401_dac);
+    register_cmd("tonelevel", "Level of one frequency on a line's mic side: tonelevel <hz> [ms] [line]", cmd_tonelevel);
+    register_cmd("toneout", "Play a sine on a line: toneout <hz> <ms> [line] [amp]", cmd_toneout);
     register_cmd("bt401_state", "BT401: show decoded link/call/name state", cmd_bt401_state);
     register_cmd("bt401_dial", "BT401: place a call: bt401_dial <number>", cmd_bt401_dial);
     register_cmd("bt401_selftest", "BT401: check the protocol code on built-in lines", cmd_bt401_selftest);

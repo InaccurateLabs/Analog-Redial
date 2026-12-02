@@ -66,6 +66,10 @@ bool      bt401_music_playing(void);
  * it, the UART is owned for listen_ms and every received line is printed. */
 esp_err_t bt401_send_at(const char *cmd, int listen_ms);
 
+/* For the Bluetooth bench test (bringup/bt_test.py): -1 = normal (the DAC is on only for
+ * music or a call), 0 = force it off, 1 = force it on so a computer's audio reaches line 0. */
+void bt401_dac_force(int v);
+
 /* Is anything there? Listens for the power-up chatter (QA+/QM+), then asks for
  * the status, name and address, and says what came back. Needs the task
  * stopped (ESP_ERR_INVALID_STATE otherwise). */

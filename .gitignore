@@ -152,3 +152,4 @@ Bluetooth/BK3266_do_not_use/ToolKitV5_8_6_C_20180814/
 
 # V7 board: work in progress, kept out of the repo until it is done
 hardware/kicad/Analog Redial V7/
+firmware/bringup/bt_venv/
