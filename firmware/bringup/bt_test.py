@@ -117,7 +117,22 @@ def main() -> int:
         print(f"Board's Bluetooth name: {name}")
 
         # ---- pair and connect ----
+        def wait_connected(secs: int) -> bool:
+            for _ in range(secs):
+                if blueutil("--is-connected", addr) == "1":
+                    return True
+                time.sleep(1)
+            return False
+
         addr = find_device(name, 2)
+        if addr and blueutil("--is-connected", addr) != "1":
+            # Paired before: try that first (re-pairing a device the Mac already knows fails).
+            print(f"Connecting to {addr} (paired before) ...")
+            blueutil("--connect", addr, timeout=30)
+            if not wait_connected(10):
+                print("  that pairing doesn't work any more: forgetting it and pairing again")
+                blueutil("--unpair", addr)
+                time.sleep(2)
         if not addr or blueutil("--is-connected", addr) != "1":
             con.send("bt401_at BA06")                      # discoverable
             time.sleep(2)
@@ -127,11 +142,10 @@ def main() -> int:
                 return report(results)
             print(f"Pairing with {addr} ...")
             blueutil("--pair", addr, "0000", timeout=60)
-            blueutil("--connect", addr, timeout=30)
-        for _ in range(20):
-            if blueutil("--is-connected", addr) == "1":
-                break
-            time.sleep(1)
+            for _ in range(3):
+                blueutil("--connect", addr, timeout=30)
+                if wait_connected(10):
+                    break
         connected = blueutil("--is-connected", addr) == "1"
         results.append(("pairing", connected, addr))
         if not connected:
