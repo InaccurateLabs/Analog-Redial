@@ -33,11 +33,27 @@ tr.grp td{color:var(--mute);font-size:13px;padding-top:10px;border-top:none}
 #log{height:420px;overflow:auto;background:#0f0f0d;color:#d7d2c3;font:12px/1.35 ui-monospace,Menlo,monospace;padding:8px;border-radius:8px;white-space:pre-wrap}
 .hint{color:var(--mute);font-size:13px;margin:6px 0}
 .wide{grid-column:1/-1}
+button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-size:20px;font-weight:700;padding:12px 28px}
+#verdict{font-size:18px;font-weight:700;margin-top:8px}
+#verdict.ok{color:var(--pass)}#verdict.bad{color:var(--fail)}
 </style>
 </head>
 <body>
 <header><h1>Bring-up Bench</h1><span id="status">idle</span></header>
 <main>
+  <section class="card wide" id="top">
+    <div class="row">
+      <select id="btype2" title="Board type for flashing">
+        <option value="auto">Board type: detect</option>
+        <option value="smd6">v6</option><option value="smd5">v5</option>
+        <option value="smd4">v4</option><option value="smd2">v2</option>
+      </select>
+      <button class="big" id="b-all">Do everything</button>
+    </div>
+    <p class="hint">Erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, and if nothing failed, reset the board to factory settings, ready to ship.</p>
+    <div id="verdict"></div>
+  </section>
+
   <section class="card">
     <h2>Board on USB</h2>
     <dl id="board"><dt>Board</dt><dd>not detected yet</dd></dl>
@@ -47,7 +63,7 @@ tr.grp td{color:var(--mute);font-size:13px;padding-top:10px;border-top:none}
   </section>
 
   <section class="card">
-    <h2>Run</h2>
+    <h2>Single steps</h2>
     <div class="row">
       <select id="btype" title="Board type for flashing">
         <option value="auto">Board type: detect</option>
@@ -110,6 +126,7 @@ document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => {
   if (job === 'full' && !confirm('Erase this board completely and flash it?')) return;
   post('/api/run', {job, board: $('#btype').value});
 });
+$('#b-all').onclick = () => { if (confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) post('/api/run', {job:'all', board: $('#btype2').value}); };
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});
 $('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };
 $('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value}); $('#pass').value=''; };
@@ -141,6 +158,7 @@ async function tick() {
     $('#checks').innerHTML = html;
   }
   $('#summary').textContent = s.summary || '';
+  const v = $('#verdict'); v.textContent = s.verdict || ''; v.className = (s.verdict || '').startsWith('PASS') ? 'ok' : 'bad';
 
   $('#human').innerHTML = s.human.length ? s.human.map(h => {
     const ring = h.id.startsWith('ring'), confirmOnly = h.id.startsWith('dial');

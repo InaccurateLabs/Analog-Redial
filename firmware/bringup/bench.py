@@ -9,11 +9,14 @@ needs Local Network permission to reach the board over Wi-Fi (audio upload).
 
 The page shows the board on USB (chip, MAC, flash, board type) and has buttons for:
 
+  Do everything        the button at the top: the flash-and-check run below, the
+                       Bluetooth test when a BT401 answers, and, if nothing
+                       failed, Reset for shipping
   Flash new board and run all checks
       erase the whole flash, build and flash the current tree for the board
       type, join the bench Wi-Fi, run every automatic check (self-test, v6
       parts and J10, microSD), then generate and upload the spoken prompts and
-      clips (first_setup.py) and check them
+      (first_setup.py) and read them back
   Run checks           the automatic checks again, without flashing
   Upload audio         just the audio step
   Bluetooth test       bt_test.py: this computer pairs with the board's BT401
@@ -62,7 +65,7 @@ BT_PY = HERE / "bt_venv" / "bin" / "python"
 lock = threading.Lock()
 state: dict = {
     "busy": False, "job": "", "step": "", "log": [],
-    "board": {}, "checks": [], "human": [], "summary": "",
+    "board": {}, "checks": [], "human": [], "summary": "", "verdict": "",
 }
 
 
@@ -296,7 +299,7 @@ def audio(ip: str) -> None:
     step("Generate and upload audio")
     port = state["board"]["port"]
     rc = run([sys.executable, str(HERE / "first_setup.py"), "--port", port, "--host", ip,
-              "--only", "network", "audio", "clips", "verify"], cwd=HERE)
+              "--only", "network", "audio", "verify"], cwd=HERE)   # the clips (dialup.wav) are built in
     reach = subprocess.run(["curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}",
                             f"http://{ip}/api/status"], capture_output=True, text=True).stdout
     if reach != "200":
@@ -306,7 +309,7 @@ def audio(ip: str) -> None:
         return
     rc2 = run([sys.executable, str(HERE / "gen_prompt.py"), "--sync", ip], cwd=HERE) if rc == 0 else 1
     set_check("audio", "Spoken prompts and clips", "PASS" if rc == 0 and rc2 == 0 else "FAIL",
-              "first_setup.py audio/clips/verify, gen_prompt.py --sync", "Audio")
+              "first_setup.py audio/verify, gen_prompt.py --sync", "Audio")
 
 
 def bluetooth() -> None:
@@ -390,7 +393,33 @@ def job_full(board_choice: str) -> None:
     console(state["board"]["port"], "selftest save")
 
 
+def job_all(board_choice: str) -> None:
+    """Flash, check, upload audio, the Bluetooth test when a module answers, and, if nothing
+    failed, reset the board for shipping."""
+    job_full(board_choice)
+    with lock:
+        bt = next((c for c in state["checks"] if c["id"] == "st_btlink"), None)
+    if bt and bt["result"] == "PASS":
+        if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
+            bluetooth()
+        else:
+            set_check("bt", "Bluetooth test", "skip", "only the BT401 has a bench test", "Bluetooth")
+    with lock:
+        bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
+        state["verdict"] = ""
+    if bad:
+        with lock:
+            state["verdict"] = "FAIL: " + "; ".join(bad) + ". Not reset: fix it and run again."
+        return
+    reset_for_shipping()
+    with lock:
+        ship = next((c for c in state["checks"] if c["id"] == "ship"), None)
+        state["verdict"] = ("PASS: ready to ship (settings erased; the phone checks still need a phone)"
+                            if ship and ship["result"] == "PASS" else "FAIL: the reset for shipping didn't take")
+
+
 JOBS = {
+    "all": lambda a: job_all(a.get("board", "auto")),
     "detect": lambda a: detect(),
     "full": lambda a: job_full(a.get("board", "auto")),
     "checks": lambda a: (detect(), checks()),
@@ -402,7 +431,7 @@ JOBS = {
     "confirm": lambda a: confirm_hw(),
     "ship": lambda a: reset_for_shipping(),
 }
-LABELS = {"detect": "Detect", "full": "Flash and run all checks", "checks": "Run checks", "wifi": "Join Wi-Fi",
+LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "checks": "Run checks", "wifi": "Join Wi-Fi",
           "audio": "Upload audio", "bluetooth": "Bluetooth test", "human": "Phone check",
           "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping"}
 
@@ -412,10 +441,12 @@ def start_job(name: str, args: dict) -> str | None:
         if state["busy"]:
             return "busy"
         state.update(busy=True, job=LABELS[name], step="", summary="")
+        if name == "all":
+            state["verdict"] = ""
 
     def body():
         try:
-            if name not in ("detect", "checks", "full") and not state["board"].get("port"):
+            if name not in ("detect", "checks", "full", "all") and not state["board"].get("port"):
                 detect()
             JOBS[name](args)
             with lock:
@@ -426,7 +457,7 @@ def start_job(name: str, args: dict) -> str | None:
             with lock:
                 state["summary"] = f"{LABELS[name]}: stopped: {e}"
         finally:
-            if name in ("full", "checks", "bluetooth", "ship", "audio"):
+            if name in ("all", "full", "checks", "bluetooth", "ship", "audio"):
                 try:
                     save_results()
                 except Exception as e:
