@@ -151,6 +151,7 @@ async function tick() {
   document.querySelectorAll('button').forEach(b => { if (b.id !== 'b-cfg') b.disabled = busy; });
 
   $('#fixture').textContent = s.config.fixture_mac ? (s.fixture_port ? `Test fixture ${s.config.fixture_mac} on ${s.fixture_port}, its line ${s.config.fixture_line}` : `Test fixture ${s.config.fixture_mac}: not on USB`) : 'No test fixture set (Bench settings)';
+  if (s.config.protected && s.config.protected.length) $('#fixture').textContent += ` · never flashed or reset: ${s.config.protected.join(', ')}`;
   const b = s.board || {};
   $('#board').innerHTML = Object.keys(b).length
     ? BOARD_FIELDS.filter(([k]) => b[k] !== undefined && b[k] !== '').map(([k, l]) => `<dt>${l}</dt><dd>${esc(b[k])}</dd>`).join('')

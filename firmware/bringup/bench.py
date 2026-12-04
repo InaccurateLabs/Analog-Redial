@@ -127,20 +127,45 @@ def fixture_mac() -> str:
     return load_config().get("fixture_mac", "").upper()
 
 
+def protected_macs() -> set[str]:
+    """Boards the bench must never erase, flash or reset: the test fixture and any listed in
+    the bench settings."""
+    cfg = load_config()
+    macs = {m.strip().upper() for m in cfg.get("protected_macs", []) if m.strip()}
+    if cfg.get("fixture_mac"):
+        macs.add(cfg["fixture_mac"].strip().upper())
+    return macs
+
+
+def guard(port: str, what: str) -> None:
+    """Right before anything destructive: read the chip's own MAC and refuse a protected board."""
+    out = esptool(port, "read_mac")
+    m = re.search(r"BASE MAC: ([0-9a-f:]{17})", out) or re.search(r"MAC: ([0-9a-f:]{17})", out)
+    if not m:
+        raise RuntimeError(f"couldn't read the MAC on {port} before {what}: not going ahead")
+    mac = m.group(1).upper()
+    if mac in protected_macs():
+        raise RuntimeError(f"{port} is {mac}, a protected board (the test fixture): refusing to {what}")
+    if state["board"].get("mac") and mac != state["board"]["mac"]:
+        raise RuntimeError(f"the board on {port} is now {mac}, not the {state['board']['mac']} detected: "
+                           f"press Detect again")
+
+
 def fixture_port() -> str | None:
     fm = fixture_mac()
     return next((p for p, m in usb_boards().items() if fm and m == fm), None) if fm else None
 
 
 def the_port() -> str:
-    """The board under test: the one on USB that isn't the test fixture."""
-    fm = fixture_mac()
-    ports = [p for p, m in usb_boards().items() if not (fm and m == fm)] or \
-            [p for p in find_board_ports() if p != fixture_port()]
+    """The board under test: the one board on USB that isn't protected. Two or more: stop."""
+    prot = protected_macs()
+    boards = usb_boards()
+    ports = [p for p, m in boards.items() if m not in prot]
     if not ports:
-        raise RuntimeError("no board on USB" + (" (besides the test fixture)" if fm else ""))
+        raise RuntimeError("no board on USB" + (" besides the test fixture" if boards else ""))
     if len(ports) > 1:
-        raise RuntimeError("more than one board on USB besides the test fixture: unplug the others")
+        raise RuntimeError("more than one board on USB besides the test fixture ("
+                           + ", ".join(f"{boards[p] or '?'} on {p}" for p in ports) + "): unplug all but one")
     return ports[0]
 
 
@@ -185,6 +210,8 @@ def detect(read_firmware: bool = True) -> dict:
     b = {"port": port, "flash": flash or "?"}
     m = re.search(r"BASE MAC: ([0-9a-f:]{17})", chip)
     b["mac"] = m.group(1).upper() if m else "?"
+    if b["mac"] in protected_macs():
+        raise RuntimeError(f"{port} is {b['mac']}, the test fixture: it's never the board under test")
     m = re.search(r"Chip is (.*)", chip)
     b["chip"] = m.group(1).strip() if m else "?"
     m = re.search(r"Manufacturer: (\w+)", esptool(port, "flash_id"))
@@ -214,9 +241,11 @@ def flash(board_key: str) -> None:
     step(f"Build {board_key} ({size})")
     if run(base + ["build"]) != 0:
         raise RuntimeError("build failed")
+    guard(port, "erase it")
     step("Erase the whole flash")
     if run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "-p", port, "erase_flash"]) != 0:
         raise RuntimeError("erase failed")
+    guard(port, "flash it")
     step("Flash")
     if run(base + ["-p", port, "flash"]) != 0:
         raise RuntimeError("flash failed")
@@ -451,6 +480,7 @@ def line_test(dut_line: int) -> bool:
 
 def reset_for_shipping() -> None:
     port = state["board"]["port"]
+    guard(port, "reset it for shipping")
     step("Erase the settings (nvs partition)")
     parttool = Path(os.environ.get("IDF_PATH", "")) / "components" / "partition_table" / "parttool.py"
     if run([sys.executable, str(parttool), "--port", port, "erase_partition", "--partition-name=nvs"]) != 0:
@@ -594,7 +624,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 s = dict(state, log=state["log"][since:], log_len=len(state["log"]))
             cfg = load_config()
             s["config"] = {"wifi_ssid": cfg.get("wifi_ssid", ""), "has_pass": bool(cfg.get("wifi_pass")),
-                           "fixture_mac": cfg.get("fixture_mac", ""), "fixture_line": cfg.get("fixture_line", 1)}
+                           "fixture_mac": cfg.get("fixture_mac", ""), "fixture_line": cfg.get("fixture_line", 1),
+                           "protected": sorted(protected_macs())}
             try:
                 s["fixture_port"] = fixture_port() or ""
             except Exception:
