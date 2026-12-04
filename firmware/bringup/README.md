@@ -240,3 +240,26 @@ For an audio pass-through test use `loopback` (a DSP/I2S loopback).
 `echopulse <line> <on|off> [period_ms]` — periodic timestamped test tone
 for characterizing hybrid/line echo on real hardware (oscilloscope or ear,
 not a log-timestamp exercise). See [`../../archive/ECHO_DEBUGGING.md`](../../archive/ECHO_DEBUGGING.md).
+
+## Line-test adapter (bench.py's Line test)
+
+The bench's **Line test** uses a second board, the *test fixture* (its MAC and test line set
+under Bench settings), as the phone on one line of the board under test: off-hook, audio both
+ways (1 kHz board → fixture, 700 Hz fixture → board, each at least 15 dB above silence) and
+touch-tone digits (`159#` sent by the fixture, heard by the board's detector). **Do everything**
+runs it on line 0 when the fixture is on USB.
+
+Two line ports can't be cabled straight together: both are the exchange side, so neither draws
+loop current (nobody goes off-hook), and a ring from either would put about 70 V into the other.
+The adapter between them:
+
+| Part | Where | Why |
+|---|---|---|
+| 330 Ω, 1 W | across tip and ring, board-under-test side | its loop current: the board sees off-hook |
+| 330 Ω, 1 W | across tip and ring, fixture side | the same for the fixture's line |
+| 1 µF film, 250 V, ×2 | tip to tip, ring to ring | passes audio, blocks the two lines' DC |
+| RJ11 jack or cable, ×2 | one per side | |
+| SPST switch (optional) | in series with the board-side resistor | on-hook/off-hook by hand |
+
+The test puts both boards in test mode while it runs, so neither plays dial tone or rings. Don't
+ring either line with the adapter plugged in: the ring goes into the resistors.

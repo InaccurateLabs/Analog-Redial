@@ -57,6 +57,7 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
   <section class="card">
     <h2>Board on USB</h2>
     <dl id="board"><dt>Board</dt><dd>not detected yet</dd></dl>
+    <p class="hint" id="fixture"></p>
     <div class="row">
       <button id="b-detect">Detect</button>
     </div>
@@ -77,6 +78,8 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
       <button data-job="checks">Run checks</button>
       <button data-job="audio">Upload audio</button>
       <button data-job="bluetooth">Bluetooth test</button>
+      <select id="ltline"><option value="0">Line 0</option><option value="1">Line 1</option></select>
+      <button id="b-lt" title="The test fixture's line acts as the phone, through the line-test adapter">Line test</button>
       <button data-job="confirm" title="Save the detected lines, microSD and Bluetooth module as this board's hardware">Confirm hardware</button>
       <button data-job="save">Save results on the board</button>
     </div>
@@ -107,6 +110,8 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
     <div class="row">
       <label>Test Wi-Fi <input id="ssid" placeholder="network name"></label>
       <label>Password <input id="pass" type="password" placeholder="unchanged"></label>
+      <label>Test fixture MAC <input id="fmac" placeholder="AC:EB:E6:..." size="17"></label>
+      <label>its test line <select id="fline"><option value="0">0</option><option value="1">1</option></select></label>
       <button id="b-cfg">Save</button>
       <span class="hint">Kept in ~/.analog_redial_bench.json on this computer.</span>
     </div>
@@ -127,9 +132,10 @@ document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => {
   post('/api/run', {job, board: $('#btype').value});
 });
 $('#b-all').onclick = () => { if (confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) post('/api/run', {job:'all', board: $('#btype2').value}); };
+$('#b-lt').onclick = () => post('/api/run', {job:'linetest', line: $('#ltline').value});
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});
 $('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };
-$('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value}); $('#pass').value=''; };
+$('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value, fixture_mac:$('#fmac').value, fixture_line:$('#fline').value}); $('#pass').value=''; };
 
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
 
@@ -144,6 +150,7 @@ async function tick() {
   $('#status').textContent = s.busy ? `${s.job}${s.step ? ' — ' + s.step : ''}` : (s.summary || 'idle');
   document.querySelectorAll('button').forEach(b => { if (b.id !== 'b-cfg') b.disabled = busy; });
 
+  $('#fixture').textContent = s.config.fixture_mac ? (s.fixture_port ? `Test fixture ${s.config.fixture_mac} on ${s.fixture_port}, its line ${s.config.fixture_line}` : `Test fixture ${s.config.fixture_mac}: not on USB`) : 'No test fixture set (Bench settings)';
   const b = s.board || {};
   $('#board').innerHTML = Object.keys(b).length
     ? BOARD_FIELDS.filter(([k]) => b[k] !== undefined && b[k] !== '').map(([k, l]) => `<dt>${l}</dt><dd>${esc(b[k])}</dd>`).join('')
@@ -175,7 +182,7 @@ async function tick() {
     if (atEnd) el.scrollTop = el.scrollHeight;
   }
   since = s.log_len;
-  if (!cfgLoaded) { $('#ssid').value = s.config.wifi_ssid; $('#pass').placeholder = s.config.has_pass ? 'saved' : 'password'; cfgLoaded = true; }
+  if (!cfgLoaded) { $('#ssid').value = s.config.wifi_ssid; $('#pass').placeholder = s.config.has_pass ? 'saved' : 'password'; $('#fmac').value = s.config.fixture_mac || ''; $('#fline').value = String(s.config.fixture_line ?? 1); cfgLoaded = true; }
 }
 tick(); setInterval(tick, 1000);
 </script>

@@ -115,12 +115,32 @@ def run(cmd: list[str], cwd: Path = FIRMWARE, timeout: float = 1800) -> int:
     return p.wait()
 
 
+def usb_boards() -> dict[str, str]:
+    """{port: MAC} for every board on USB. The C6's USB serial number is its MAC, so this
+    needs no reset (esptool would restart the board)."""
+    from serial.tools import list_ports
+    return {p.device: (p.serial_number or "").upper() for p in list_ports.comports()
+            if p.vid == 0x303A and "usbmodem" in p.device or p.device.startswith("/dev/ttyACM")}
+
+
+def fixture_mac() -> str:
+    return load_config().get("fixture_mac", "").upper()
+
+
+def fixture_port() -> str | None:
+    fm = fixture_mac()
+    return next((p for p, m in usb_boards().items() if fm and m == fm), None) if fm else None
+
+
 def the_port() -> str:
-    ports = find_board_ports()
+    """The board under test: the one on USB that isn't the test fixture."""
+    fm = fixture_mac()
+    ports = [p for p, m in usb_boards().items() if not (fm and m == fm)] or \
+            [p for p in find_board_ports() if p != fixture_port()]
     if not ports:
-        raise RuntimeError("no board on USB")
+        raise RuntimeError("no board on USB" + (" (besides the test fixture)" if fm else ""))
     if len(ports) > 1:
-        raise RuntimeError("more than one board on USB: unplug the others")
+        raise RuntimeError("more than one board on USB besides the test fixture: unplug the others")
     return ports[0]
 
 
@@ -347,6 +367,88 @@ def human(cid: str, how: str) -> None:
     read_selftest(port)
 
 
+LT_DUT_HZ, LT_FIX_HZ = 1000, 700
+
+
+def tone_at(con: "PhoneConsole", hz: int, ms: int, line: int) -> float | None:
+    out = " ".join(con.send(f"tonelevel {hz} {ms} {line}", timeout_s=ms / 1000 + 4))
+    m = re.search(r"Hz (-?[\d.]+) dBFS", out)
+    return float(m.group(1)) if m else None
+
+
+def line_test(dut_line: int) -> bool:
+    """The test fixture's line (through the line-test adapter) acts as the phone on one of the
+    board's lines: off-hook, audio both ways and touch-tone digits. Returns False when it couldn't run."""
+    fport = fixture_port()
+    fline = int(load_config().get("fixture_line", 1))
+    g = f"Line {dut_line} test"
+    if not fport:
+        set_check(f"lt{dut_line}", "Line test", "skip", "no test fixture on USB (set its MAC in Bench settings)", g)
+        return False
+    port = state["board"]["port"]
+    step(f"Line test: line {dut_line} against the fixture's line {fline}")
+    with PhoneConsole(port) as dut, PhoneConsole(fport) as fix:
+        for c in (dut, fix):
+            if not c.is_alive(20):
+                raise RuntimeError("a board's console doesn't answer")
+        def status(con, line):
+            for l in con.send("status"):
+                m = re.match(rf"line {line}: state=(\S+) offhook=(\d)", l)
+                if m:
+                    return m.group(2) == "1"
+            return None
+        d_off, f_off = status(dut, dut_line), status(fix, fline)
+        log(f"  off-hook: board line {dut_line} {d_off}, fixture line {fline} {f_off}")
+        if not d_off:
+            set_check(f"lt{dut_line}_hook", "Off-hook through the adapter", "FAIL" if f_off else "skip",
+                      "the board doesn't see the adapter's loop" if f_off else
+                      "neither side is off-hook: is the adapter cable plugged in?", g)
+            return bool(f_off)
+        set_check(f"lt{dut_line}_hook", "Off-hook through the adapter", "PASS",
+                  f"board line {dut_line} and fixture line {fline} both off-hook", g)
+        # Test mode on both: telephony stops playing tones (dial tone, howler) over the test.
+        for c in (dut, fix):
+            c.send("testmode 1")
+        try:
+            dut.send(f"silence {dut_line}"); fix.send(f"silence {fline}")
+            time.sleep(0.5)
+            # board -> fixture
+            quiet = tone_at(fix, LT_DUT_HZ, 800, fline)
+            dut.send(f"toneout {LT_DUT_HZ} 2500 {dut_line}")
+            time.sleep(0.4)
+            loud = tone_at(fix, LT_DUT_HZ, 1500, fline)
+            ok = quiet is not None and loud is not None and loud - quiet >= 15
+            set_check(f"lt{dut_line}_tx", "Board to phone audio", "PASS" if ok else "FAIL",
+                      f"{LT_DUT_HZ} Hz at the fixture: {loud} dBFS, {quiet} without it", g)
+            time.sleep(1.8)
+            # fixture -> board
+            quiet = tone_at(dut, LT_FIX_HZ, 800, dut_line)
+            fix.send(f"toneout {LT_FIX_HZ} 2500 {fline}")
+            time.sleep(0.4)
+            loud = tone_at(dut, LT_FIX_HZ, 1500, dut_line)
+            ok = quiet is not None and loud is not None and loud - quiet >= 15
+            set_check(f"lt{dut_line}_rx", "Phone to board audio", "PASS" if ok else "FAIL",
+                      f"{LT_FIX_HZ} Hz at the board: {loud} dBFS, {quiet} without it", g)
+            time.sleep(1.8)
+            # touch-tone digits from the fixture, heard by the board's detector
+            want = "159#"
+            def send_digits():
+                time.sleep(1.0)
+                fix.send(f"dtmf_gen {want} {fline}")
+            t = threading.Thread(target=send_digits)
+            t.start()
+            heard = " ".join(dut.send(f"tonemon 5 {dut_line}", timeout_s=9))
+            t.join()
+            got = "".join(re.findall(r"DTMF '([0-9*#A-D])'", heard))
+            ok = want in got
+            set_check(f"lt{dut_line}_dtmf", "Touch-tone digits", "PASS" if ok else "FAIL",
+                      f"sent {want}, heard {got or 'nothing'}", g)
+        finally:
+            for c in (dut, fix):
+                c.send("testmode 0")
+    return True
+
+
 def reset_for_shipping() -> None:
     port = state["board"]["port"]
     step("Erase the settings (nvs partition)")
@@ -404,6 +506,8 @@ def job_all(board_choice: str) -> None:
             bluetooth()
         else:
             set_check("bt", "Bluetooth test", "skip", "only the BT401 has a bench test", "Bluetooth")
+    if fixture_port():
+        line_test(0)
     with lock:
         bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
         state["verdict"] = ""
@@ -426,13 +530,14 @@ JOBS = {
     "wifi": lambda a: join_wifi(),
     "audio": lambda a: audio(join_wifi()),
     "bluetooth": lambda a: bluetooth(),
+    "linetest": lambda a: line_test(int(a.get("line", 0))),
     "human": lambda a: human(a["id"], a["how"]),
     "save": lambda a: console(state["board"]["port"], "selftest save"),
     "confirm": lambda a: confirm_hw(),
     "ship": lambda a: reset_for_shipping(),
 }
 LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "checks": "Run checks", "wifi": "Join Wi-Fi",
-          "audio": "Upload audio", "bluetooth": "Bluetooth test", "human": "Phone check",
+          "audio": "Upload audio", "bluetooth": "Bluetooth test", "linetest": "Line test", "human": "Phone check",
           "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping"}
 
 
@@ -457,7 +562,7 @@ def start_job(name: str, args: dict) -> str | None:
             with lock:
                 state["summary"] = f"{LABELS[name]}: stopped: {e}"
         finally:
-            if name in ("all", "full", "checks", "bluetooth", "ship", "audio"):
+            if name in ("all", "full", "checks", "bluetooth", "ship", "audio", "linetest"):
                 try:
                     save_results()
                 except Exception as e:
@@ -488,7 +593,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 s = dict(state, log=state["log"][since:], log_len=len(state["log"]))
             cfg = load_config()
-            s["config"] = {"wifi_ssid": cfg.get("wifi_ssid", ""), "has_pass": bool(cfg.get("wifi_pass"))}
+            s["config"] = {"wifi_ssid": cfg.get("wifi_ssid", ""), "has_pass": bool(cfg.get("wifi_pass")),
+                           "fixture_mac": cfg.get("fixture_mac", ""), "fixture_line": cfg.get("fixture_line", 1)}
+            try:
+                s["fixture_port"] = fixture_port() or ""
+            except Exception:
+                s["fixture_port"] = ""
             self.reply(200, json.dumps(s).encode())
         else:
             self.reply(404, b"{}")
@@ -507,6 +617,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/api/config":
             cfg = load_config()
             cfg["wifi_ssid"] = body.get("wifi_ssid", "")
+            cfg["fixture_mac"] = body.get("fixture_mac", "").strip().upper()
+            cfg["fixture_line"] = int(body.get("fixture_line", 1) or 1)
             if body.get("wifi_pass"):
                 cfg["wifi_pass"] = body["wifi_pass"]
             CONFIG.write_text(json.dumps(cfg))
