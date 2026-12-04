@@ -51,14 +51,19 @@ def blueutil(*args: str, timeout: float = 30) -> str:
     return (r.stdout + r.stderr).strip()
 
 
-def board_bt_name(con: PhoneConsole) -> tuple[str, bool]:
-    lines = con.send("bt401_state")
-    text = "\n".join(lines)
-    m = re.search(r"own name: '([^']*)'", text)
-    connected = "connected=1" in text
-    if "task: running" not in text:
-        sys.exit("FAIL: the BT401 driver isn't running (Bluetooth off, or the board isn't set to BT401)\n" + text)
-    return (m.group(1) if m else ""), connected
+def board_bt_name(con: PhoneConsole, wait_s: float = 25) -> tuple[str, bool]:
+    """The module's name once the firmware has heard it (a just-restarted board takes a few seconds)."""
+    end = time.time() + wait_s
+    while True:
+        text = "\n".join(con.send("bt401_state"))
+        m = re.search(r"own name: '([^']*)'", text)
+        if "task: running" in text and m and m.group(1):
+            return m.group(1), "connected=1" in text
+        if time.time() > end:
+            if "task: running" not in text:
+                sys.exit("FAIL: the BT401 driver isn't running (Bluetooth off, or the board isn't set to BT401)\n" + text)
+            return "", False
+        time.sleep(2)
 
 
 def find_device(name: str, seconds: int = 12) -> str | None:
