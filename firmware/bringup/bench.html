@@ -106,7 +106,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
   <section class="card wide">
     <div class="row">
       <button class="primary" id="b-module" title="A bare ESP32-C6 module on USB, before it's soldered onto a board">Module pre-test</button>
-      <span class="hint">For a bare ESP32-C6 module, <b>before it's soldered on</b>: checks the chip and flash size, writes and reads back random data on the flash, flashes the firmware, and checks that its console answers and it joins the bench Wi-Fi. About 2 minutes.</span>
+      <span class="hint">For a bare ESP32-C6 module, <b>before it's soldered on</b>: checks the chip and flash size, writes and reads back random data on the flash, flashes the firmware, and checks that its console answers and it joins the bench Wi-Fi. About 2 minutes. A module that passes keeps its firmware, so Do everything on its board later skips the full erase (and the flash, if the build hasn't changed).</span>
     </div>
   </section>
 

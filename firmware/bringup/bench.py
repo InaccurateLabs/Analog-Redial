@@ -36,6 +36,11 @@ The page shows the board on USB (chip, MAC, flash, board type) and has buttons f
                        and a boot log (crash, brownout, boot loop). Runs by
                        itself when a flash-and-test run stops at detect, flash
                        or boot
+  (pre-tested modules) a passing Module pre-test erases the module's settings,
+                       keeps its firmware and formatted storage, and records its
+                       MAC in private/bench_results/pretested.json. Flashing that
+                       module later erases only its settings and rewrites the
+                       firmware only if the build changed (esptool verify_flash)
   Flash                erase and flash the current tree, nothing else
   Flash and join Wi-Fi the same, then join the bench Wi-Fi
   Run checks           the automatic checks again, without flashing
@@ -82,6 +87,7 @@ PORT_HTTP = 8765
 CONFIG = Path.home() / ".analog_redial_bench.json"
 RESULTS = REPO / "private" / "bench_results"
 BT_PY = HERE / "bt_venv" / "bin" / "python"
+PRETESTED = RESULTS / "pretested.json"   # {MAC: {...}}: modules that passed the module pre-test
 
 # ---------------------------------------------------------------- state ----
 lock = threading.Lock()
@@ -320,7 +326,9 @@ def detect(read_firmware: bool = True) -> dict:
     return b
 
 
-def flash(board_key: str) -> None:
+def flash(board_key: str, full: bool = False) -> None:
+    """Build, then erase and flash. A module in the pre-test ledger only gets its settings erased
+    (and the firmware written if the build changed); full=True always erases everything."""
     b = state["board"]
     port, size = b["port"], b.get("flash", "16MB")
     if size not in ("16MB", "8MB"):
@@ -335,6 +343,28 @@ def flash(board_key: str) -> None:
     step(f"Build {board_key} ({size})")
     if run(base + ["build"]) != 0:
         raise RuntimeError("build failed")
+    rec = None if full else pretested().get(b.get("mac", ""))
+    if rec:
+        # Passed the module pre-test: its flash was tested, erased and flashed then, and its storage
+        # formatted. Only its settings need clearing, and the firmware only if the build changed since.
+        stage("erase")
+        guard(port, "erase its settings")
+        step("Pre-tested module: erase only its settings")
+        erase_settings(port)
+        set_check("erase", "Erase", "PASS", f"settings only: module pre-tested {rec.get('at', '?')}", "Flash")
+        stage("flash")
+        step("Is this build already on it?")
+        if verify_build(port, bdir):
+            set_check("flash", "Flashed " + board_key, "PASS",
+                      f"already has this build (compared with {bdir}, nothing rewritten)", "Flash")
+            esptool(port, "run")
+            return
+        guard(port, "flash it")
+        step("Flash (the build changed since the pre-test)")
+        if run(base + ["-p", port, "flash"]) != 0:
+            raise RuntimeError("flash failed")
+        set_check("flash", "Flashed " + board_key, "PASS", f"{bdir}, {size} (no full erase: pre-tested)", "Flash")
+        return
     stage("erase")
     guard(port, "erase it")
     step("Erase the whole flash")
@@ -346,6 +376,31 @@ def flash(board_key: str) -> None:
     if run(base + ["-p", port, "flash"]) != 0:
         raise RuntimeError("flash failed")
     set_check("flash", "Flashed " + board_key, "PASS", f"{bdir}, {size}", "Flash")
+
+
+def pretested() -> dict:
+    try:
+        return json.loads(PRETESTED.read_text())
+    except Exception:
+        return {}
+
+
+def erase_settings(port: str) -> None:
+    parttool = Path(os.environ.get("IDF_PATH", "")) / "components" / "partition_table" / "parttool.py"
+    if run([sys.executable, str(parttool), "--port", port, "erase_partition", "--partition-name=nvs"]) != 0:
+        raise RuntimeError("erasing the settings failed")
+
+
+def verify_build(port: str, bdir: str) -> bool:
+    """Does the chip's flash hold exactly this build (bootloader, partition table, app, bundled
+    audio)? esptool compares checksums on the chip, so nothing is read back in full."""
+    lines = (FIRMWARE / bdir / "flash_args").read_text().split("\n")
+    opts = lines[0].split()
+    pairs = [l.split() for l in lines[1:] if l.strip()]
+    pairs = [p for p in pairs if p[0] != "0xf000"]          # otadata: rewritten by any flash anyway
+    args = [a for p in pairs for a in p]
+    return run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "-p", port, "--after", "no_reset",
+                "verify_flash", *opts, *args], cwd=FIRMWARE / bdir) == 0
 
 
 def join_wifi() -> str:
@@ -703,7 +758,8 @@ def wait_boot(timeout: float = 90) -> dict:
         secs = time.time() - t0
         info = kv(con.send("board_info", timeout_s=5))
     set_check("boot", "Firmware started", "PASS" if secs < 60 else "WARN",
-              f"console answered {secs:.0f} s after flashing (the first boot formats the audio storage)", "Flash")
+              f"console answered {secs:.0f} s after flashing"
+              + (" (the first boot formats the audio storage)" if secs > 15 else ""), "Flash")
     key, why = fb.detect_board(info)
     with lock:
         state["board"].update({k: info[k] for k in ("pcb", "pcb_hw", "lines", "ip", "host", "wifi") if k in info})
@@ -938,11 +994,26 @@ def job_module(board_choice: str) -> None:
     our firmware flashed and its console answering, and Wi-Fi."""
     detect(read_firmware=False)
     flash_test()
-    flash(board_choice if board_choice != "auto" else "smd6")
+    flash(board_choice if board_choice != "auto" else "smd6", full=True)
     wait_boot()
     join_wifi()
     with lock:
         bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
+    if not bad:
+        # Leave it ready for its board: the firmware and formatted storage stay, the bench Wi-Fi goes,
+        # and the ledger lets Do everything skip the full erase and (same build) the flash.
+        port, mac = state["board"]["port"], state["board"]["mac"]
+        guard(port, "erase its settings")
+        step("Erase its settings (the bench Wi-Fi), keep the firmware")
+        erase_settings(port)
+        led = pretested()
+        led[mac] = {"at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "board": board_choice,
+                    "flash": state["board"].get("flash"), "flash_vendor": state["board"].get("flash_vendor")}
+        PRETESTED.parent.mkdir(parents=True, exist_ok=True)
+        PRETESTED.write_text(json.dumps(led, indent=1))
+        set_check("pretested", "Recorded as pre-tested", "PASS",
+                  "settings erased, firmware kept: Do everything on its board skips the full erase", "Module")
+    with lock:
         state["verdict"] = ("FAIL: " + "; ".join(bad)) if bad else "PASS: module OK, ready to solder on"
 
 
