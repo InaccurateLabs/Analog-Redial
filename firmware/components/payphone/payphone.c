@@ -89,7 +89,7 @@ void payphone_init(void)
     }
     for (int i = 0; i < PAYPHONE_COINS; i++) s_cfg.coin_clip[i][PAYPHONE_CLIP_MAX - 1] = '\0';
     if (s_cfg.coin_mode > PAYPHONE_COINS_IMMEDIATE) s_cfg.coin_mode = PAYPHONE_COINS_ON_ANSWER;
-    if (s_cfg.unanswered_collect > 1) s_cfg.unanswered_collect = 0;
+    if (s_cfg.unanswered_collect > PAYPHONE_UNANSWERED_CODES) s_cfg.unanswered_collect = 0;
     if (s_cfg.limit_collect > 1) s_cfg.limit_collect = 0;
     if (s_cfg.coin_limit > PAYPHONE_COIN_LIMIT_MAX) s_cfg.coin_limit = DEFAULTS.coin_limit;
     /* The byte the phone type now uses was padding in the 110-byte layout: anything odd is "not chosen". */
@@ -117,7 +117,7 @@ esp_err_t payphone_cfg_set(const payphone_cfg_t *cfg)
     if (st.cfg.repeat_s > 60) st.cfg.repeat_s = 60;
     for (int i = 0; i < PAYPHONE_COINS; i++) st.cfg.coin_clip[i][PAYPHONE_CLIP_MAX - 1] = '\0';
     if (st.cfg.coin_mode > PAYPHONE_COINS_IMMEDIATE) st.cfg.coin_mode = PAYPHONE_COINS_ON_ANSWER;
-    if (st.cfg.unanswered_collect > 1) st.cfg.unanswered_collect = 0;
+    if (st.cfg.unanswered_collect > PAYPHONE_UNANSWERED_CODES) st.cfg.unanswered_collect = 0;
     if (st.cfg.limit_collect > 1) st.cfg.limit_collect = 0;
     if (st.cfg.coin_limit > PAYPHONE_COIN_LIMIT_MAX) st.cfg.coin_limit = PAYPHONE_COIN_LIMIT_MAX;
     if (st.cfg.housing >= PP_HOUSING_N || st.cfg.inside >= PP_INSIDE_N) st.cfg.housing = st.cfg.inside = 0;

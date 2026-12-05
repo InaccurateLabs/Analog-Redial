@@ -212,6 +212,7 @@ typedef struct {
     int                  hopper_cents;
     int                  hopper_n;     /* how many coins that is: the hopper jams if too many pile up */
     bool                 answered;
+    bool                 code_used;    /* a paid board code (not a call) ran this pickup: see unanswered_collect */
     tel_state_t          tick_state;
     /* A coin's clip is playing, and the coins that came in meanwhile (their payphone_coin_index) wait
      * to be said right after it. coin_play_until_us bounds a flag left stale by a cut-off clip;
@@ -421,9 +422,12 @@ static void enter_idle(int line)
      * unless a call was answered (coins dropped during it). */
     if (s_line[line].hopper_cents > 0) {
         bool ans = s_line[line].answered;
-        bool collect = ans || payphone_cfg().unanswered_collect;
+        uint8_t uc = payphone_cfg().unanswered_collect;
+        bool code = uc == PAYPHONE_UNANSWERED_CODES && s_line[line].code_used;
+        bool collect = ans || uc == PAYPHONE_UNANSWERED_COLLECT || code;
         payphone_relay(line, collect ? PAYPHONE_COLLECT : PAYPHONE_RETURN, s_line[line].hopper_cents,
                        ans ? "hung up after an answered call" :
+                       code ? "hung up after a board code" :
                        collect ? "hung up, no call answered: collected as set" : "hung up, no call answered");
     }
     s_line[line].hopper_cents = 0;
@@ -432,6 +436,7 @@ static void enter_idle(int line)
     s_line[line].coin_q_n = 0;
     s_line[line].coin_tail_until_us = 0;
     s_line[line].answered = false;
+    s_line[line].code_used = false;
     s_line[line].credit_cents = 0;
     s_line[line].coin_next_us = 0;
     s_line[line].coin_alert_us = 0;
@@ -1847,6 +1852,10 @@ static void handle_action(int line, const dialplan_action_t *a)
                       pc.price_cents, s_line[line].credit_cents);
         enter_coin_wait(line);
         return;
+    }
+    /* A paid code (weather, time, a clip...) is what "collected only if a board code was used" charges for. */
+    if (payphone_enabled() && !action_is_call(a) && action_needs_coin(a, s_line[line].coll.buf)) {
+        s_line[line].code_used = true;
     }
     if (action_is_call(a) && payphone_enabled() && payphone_cfg().coin_required) {
         payphone_cfg_t pc = payphone_cfg();

@@ -306,8 +306,10 @@ helps to identify a phone. The settings themselves:
 - **A message after a coin**, one for each coin or one for all, starting at once
   and queued when coins drop quickly; dial tone comes back right after it.
 - **What happens to the coins:** collected when the call is answered, held until the
-  handset goes down, or collected as each one drops; whether they are returned or
-  collected when the handset goes down without an answered call; and a limit
+  handset goes down, or collected as each one drops; what happens when the handset
+  goes down without an answered call (a wrong number, no answer, a busy line):
+  returned, collected, or collected only if one of the board's codes (weather,
+  time and so on) was used; and a limit
   (8 by default) at which the coins held are released at once, so the hopper
   doesn't jam.
 - **A coin count** with a reset, simulate buttons for testing, a log of every

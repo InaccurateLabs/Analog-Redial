@@ -59,7 +59,7 @@ typedef struct {
     uint8_t  coin_mode;
     /* Appended after coin_mode, so a saved config of the older, shorter layout loads by copying
      * its first PAYPHONE_CFG_V1_SIZE bytes (payphone_init). */
-    uint8_t  unanswered_collect;  /* handset down with coins and no answered call: 0 return them, 1 collect them */
+    uint8_t  unanswered_collect;  /* handset down with coins and no answered call: payphone_unanswered_t */
     uint8_t  coin_limit;          /* coins the hopper may hold before they are released at once; 0 = no limit */
     uint8_t  limit_collect;       /* released at the limit: 0 returned, 1 collected */
     /* The phone type (payphone_types.h), appended likewise: 0 = not chosen. */
@@ -79,6 +79,14 @@ typedef enum {
                                     * was answered, else returned */
     PAYPHONE_COINS_IMMEDIATE = 2,  /* collected as each coin drops */
 } payphone_coin_mode_t;
+
+/* Coins still held when the handset goes down without an answered call (a wrong number, no answer,
+ * busy, hung up before dialing...): payphone_cfg_t.unanswered_collect. */
+typedef enum {
+    PAYPHONE_UNANSWERED_RETURN = 0,   /* returned */
+    PAYPHONE_UNANSWERED_COLLECT = 1,  /* collected */
+    PAYPHONE_UNANSWERED_CODES = 2,    /* collected if one of the board's paid codes ran this pickup, else returned */
+} payphone_unanswered_t;
 
 typedef enum {
     PAYPHONE_SRC_TONE = 0,   /* coin tones on the line */
