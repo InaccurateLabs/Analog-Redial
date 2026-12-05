@@ -95,9 +95,11 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
         <option value="smd4">v4</option><option value="smd2">v2</option>
       </select>
       <button class="big" id="b-all">Do everything</button>
+      <button id="b-module" title="A bare ESP32-C6 module on USB, before it's soldered onto a board">Module pre-test</button>
       <span class="hint" id="runboard"></span>
     </div>
-    <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, run the line test if the fixture is on USB, and if nothing failed, reset the board to factory settings, ready to ship.</p>
+    <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, run the line test if the fixture is on USB, and if nothing failed, reset the board to factory settings, ready to ship.
+      <b>Module pre-test</b> is for a bare ESP32-C6 module before it's soldered on: checks the chip and flash size, writes and reads back random data on the flash, flashes the firmware, checks that its console answers and that it joins the bench Wi-Fi.</p>
     <div id="progress" hidden><span id="ptext"></span><div id="bar"><div></div></div><span id="ptime" class="detail"></span></div>
     <div id="verdict"></div>
   </section>
@@ -144,6 +146,8 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
       <button data-job="checks">Run checks</button>
       <button data-job="audio">Upload audio</button>
       <button data-job="bluetooth">Bluetooth test</button>
+      <button data-job="btdiag" title="Power, UART joints and bridges on J2, and whether the module answers">Bluetooth diagnosis</button>
+      <button data-job="usbdiag" title="Power, USB, chip, flash and boot log: for a board that won't flash or start">Board diagnosis</button>
       <select id="ltline"><option value="0">Line 0</option><option value="1">Line 1</option></select>
       <button id="b-lt" title="The test fixture's line acts as the phone, through the line-test adapter">Line test</button>
       <button data-job="confirm" title="Save the detected lines, microSD and Bluetooth module as this board's hardware">Confirm hardware</button>
@@ -210,6 +214,10 @@ document.querySelectorAll('[data-job]').forEach(b => b.onclick = async () => {
 $('#b-all').onclick = async () => {
   if (!confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) return;
   if (await post('/api/run', {job:'all', board: $('#btype2').value})) { closed.clear(); opened.clear(); showTab('run'); }
+};
+$('#b-module').onclick = async () => {
+  if (!confirm('Erase this module completely, test its flash, flash the firmware and join Wi-Fi?')) return;
+  if (await post('/api/run', {job:'module', board: $('#btype2').value})) { closed.clear(); opened.clear(); showTab('run'); }
 };
 $('#b-lt').onclick = () => post('/api/run', {job:'linetest', line: $('#ltline').value});
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});

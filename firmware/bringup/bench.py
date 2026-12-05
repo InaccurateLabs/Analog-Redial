@@ -20,6 +20,20 @@ The page shows the board on USB (chip, MAC, flash, board type) and has buttons f
       type, join the bench Wi-Fi, run every automatic check (self-test, v6
       parts and J10, microSD), then generate and upload the spoken prompts and
       (first_setup.py) and read them back
+  Module pre-test      a bare ESP32-C6 module, before it's soldered on: chip and
+                       flash size, random data written and read back at the
+                       start, middle and end of the flash, then the firmware
+                       flashed, its console answering, and the bench Wi-Fi
+  Bluetooth diagnosis  why a module doesn't answer: power and its TX joint (a
+                       powered BT401 holds GPIO17 high), the RX line, bridges
+                       between GPIO15/16/17, and a UART probe. Runs by itself in
+                       Do everything when a module is fitted but doesn't answer,
+                       or its test fails
+  Board diagnosis      why a board won't flash or start: on USB (and not on the
+                       DevKit's UART port), the chip and its flash answering,
+                       and a boot log (crash, brownout, boot loop). Runs by
+                       itself when a flash-and-test run stops at detect, flash
+                       or boot
   Flash                erase and flash the current tree, nothing else
   Flash and join Wi-Fi the same, then join the bench Wi-Fi
   Run checks           the automatic checks again, without flashing
@@ -49,6 +63,7 @@ import shutil
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -77,14 +92,17 @@ state: dict = {
 }
 
 # The steps of a flash-and-test run, in order: the page lists them and shows where the run is.
-STAGES = {"detect": "Detect the board", "build": "Build the firmware", "erase": "Erase the flash",
-          "flash": "Flash", "wifi": "Join the bench Wi-Fi", "checks": "Automatic checks",
+STAGES = {"detect": "Detect the board", "flashtest": "Test the flash chip", "build": "Build the firmware",
+          "erase": "Erase the flash", "flash": "Flash", "boot": "Start the new firmware",
+          "wifi": "Join the bench Wi-Fi", "checks": "Automatic checks",
           "confirm": "Confirm the hardware", "audio": "Upload audio", "bt": "Bluetooth test",
           "line": "Line test", "ship": "Reset for shipping"}
-PLANS = {"all": list(STAGES),
-         "full": ["detect", "build", "erase", "flash", "wifi", "checks", "confirm", "audio"],
-         "flashwifi": ["detect", "build", "erase", "flash", "wifi"],
-         "flash": ["detect", "build", "erase", "flash"]}
+_FLASH = ["detect", "build", "erase", "flash", "boot"]
+PLANS = {"all": _FLASH + ["wifi", "checks", "confirm", "audio", "bt", "line", "ship"],
+         "full": _FLASH + ["wifi", "checks", "confirm", "audio"],
+         "flashwifi": _FLASH + ["wifi"],
+         "flash": _FLASH,
+         "module": ["detect", "flashtest", "build", "erase", "flash", "boot", "wifi"]}
 
 
 def log(msg: str) -> None:
@@ -247,8 +265,9 @@ def console(port: str, *cmds: str, timeout: float = 8, boot_wait: float = 15) ->
                 time.sleep(0.5)
                 lines = con.send(c, timeout_s=timeout)
             out[c] = [l for l in lines if "ba-add" not in l and "bt401: rx" not in l]
+            label = "wifi_set ***" if c.startswith("wifi_set") else c   # never the Wi-Fi password in the log
             for l in out[c]:
-                log(f"  [{c}] {l}")
+                log(f"  [{label}] {l}")
     return out
 
 
@@ -590,15 +609,266 @@ def save_results() -> None:
 
 
 # --------------------------------------------------------------- jobs ----
+def wait_boot(timeout: float = 90) -> dict:
+    """After flashing: wait for the new firmware's console without touching the chip. Its first
+    boot after an erase formats the 7 MB audio storage (about 12 s on some flash chips), and
+    anything that resets the chip meanwhile (esptool does) starts that over."""
+    stage("boot")
+    step("Wait for the new firmware to start")
+    port = state["board"]["port"]
+    t0 = time.time()
+    with PhoneConsole(port) as con:
+        if not con.is_alive(timeout):
+            set_check("boot", "Firmware started", "FAIL", f"no console after {timeout:.0f} s", "Flash")
+            raise RuntimeError(f"the new firmware's console didn't answer within {timeout:.0f} s")
+        secs = time.time() - t0
+        info = kv(con.send("board_info", timeout_s=5))
+    set_check("boot", "Firmware started", "PASS" if secs < 60 else "WARN",
+              f"console answered {secs:.0f} s after flashing (the first boot formats the audio storage)", "Flash")
+    key, why = fb.detect_board(info)
+    with lock:
+        state["board"].update({k: info[k] for k in ("pcb", "pcb_hw", "lines", "ip", "host", "wifi") if k in info})
+        if key:
+            state["board"].update(type=key, type_why=why)
+    log(f"  {info}")
+    return info
+
+
+# ------------------------------------------------------- diagnosis ----
+GPIO_RE = re.compile(r"GPIO(\d+): \d with pull-down, \d with pull-up -> (.*)")
+
+
+def gpio_state(lines: list[str]) -> str:
+    """'high', 'low' or 'floating' from gpiotest's answer."""
+    t = " ".join(lines)
+    m = GPIO_RE.search(t)
+    w = m.group(2) if m else t
+    return "high" if "HIGH" in w else "low" if "LOW" in w else "floating" if "floating" in w else "?"
+
+
+def bt_tx_state() -> str:
+    """Is a Bluetooth module on J2? A powered BT401 holds its TX (the board's GPIO17) high."""
+    port = state["board"]["port"]
+    out = console(port, "bt_enable")
+    was_on = "enabled" in " ".join(out["bt_enable"]) and "disabled" not in " ".join(out["bt_enable"])
+    try:
+        if was_on:
+            console(port, "bt_enable 0")
+        return gpio_state(console(port, "gpiotest 17")["gpiotest 17"])
+    finally:
+        if was_on:
+            console(port, "bt_enable 1")
+
+
+def bt_diagnose(why: str) -> None:
+    """The Bluetooth module didn't answer or its test failed: check power, the UART joints and
+    bridges between J2's pins, to point at the joint to look at."""
+    port = state["board"]["port"]
+    step("Bluetooth: find out why (" + why + ")")
+    g = "Bluetooth diagnosis"
+    out = console(port, "bt_enable")
+    was_on = "enabled" in " ".join(out["bt_enable"]) and "disabled" not in " ".join(out["bt_enable"])
+    if was_on:
+        console(port, "bt_enable 0")
+    try:
+        cmds = ["gpiotest 17", "gpiotest 16", "gpiotest 15", "pinshort 16 17", "pinshort 15 16", "pinshort 15 17",
+                "bt401_probe"]
+        out = console(port, *cmds, timeout=12)
+    finally:
+        if was_on:
+            console(port, "bt_enable 1")
+    tx, rx, mfb = (gpio_state(out[c]) for c in ("gpiotest 17", "gpiotest 16", "gpiotest 15"))
+    if tx == "high":
+        set_check("btd_tx", "Module power and its TX joint", "PASS",
+                  "GPIO17 is held high by the module's TX: it has 3.3 V and that joint is good", g)
+    elif tx == "low":
+        set_check("btd_tx", "Module power and its TX joint", "FAIL",
+                  "GPIO17 (the module's TX) is held low: a bridge to GND on that line, or the module is unpowered "
+                  "and pulling it down", g)
+    else:
+        set_check("btd_tx", "Module power and its TX joint", "FAIL",
+                  "nothing drives GPIO17: the module has no power (measure 3.3 V between its VCC pad 13 and GND, "
+                  "and at J2) or its TX pad / that J2 pin isn't soldered", g)
+    set_check("btd_rx", "Board TX line (GPIO16 to the module's RX)", "PASS" if rx == "floating" else "FAIL",
+              "nothing else drives it (as expected)" if rx == "floating" else
+              f"held {rx} from outside: a bridge from the module's RX pad or that J2 pin to a neighbour or a rail", g)
+    set_check("btd_mfb", "GPIO15 (MFB)", "PASS" if mfb in ("floating", "low") else "WARN",
+              f"reads {mfb}" + ("" if mfb in ("floating", "low") else ": something holds it high (a bridge to 3.3 V?)"), g)
+    bridges = []
+    for c in ("pinshort 16 17", "pinshort 15 16", "pinshort 15 17"):
+        t = " ".join(out[c])
+        if "=>" in t and "not joined" not in t:
+            a, b = c.split()[1:]
+            bridges.append(f"GPIO{a}-GPIO{b}")
+    set_check("btd_bridge", "Bridges between J2's signal pins", "FAIL" if bridges else "PASS",
+              ("joined: " + ", ".join(bridges) + ": look for a solder bridge on the module's pads or J2") if bridges
+              else "GPIO15, 16 and 17 are separate", g)
+    talk = " ".join(out["bt401_probe"])
+    heard = sum(int(n) for n in re.findall(r"\((\d+) byte", talk))
+    if heard:
+        set_check("btd_uart", "Module answers on the UART", "PASS", f"{heard} bytes back", g)
+    elif tx == "high":
+        set_check("btd_uart", "Module answers on the UART", "FAIL",
+                  "it has power and its TX works, but it ignores commands: most likely the module's RX pad "
+                  "(from GPIO16 through J2) isn't soldered, or the module is asleep: power-cycle the board and run again", g)
+    else:
+        set_check("btd_uart", "Module answers on the UART", "FAIL", "no answer (see the checks above)", g)
+
+
+USB_UART_VIDS = {0x10C4: "CP210x", 0x1A86: "CH34x", 0x0403: "FTDI"}
+
+
+def usb_diagnose(err: str) -> None:
+    """A flash or boot step failed: is the board powered, on USB, does the chip answer, its flash,
+    and what does it print when it boots?"""
+    step("Find out why: power, USB, chip, flash, boot")
+    g = "Diagnosis"
+    from serial.tools import list_ports
+    ports = list_ports.comports()
+    prot = protected_macs()
+    ours = [p for p in ports if p.vid == 0x303A and (p.serial_number or "").upper() not in prot]
+    if not ours:
+        uart = [p for p in ports if p.vid in USB_UART_VIDS]
+        set_check("dx_usb", "Board on USB", "FAIL",
+                  ("a USB-serial chip is connected (" + USB_UART_VIDS[uart[0].vid] + "): that's the DevKit's UART "
+                   "port, use the other USB-C port (labelled USB)") if uart else
+                  "nothing from Espressif on USB: check the DevKit's red power LED (no light: no 5 V, try another "
+                  "cable or port), and that the cable carries data, not only charge", g)
+        return
+    port = ours[0].device
+    set_check("dx_usb", "Board on USB", "PASS",
+              f"{port}, MAC {ours[0].serial_number}: it has power and its USB works", g)
+    if (ours[0].serial_number or "").upper() in prot:
+        return
+    out = esptool(port, "flash_id")
+    if "Chip is" not in out:
+        set_check("dx_chip", "Chip answers (ROM bootloader)", "FAIL",
+                  "USB is there but the chip doesn't answer esptool: hold BOOT, press and release RST, release BOOT, "
+                  "and run again. Still nothing: check that EN and GPIO9 (BOOT) aren't bridged to GND or 3.3 V", g)
+        return
+    set_check("dx_chip", "Chip answers (ROM bootloader)", "PASS", re.search(r"Chip is (.*)", out).group(1), g)
+    man = re.search(r"Manufacturer: (\w+)", out)
+    dev = re.search(r"Device: (\w+)", out)
+    size = re.search(r"Detected flash size: (\S+)", out)
+    bad = not man or man.group(1).lower() in ("ff", "00")
+    set_check("dx_flash", "Flash chip answers", "FAIL" if bad else "PASS",
+              f"maker {man.group(1) if man else '?'}, device {dev.group(1) if dev else '?'}, "
+              f"{size.group(1) if size else '?'}" + (": the module's flash doesn't answer (a bad module)" if bad else ""), g)
+    if bad:
+        return
+    guard(port, "restart it to read its boot log")
+    log_text = boot_log(port, 40)
+    boots = log_text.count("rst:")
+    crash = [l for l in log_text.splitlines()
+             if re.search(r"Guru Meditation|abort\(\)|Brownout|brownout|assert failed|panic|Task watchdog", l)]
+    ready = "console ready" in log_text
+    if crash:
+        set_check("dx_boot", "Boot log", "FAIL", f"{boots} boot(s) in 40 s; " + " | ".join(crash[:3]), g)
+    elif boots > 1:
+        set_check("dx_boot", "Boot log", "FAIL", f"{boots} boots in 40 s: it keeps restarting. Last reset: "
+                  + re.findall(r"rst:(\S+ \([^)]*\))", log_text)[-1], g)
+    elif not log_text.strip():
+        set_check("dx_boot", "Boot log", "FAIL", "it printed nothing after a reset: unplug the USB for a few "
+                  "seconds (a C6 can get stuck in its download mode) and run again", g)
+    else:
+        set_check("dx_boot", "Boot log", "PASS" if ready else "WARN",
+                  "boots once and its console starts" if ready else
+                  "boots, but the console didn't start within 40 s: last line " + log_text.strip().splitlines()[-1][-120:], g)
+
+
+def boot_log(port: str, secs: float) -> str:
+    """Reset the chip into its firmware and record what it prints."""
+    import serial
+    s = serial.Serial()
+    s.port, s.baudrate, s.timeout, s.dtr, s.rts = port, 115200, 0.2, False, False
+    s.open()
+    s.rts = True
+    time.sleep(0.1)
+    s.rts = False
+    buf, end = b"", time.time() + secs
+    while time.time() < end:
+        try:
+            buf += s.read(4096)
+        except Exception:     # the USB port re-enumerates after the reset
+            s.close()
+            time.sleep(1)
+            try:
+                s = serial.Serial(port, 115200, timeout=0.2)
+            except Exception:
+                pass
+    s.close()
+    text = re.sub(r"\x1b\[[0-9;]*m", "", buf.decode(errors="replace"))
+    for l in text.splitlines()[-40:]:
+        log("  | " + l)
+    return text
+
+
 def job_flash(board_choice: str) -> None:
-    """Erase and flash the current tree, then read the new firmware's board info."""
+    """Erase and flash the current tree, then wait for the new firmware to come up."""
     b = detect()
     key = board_choice if board_choice != "auto" else b.get("type")
     if not key:
         raise RuntimeError(f"can't tell the board type ({b.get('type_why')}): pick it in the menu")
     flash(key)
-    time.sleep(4)
-    detect()
+    wait_boot()
+
+
+FLASH_TEST_BLOCK = 256 * 1024
+
+
+def flash_test() -> None:
+    """Write random data at the start, middle and end of the flash, then read it all back. Catches a
+    dead or flaky chip, and one smaller than it claims (the end would wrap onto the start)."""
+    stage("flashtest")
+    b = state["board"]
+    port = b["port"]
+    size = {"16MB": 16, "8MB": 8, "4MB": 4}.get(b.get("flash", ""), 0) << 20
+    if not size:
+        set_check("flash_size", "Flash size", "FAIL", f"esptool reports {b.get('flash', '?')}", "Module")
+        raise RuntimeError("unknown flash size")
+    set_check("flash_size", "Flash size", "PASS" if size >= 8 << 20 else "FAIL",
+              f"{b['flash']}, maker ID {b.get('flash_vendor', '?')}", "Module")
+    tmp = Path(tempfile.mkdtemp(prefix="bench_flash_"))
+    try:
+        offsets = [0, size // 2, size - FLASH_TEST_BLOCK]
+        args = []
+        for i, off in enumerate(offsets):
+            f = tmp / f"w{i}.bin"
+            f.write_bytes(os.urandom(FLASH_TEST_BLOCK))
+            args += [hex(off), str(f)]
+        guard(port, "test its flash")
+        step("Write test data at the start, middle and end of the flash")
+        if run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "-p", port, "write_flash", "-u", *args]) != 0:
+            set_check("flash_rw", "Flash write/read", "FAIL", "esptool write failed", "Module")
+            raise RuntimeError("flash write failed")
+        step("Read it back")
+        bad = []
+        for i, off in enumerate(offsets):
+            r = tmp / f"r{i}.bin"
+            if run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "-p", port, "read_flash",
+                    hex(off), hex(FLASH_TEST_BLOCK), str(r)]) != 0 or \
+                    r.read_bytes() != (tmp / f"w{i}.bin").read_bytes():
+                bad.append(hex(off))
+        set_check("flash_rw", "Flash write/read", "FAIL" if bad else "PASS",
+                  f"different at {', '.join(bad)}" if bad else
+                  f"3 × {FLASH_TEST_BLOCK // 1024} KB random data at 0, {size // 2 >> 20} MB and the last block", "Module")
+        if bad:
+            raise RuntimeError("the flash didn't read back what was written")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def job_module(board_choice: str) -> None:
+    """A bare ESP32-C6 module before it's soldered on: chip and flash, a flash write/read test,
+    our firmware flashed and its console answering, and Wi-Fi."""
+    detect(read_firmware=False)
+    flash_test()
+    flash(board_choice if board_choice != "auto" else "smd6")
+    wait_boot()
+    join_wifi()
+    with lock:
+        bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
+        state["verdict"] = ("FAIL: " + "; ".join(bad)) if bad else "PASS: module OK, ready to solder on"
 
 
 def job_full(board_choice: str) -> None:
@@ -619,10 +889,22 @@ def job_all(board_choice: str) -> None:
     if bt and bt["result"] == "PASS":
         if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
             bluetooth()
+            with lock:
+                failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL" for c in state["checks"])
+            if failed:
+                bt_diagnose("its test failed")
         else:
             skip_stage("bt", "only the BT401 has a bench test")
     else:
-        skip_stage("bt", "no Bluetooth module answered")
+        stage("bt")
+        tx = bt_tx_state()
+        if tx == "high":
+            # something powered sits on J2 but didn't answer the firmware: find out why
+            bt_diagnose("a module is fitted but didn't answer")
+        else:
+            set_check("bt_none", "Bluetooth module", "skip",
+                      "none found: GPIO17 isn't held high. If one is fitted, it has no power or its TX joint is open: "
+                      "run Bluetooth diagnosis on Board & tools", "Bluetooth")
     if fixture_port():
         line_test(0)
     else:
@@ -648,10 +930,13 @@ JOBS = {
     "full": lambda a: job_full(a.get("board", "auto")),
     "flash": lambda a: job_flash(a.get("board", "auto")),
     "flashwifi": lambda a: (job_flash(a.get("board", "auto")), join_wifi()),
+    "module": lambda a: job_module(a.get("board", "auto")),
     "checks": lambda a: (detect(), checks()),
     "wifi": lambda a: join_wifi(),
     "audio": lambda a: audio(join_wifi()),
     "bluetooth": lambda a: bluetooth(),
+    "btdiag": lambda a: bt_diagnose("asked for"),
+    "usbdiag": lambda a: usb_diagnose(""),
     "linetest": lambda a: line_test(int(a.get("line", 0))),
     "human": lambda a: human(a["id"], a["how"]),
     "save": lambda a: console(state["board"]["port"], "selftest save"),
@@ -659,8 +944,9 @@ JOBS = {
     "ship": lambda a: reset_for_shipping(),
 }
 LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "flash": "Flash",
-          "flashwifi": "Flash and join Wi-Fi", "checks": "Run checks", "wifi": "Join Wi-Fi",
-          "audio": "Upload audio", "bluetooth": "Bluetooth test", "linetest": "Line test", "human": "Phone check",
+          "flashwifi": "Flash and join Wi-Fi", "module": "Module pre-test", "checks": "Run checks", "wifi": "Join Wi-Fi",
+          "audio": "Upload audio", "bluetooth": "Bluetooth test", "btdiag": "Bluetooth diagnosis",
+          "usbdiag": "Board diagnosis", "linetest": "Line test", "human": "Phone check",
           "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping"}
 
 
@@ -681,7 +967,7 @@ def start_job(name: str, args: dict) -> str | None:
     def body():
         err = None
         try:
-            if name not in ("detect", "checks", "all", *PLANS) and not state["board"].get("port"):
+            if name not in ("detect", "checks", "all", "usbdiag", *PLANS) and not state["board"].get("port"):
                 detect()
             JOBS[name](args)
             with lock:
@@ -692,11 +978,16 @@ def start_job(name: str, args: dict) -> str | None:
             log(f"ERROR: {e}")
             with lock:
                 state["summary"] = f"{LABELS[name]}: stopped: {e}"
-                if name == "all":
+                if name in ("all", "module"):
                     state["verdict"] = f"STOPPED: {e}"
                 if name == "ship" or (name == "all" and state["stage"] == "ship"):
                     state["shipped"] = {"ok": False, "mac": state["board"].get("mac", ""), "at": time.time(), "why": err}
         finally:
+            if name in PLANS and err and state["stage"] in ("detect", "flashtest", "erase", "flash", "boot"):
+                try:
+                    usb_diagnose(err)
+                except Exception as e:
+                    log(f"(diagnosis stopped: {e})")
             if name in PLANS:
                 finish_stages(err)
                 with lock:
