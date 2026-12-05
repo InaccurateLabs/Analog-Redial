@@ -9,11 +9,16 @@
 @media (prefers-color-scheme:dark){:root{--bg:#1c1b18;--card:#262520;--fg:#ece7da;--mute:#a59f8f;--line:#3a382f;--accent:#a3b46a;--pass:#6cc070;--fail:#ef6b60;--warn:#e0a640;--info:#8fb3d6}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,system-ui,sans-serif}
-header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header{padding:14px 20px 0;border-bottom:1px solid var(--line)}
+.hrow{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 header h1{margin:0;font-size:20px}
 #status{color:var(--mute)}
-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1400px}
-@media (max-width:900px){main{grid-template-columns:1fr}}
+nav{display:flex;gap:4px;margin-top:10px}
+nav button{border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;background:transparent;padding:7px 16px;color:var(--mute)}
+nav button.on{background:var(--card);color:var(--fg);font-weight:600;margin-bottom:-1px}
+.tab{display:none}.tab.on{display:grid}
+main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;padding:16px 20px;max-width:1400px}
+@media (max-width:900px){main{grid-template-columns:1fr!important}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .card h2{margin:0 0 10px;font-size:16px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
@@ -27,21 +32,53 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 table{width:100%;border-collapse:collapse}
 td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
 td.r{font-weight:700;white-space:nowrap;width:4.5em}
-.PASS{color:var(--pass)}.FAIL{color:var(--fail)}.WARN{color:var(--warn)}.INFO,.skip{color:var(--mute)}
+.PASS{color:var(--pass)}.FAIL{color:var(--fail)}.WARN{color:var(--warn)}.INFO,.skip,.done{color:var(--mute)}
 tr.grp td{color:var(--mute);font-size:13px;padding-top:10px;border-top:none}
 .detail{color:var(--mute);font-size:13px}
-#log{height:420px;overflow:auto;background:#0f0f0d;color:#d7d2c3;font:12px/1.35 ui-monospace,Menlo,monospace;padding:8px;border-radius:8px;white-space:pre-wrap}
+.log{overflow:auto;background:#0f0f0d;color:#d7d2c3;font:12px/1.35 ui-monospace,Menlo,monospace;padding:8px;border-radius:8px;white-space:pre-wrap}
+#log{height:calc(100vh - 190px);min-height:300px}
 .hint{color:var(--mute);font-size:13px;margin:6px 0}
 .wide{grid-column:1/-1}
 button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-size:20px;font-weight:700;padding:12px 28px}
 #verdict{font-size:18px;font-weight:700;margin-top:8px}
 #verdict.ok{color:var(--pass)}#verdict.bad{color:var(--fail)}
+/* the run's steps */
+#progress{display:flex;align-items:center;gap:12px;margin:10px 0 4px}
+#bar{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#bar div{height:100%;background:var(--accent);transition:width .4s}
+#ptext{font-weight:600;white-space:nowrap}
+.stage{border-top:1px solid var(--line)}
+.stage:first-child{border-top:none}
+.stage summary{display:flex;align-items:baseline;gap:10px;padding:8px 2px;cursor:pointer;list-style:none}
+.stage summary::-webkit-details-marker{display:none}
+.stage .n{color:var(--mute);width:1.6em;text-align:right;font-variant-numeric:tabular-nums}
+.stage .b{width:1.3em;text-align:center;font-weight:700}
+.stage .nm{font-weight:600}
+.stage .t{color:var(--mute);font-size:13px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stage.pending .nm,.stage.pending .b{color:var(--mute);font-weight:400}
+.stage.running{background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:6px}
+.stage.running .b{color:var(--accent)}
+.stage .body{padding:0 4px 10px 3.4em}
+.stage .body table td{font-size:14px}
+.stage .body table td:nth-child(2){width:38%}
+.stage .now{color:var(--mute);font-size:13px;font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.spin{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
-<header><h1>Bring-up Bench</h1><span id="status">idle</span></header>
-<main>
-  <section class="card wide" id="top">
+<header>
+  <div class="hrow"><h1>Bring-up Bench</h1><span id="status">idle</span></div>
+  <nav>
+    <button data-tab="run" class="on">Test run</button>
+    <button data-tab="board">Board &amp; tools</button>
+    <button data-tab="log">Log</button>
+  </nav>
+</header>
+
+<!-- ======================= Test run ======================= -->
+<main class="tab on" id="tab-run">
+  <section class="card wide">
     <div class="row">
       <select id="btype2" title="Board type for flashing">
         <option value="auto">Board type: detect</option>
@@ -49,11 +86,27 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
         <option value="smd4">v4</option><option value="smd2">v2</option>
       </select>
       <button class="big" id="b-all">Do everything</button>
+      <span class="hint" id="runboard"></span>
     </div>
-    <p class="hint">Erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, and if nothing failed, reset the board to factory settings, ready to ship.</p>
+    <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, run the line test if the fixture is on USB, and if nothing failed, reset the board to factory settings, ready to ship.</p>
+    <div id="progress" hidden><span id="ptext"></span><div id="bar"><div></div></div><span id="ptime" class="detail"></span></div>
     <div id="verdict"></div>
   </section>
 
+  <section class="card wide">
+    <h2>Steps</h2>
+    <div id="stages"><p class="detail">No run yet: press Do everything.</p></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Phone checks</h2>
+    <p class="hint">Need a phone on the line. <b>Run</b>: do the step (lift the handset, then put it down) within 15 s. <b>Ring</b> rings the phone; then answer whether it did.</p>
+    <table id="human"><tr><td class="detail">Run the checks first.</td></tr></table>
+  </section>
+</main>
+
+<!-- ======================= Board & tools ======================= -->
+<main class="tab" id="tab-board">
   <section class="card">
     <h2>Board on USB</h2>
     <dl id="board"><dt>Board</dt><dd>not detected yet</dd></dl>
@@ -73,7 +126,11 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
       </select>
       <button class="primary" data-job="full">Flash new board and run all checks</button>
     </div>
-    <p class="hint">Erases everything, flashes the current tree, joins the bench Wi-Fi, runs every automatic check, then uploads the prompts and clips.</p>
+    <div class="row">
+      <button data-job="flashwifi">Flash and join Wi-Fi</button>
+      <button data-job="flash">Flash only</button>
+    </div>
+    <p class="hint">All three use the board type above, clear the last results, erase everything and flash the current tree. <b>Flash new board and run all checks</b> then joins the bench Wi-Fi, runs every automatic check and uploads the prompts and clips; <b>Flash and join Wi-Fi</b> stops after Wi-Fi; <b>Flash only</b> after flashing. Progress shows on the Test run tab.</p>
     <div class="row">
       <button data-job="checks">Run checks</button>
       <button data-job="audio">Upload audio</button>
@@ -89,20 +146,9 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
     </div>
   </section>
 
-  <section class="card">
-    <h2>Checks <span id="summary" class="detail"></span></h2>
-    <table id="checks"><tr><td class="detail">No checks run yet.</td></tr></table>
-  </section>
-
-  <section class="card">
-    <h2>Phone checks</h2>
-    <p class="hint">Need a phone on the line. <b>Run</b>: do the step (lift the handset, then put it down) within 15 s. <b>Ring</b> rings the phone; then answer whether it did.</p>
-    <table id="human"><tr><td class="detail">Run the checks first.</td></tr></table>
-  </section>
-
   <section class="card wide">
-    <h2>Log</h2>
-    <div id="log"></div>
+    <h2>All checks <span id="summary" class="detail"></span></h2>
+    <table id="checks"><tr><td class="detail">No checks run yet.</td></tr></table>
   </section>
 
   <section class="card wide">
@@ -117,38 +163,118 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
     </div>
   </section>
 </main>
+
+<!-- ======================= Log ======================= -->
+<main class="tab" id="tab-log" style="grid-template-columns:1fr">
+  <section class="card">
+    <h2>Log</h2>
+    <div id="log" class="log"></div>
+  </section>
+</main>
+
 <script>
 const $ = s => document.querySelector(s);
-let since = 0, busy = false, cfgLoaded = false;
+let since = 0, runId = null, busy = false, cfgLoaded = false, lastLog = '';
+const closed = new Set(), opened = new Set();   // steps the user folded or unfolded
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function showTab(t) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  document.querySelectorAll('.tab').forEach(m => m.classList.toggle('on', m.id === 'tab-' + t));
+  history.replaceState(null, '', '#' + t);
+  if (t === 'log') { const el = $('#log'); el.scrollTop = el.scrollHeight; }
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+if (['run','board','log'].includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
 async function post(url, body) {
   const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   if (r.status === 409) alert('A job is already running.');
+  return r.ok;
 }
-document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => {
+document.querySelectorAll('[data-job]').forEach(b => b.onclick = async () => {
   const job = b.dataset.job;
-  if (job === 'full' && !confirm('Erase this board completely and flash it?')) return;
-  post('/api/run', {job, board: $('#btype').value});
+  const fresh = ['full', 'flash', 'flashwifi'].includes(job);
+  if (fresh && !confirm('Erase this board completely and flash it?')) return;
+  if (await post('/api/run', {job, board: $('#btype').value}) && fresh) { closed.clear(); opened.clear(); showTab('run'); }
 });
-$('#b-all').onclick = () => { if (confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) post('/api/run', {job:'all', board: $('#btype2').value}); };
+$('#b-all').onclick = async () => {
+  if (!confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) return;
+  if (await post('/api/run', {job:'all', board: $('#btype2').value})) { closed.clear(); opened.clear(); showTab('run'); }
+};
 $('#b-lt').onclick = () => post('/api/run', {job:'linetest', line: $('#ltline').value});
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});
 $('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };
 $('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value, fixture_mac:$('#fmac').value, fixture_line:$('#fline').value}); $('#pass').value=''; };
 
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
+function fold(ev, key) {   // remember what the user opened or closed across redraws
+  ev.preventDefault();
+  const d = ev.currentTarget.parentElement, open = !d.open;
+  d.open = open;
+  (open ? opened : closed).add(key); (open ? closed : opened).delete(key);
+}
 
 const BOARD_FIELDS = [['port','Port'],['mac','MAC'],['chip','Chip'],['flash','Flash'],['flash_vendor','Flash maker ID'],
   ['type','Board type'],['pcb_hw','Hardware probe'],['lines','Lines'],['wifi','Wi-Fi'],['ip','IP']];
+const BADGE = {pending:'○', running:'<span class="spin">◐</span>', PASS:'✓', FAIL:'✗', skip:'–', done:'✓'};
+const dur = s => s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`;
+
+function checkRows(list) {
+  return list.map(c => `<tr><td class="r ${esc(c.result)}">${esc(c.result)}</td><td>${esc(c.name)}</td><td class="detail">${esc(c.detail)}</td></tr>`).join('');
+}
+
+function stageStatus(st, checks) {
+  if (st.status === 'pending' || st.status === 'running' || st.detail && st.status === 'FAIL') return st.status;
+  const rs = checks.map(c => c.result);   // a single step run later can change a result
+  if (rs.includes('FAIL')) return 'FAIL';
+  if (rs.includes('PASS') || rs.includes('WARN')) return 'PASS';
+  return st.status;
+}
+
+function renderStages(s) {
+  const stages = s.stages || [];
+  if (!stages.length) return;
+  const now = s.now || Date.now() / 1000;
+  let html = '', done = 0, cur = -1;
+  stages.forEach((st, i) => {
+    const checks = s.checks.filter(c => c.stage === st.key);
+    const status = stageStatus(st, checks);
+    if (!['pending', 'running'].includes(status)) done++;
+    if (status === 'running') cur = i;
+    const t = st.started ? dur((st.ended || now) - st.started) : '';
+    const n = r => checks.filter(c => c.result === r).length;
+    const count = [[n('PASS') + n('WARN'), 'passed'], [n('FAIL'), 'failed'], [n('----'), 'to do'], [n('skip'), 'skipped']]
+      .filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ');
+    const auto = status === 'running' || status === 'FAIL';
+    const open = !closed.has(st.key) && (auto || opened.has(st.key) || (s.busy ? false : checks.length > 0));
+    let body = '';
+    if (st.detail) body += `<p class="detail">${esc(st.detail)}</p>`;
+    if (status === 'running') body += `<div class="now">${esc(s.step)}${lastLog ? '\n' + esc(lastLog) : ''}</div>`;
+    if (checks.length) body += `<table>${checkRows(checks)}</table>`;
+    html += `<details class="stage ${status}"${open ? ' open' : ''}><summary onclick="fold(event,'${st.key}')">`
+      + `<span class="n">${i + 1}</span><span class="b ${status}">${BADGE[status] || ''}</span>`
+      + `<span class="nm">${esc(st.name)}</span><span class="detail">${esc(count || (status === 'skip' ? st.detail : ''))}</span>`
+      + `<span class="t">${t}</span></summary>${body ? `<div class="body">${body}</div>` : ''}</details>`;
+  });
+  const other = s.checks.filter(c => !stages.some(st => st.key === c.stage));
+  if (other.length) html += `<details class="stage" open><summary><span class="n"></span><span class="b"></span><span class="nm">Single steps run since</span></summary><div class="body"><table>${checkRows(other)}</table></div></details>`;
+  $('#stages').innerHTML = html;
+
+  $('#progress').hidden = false;
+  $('#bar div').style.width = `${100 * done / stages.length}%`;
+  $('#ptext').textContent = cur >= 0 ? `Step ${cur + 1} of ${stages.length}: ${stages[cur].name}`
+    : s.busy ? `Step ${done} of ${stages.length}` : `Finished: ${done} of ${stages.length} steps`;
+  $('#ptime').textContent = s.run_started ? dur((s.busy ? now : Math.max(...stages.map(x => x.ended || 0), s.run_started)) - s.run_started) : '';
+}
 
 async function tick() {
   let s;
-  try { s = await (await fetch('/api/state?since=' + since, {cache:'no-store'})).json(); }
+  try { s = await (await fetch(`/api/state?since=${since}` + (runId !== null ? `&run=${runId}` : ''), {cache:'no-store'})).json(); }
   catch { $('#status').textContent = 'bench server not answering'; return; }
   busy = s.busy;
   $('#status').textContent = s.busy ? `${s.job}${s.step ? ' — ' + s.step : ''}` : (s.summary || 'idle');
-  document.querySelectorAll('button').forEach(b => { if (b.id !== 'b-cfg') b.disabled = busy; });
+  document.querySelectorAll('button').forEach(b => { if (b.id !== 'b-cfg' && !b.closest('nav')) b.disabled = busy; });
 
   $('#fixture').textContent = s.config.fixture_mac ? (s.fixture_port ? `Test fixture ${s.config.fixture_mac} on ${s.fixture_port}, its line ${s.config.fixture_line}` : `Test fixture ${s.config.fixture_mac}: not on USB`) : 'No test fixture set (Bench settings)';
   if (s.config.protected && s.config.protected.length) $('#fixture').textContent += ` · never flashed or reset: ${s.config.protected.join(', ')}`;
@@ -156,17 +282,30 @@ async function tick() {
   $('#board').innerHTML = Object.keys(b).length
     ? BOARD_FIELDS.filter(([k]) => b[k] !== undefined && b[k] !== '').map(([k, l]) => `<dt>${l}</dt><dd>${esc(b[k])}</dd>`).join('')
     : '<dt>Board</dt><dd>not detected yet</dd>';
+  $('#runboard').textContent = b.mac ? `${b.type ? b.type.replace('smd', 'v') + ' · ' : ''}${b.mac} on ${b.port}` : '';
 
-  if (s.checks.length) {
-    let html = '', grp = null;
-    for (const c of s.checks) {
-      if (c.group !== grp) { grp = c.group; html += `<tr class="grp"><td colspan="3">${esc(grp)}</td></tr>`; }
-      html += `<tr><td class="r ${esc(c.result)}">${esc(c.result)}</td><td>${esc(c.name)}</td><td class="detail">${esc(c.detail)}</td></tr>`;
-    }
-    $('#checks').innerHTML = html;
+  // log first: the running step shows its latest line
+  const el = $('#log');
+  if (s.log_reset) el.textContent = '';
+  if (s.log.length) {
+    const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+    el.textContent += s.log.join('\n') + '\n';
+    if (atEnd) el.scrollTop = el.scrollHeight;
+    const l = s.log.filter(x => !/ == /.test(x)).pop();
+    if (l) lastLog = l;
   }
+  if (s.log_reset) lastLog = '';
+  since = s.log_len; runId = s.run_id;
+
+  let html = '', grp = null;
+  for (const c of s.checks) {
+    if (c.group !== grp) { grp = c.group; html += `<tr class="grp"><td colspan="3">${esc(grp)}</td></tr>`; }
+    html += `<tr><td class="r ${esc(c.result)}">${esc(c.result)}</td><td>${esc(c.name)}</td><td class="detail">${esc(c.detail)}</td></tr>`;
+  }
+  $('#checks').innerHTML = html || '<tr><td class="detail">No checks run yet.</td></tr>';
   $('#summary').textContent = s.summary || '';
   const v = $('#verdict'); v.textContent = s.verdict || ''; v.className = (s.verdict || '').startsWith('PASS') ? 'ok' : 'bad';
+  renderStages(s);
 
   $('#human').innerHTML = s.human.length ? s.human.map(h => {
     const ring = h.id.startsWith('ring'), confirmOnly = h.id.startsWith('dial');
@@ -177,12 +316,6 @@ async function tick() {
   }).join('') : '<tr><td class="detail">Nothing pending.</td></tr>';
   document.querySelectorAll('#human button').forEach(x => x.disabled = busy);
 
-  if (s.log.length) {
-    const el = $('#log'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
-    el.textContent += s.log.join('\n') + '\n';
-    if (atEnd) el.scrollTop = el.scrollHeight;
-  }
-  since = s.log_len;
   if (!cfgLoaded) { $('#ssid').value = s.config.wifi_ssid; $('#pass').placeholder = s.config.has_pass ? 'saved' : 'password'; $('#fmac').value = s.config.fixture_mac || ''; $('#fline').value = String(s.config.fixture_line ?? 1); cfgLoaded = true; }
 }
 tick(); setInterval(tick, 1000);

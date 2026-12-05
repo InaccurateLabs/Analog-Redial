@@ -10,13 +10,18 @@ needs Local Network permission to reach the board over Wi-Fi (audio upload).
 The page shows the board on USB (chip, MAC, flash, board type) and has buttons for:
 
   Do everything        the button at the top: the flash-and-check run below, the
-                       Bluetooth test when a BT401 answers, and, if nothing
-                       failed, Reset for shipping
+                       Bluetooth test when a BT401 answers, the line test when
+                       the fixture is on USB, and, if nothing failed, Reset for
+                       shipping. It (and Flash new board) first clears the last
+                       board's results and log; the Test run tab lists the
+                       steps, shows the one running and each one's checks
   Flash new board and run all checks
       erase the whole flash, build and flash the current tree for the board
       type, join the bench Wi-Fi, run every automatic check (self-test, v6
       parts and J10, microSD), then generate and upload the spoken prompts and
       (first_setup.py) and read them back
+  Flash                erase and flash the current tree, nothing else
+  Flash and join Wi-Fi the same, then join the bench Wi-Fi
   Run checks           the automatic checks again, without flashing
   Upload audio         just the audio step
   Bluetooth test       bt_test.py: this computer pairs with the board's BT401
@@ -66,7 +71,18 @@ lock = threading.Lock()
 state: dict = {
     "busy": False, "job": "", "step": "", "log": [],
     "board": {}, "checks": [], "human": [], "summary": "", "verdict": "",
+    "stages": [], "stage": "", "run_id": 0,
 }
+
+# The steps of a flash-and-test run, in order: the page lists them and shows where the run is.
+STAGES = {"detect": "Detect the board", "build": "Build the firmware", "erase": "Erase the flash",
+          "flash": "Flash", "wifi": "Join the bench Wi-Fi", "checks": "Automatic checks",
+          "confirm": "Confirm the hardware", "audio": "Upload audio", "bt": "Bluetooth test",
+          "line": "Line test", "ship": "Reset for shipping"}
+PLANS = {"all": list(STAGES),
+         "full": ["detect", "build", "erase", "flash", "wifi", "checks", "confirm", "audio"],
+         "flashwifi": ["detect", "build", "erase", "flash", "wifi"],
+         "flash": ["detect", "build", "erase", "flash"]}
 
 
 def log(msg: str) -> None:
@@ -87,7 +103,55 @@ def set_check(cid: str, name: str, result: str, detail: str = "", group: str = "
             if c["id"] == cid:
                 c.update(name=name, result=result, detail=detail, group=group or c["group"])
                 return
-        state["checks"].append({"id": cid, "name": name, "result": result, "detail": detail, "group": group})
+        state["checks"].append({"id": cid, "name": name, "result": result, "detail": detail, "group": group,
+                                "stage": state["stage"]})
+
+
+def _stage_result(key: str) -> str:
+    rs = [c["result"] for c in state["checks"] if c.get("stage") == key]
+    if "FAIL" in rs:
+        return "FAIL"
+    if "PASS" in rs or "WARN" in rs:
+        return "PASS"
+    return "skip" if rs and all(r == "skip" for r in rs) else "done"
+
+
+def _close_stage() -> None:
+    """With the lock held: finish the running stage, its result from its checks."""
+    for st in state["stages"]:
+        if st["status"] == "running":
+            st.update(status=_stage_result(st["key"]), ended=time.time())
+    state["stage"] = ""
+
+
+def stage(key: str) -> None:
+    """The run moves on to this stage (if the run has it and hasn't done it yet)."""
+    with lock:
+        st = next((x for x in state["stages"] if x["key"] == key and x["status"] == "pending"), None)
+        if not st:
+            return
+        _close_stage()
+        st.update(status="running", started=time.time())
+        state["stage"] = key
+
+
+def skip_stage(key: str, why: str) -> None:
+    with lock:
+        _close_stage()
+        for st in state["stages"]:
+            if st["key"] == key and st["status"] == "pending":
+                st.update(status="skip", detail=why)
+
+
+def finish_stages(error: str | None = None) -> None:
+    with lock:
+        for st in state["stages"]:
+            if st["status"] == "running" and error:
+                st.update(status="FAIL", detail=error, ended=time.time())
+        _close_stage()
+        for st in state["stages"]:
+            if st["status"] == "pending":
+                st.update(status="skip", detail="not reached" if error else "not run")
 
 
 def load_config() -> dict:
@@ -203,6 +267,7 @@ def kv(lines: list[str]) -> dict:
 
 # ------------------------------------------------------------- steps ----
 def detect(read_firmware: bool = True) -> dict:
+    stage("detect")
     step("Detect the board")
     port = the_port()
     chip = esptool(port, "chip_id")
@@ -234,6 +299,7 @@ def flash(board_key: str) -> None:
         raise RuntimeError(f"unexpected flash size {size}")
     bdir, chain = fb.build_dir_for(board_key, size)
     base = ["idf.py", "-B", bdir, "-D", f"SDKCONFIG={bdir}/sdkconfig"]
+    stage("build")
     if not (FIRMWARE / bdir / "sdkconfig").exists():
         step(f"Create {bdir}")
         if run(base + ["-D", "SDKCONFIG_DEFAULTS=" + ";".join(chain), "set-target", "esp32c6"]) != 0:
@@ -241,10 +307,12 @@ def flash(board_key: str) -> None:
     step(f"Build {board_key} ({size})")
     if run(base + ["build"]) != 0:
         raise RuntimeError("build failed")
+    stage("erase")
     guard(port, "erase it")
     step("Erase the whole flash")
     if run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "-p", port, "erase_flash"]) != 0:
         raise RuntimeError("erase failed")
+    stage("flash")
     guard(port, "flash it")
     step("Flash")
     if run(base + ["-p", port, "flash"]) != 0:
@@ -255,6 +323,7 @@ def flash(board_key: str) -> None:
 def join_wifi() -> str:
     cfg = load_config()
     port = state["board"]["port"]
+    stage("wifi")
     if not cfg.get("wifi_ssid"):
         set_check("wifi", "Wi-Fi", "skip", "no bench Wi-Fi set (Settings on this page)", "Network")
         return ""
@@ -306,6 +375,7 @@ def read_selftest(port: str) -> None:
 def checks() -> None:
     b = state["board"]
     port = b["port"]
+    stage("checks")
     step("Automatic checks")
     out = console(port, "board_info", "i2c_scan", "hwcfg", timeout=10)
     info = kv(out["board_info"])
@@ -331,6 +401,7 @@ def checks() -> None:
 def confirm_hw() -> None:
     """Save the hardware the firmware detected (lines, microSD, Bluetooth) as confirmed."""
     port = state["board"]["port"]
+    stage("confirm")
     step("Confirm the hardware as detected")
     cur = " ".join(console(port, "hwcfg")["hwcfg"])
     m = re.search(r"lines (\d), microSD (\w+), Bluetooth module (\w+)", cur)
@@ -342,6 +413,7 @@ def confirm_hw() -> None:
 
 
 def audio(ip: str) -> None:
+    stage("audio")
     if not ip:
         set_check("audio", "Spoken prompts and clips", "skip", "board not on Wi-Fi", "Audio")
         return
@@ -362,6 +434,7 @@ def audio(ip: str) -> None:
 
 
 def bluetooth() -> None:
+    stage("bt")
     step("Bluetooth test (this computer as the phone)")
     if not BT_PY.exists():
         set_check("bt", "Bluetooth test", "FAIL", "set up bt_venv first (see bt_test.py)", "Bluetooth")
@@ -408,6 +481,7 @@ def tone_at(con: "PhoneConsole", hz: int, ms: int, line: int) -> float | None:
 def line_test(dut_line: int) -> bool:
     """The test fixture's line (through the line-test adapter) acts as the phone on one of the
     board's lines: off-hook, audio both ways and touch-tone digits. Returns False when it couldn't run."""
+    stage("line")
     fport = fixture_port()
     fline = int(load_config().get("fixture_line", 1))
     g = f"Line {dut_line} test"
@@ -480,6 +554,7 @@ def line_test(dut_line: int) -> bool:
 
 def reset_for_shipping() -> None:
     port = state["board"]["port"]
+    stage("ship")
     guard(port, "reset it for shipping")
     step("Erase the settings (nvs partition)")
     parttool = Path(os.environ.get("IDF_PATH", "")) / "components" / "partition_table" / "parttool.py"
@@ -503,14 +578,13 @@ def save_results() -> None:
     RESULTS.mkdir(parents=True, exist_ok=True)
     f = RESULTS / f"{b['mac'].replace(':', '')}-{datetime.datetime.now():%Y%m%d-%H%M%S}.json"
     with lock:
-        f.write_text(json.dumps({"board": b, "checks": state["checks"], "job": state["job"]}, indent=1))
+        f.write_text(json.dumps({"board": b, "checks": state["checks"], "stages": state["stages"], "job": state["job"]}, indent=1))
     log(f"results saved to {f.relative_to(REPO)}")
 
 
 # --------------------------------------------------------------- jobs ----
-def job_full(board_choice: str) -> None:
-    with lock:
-        state["checks"], state["human"] = [], []
+def job_flash(board_choice: str) -> None:
+    """Erase and flash the current tree, then read the new firmware's board info."""
     b = detect()
     key = board_choice if board_choice != "auto" else b.get("type")
     if not key:
@@ -518,6 +592,10 @@ def job_full(board_choice: str) -> None:
     flash(key)
     time.sleep(4)
     detect()
+
+
+def job_full(board_choice: str) -> None:
+    job_flash(board_choice)
     ip = join_wifi()
     checks()
     confirm_hw()
@@ -535,13 +613,18 @@ def job_all(board_choice: str) -> None:
         if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
             bluetooth()
         else:
-            set_check("bt", "Bluetooth test", "skip", "only the BT401 has a bench test", "Bluetooth")
+            skip_stage("bt", "only the BT401 has a bench test")
+    else:
+        skip_stage("bt", "no Bluetooth module answered")
     if fixture_port():
         line_test(0)
+    else:
+        skip_stage("line", "no test fixture on USB")
     with lock:
         bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
         state["verdict"] = ""
     if bad:
+        skip_stage("ship", "not reset: something failed")
         with lock:
             state["verdict"] = "FAIL: " + "; ".join(bad) + ". Not reset: fix it and run again."
         return
@@ -556,6 +639,8 @@ JOBS = {
     "all": lambda a: job_all(a.get("board", "auto")),
     "detect": lambda a: detect(),
     "full": lambda a: job_full(a.get("board", "auto")),
+    "flash": lambda a: job_flash(a.get("board", "auto")),
+    "flashwifi": lambda a: (job_flash(a.get("board", "auto")), join_wifi()),
     "checks": lambda a: (detect(), checks()),
     "wifi": lambda a: join_wifi(),
     "audio": lambda a: audio(join_wifi()),
@@ -566,7 +651,8 @@ JOBS = {
     "confirm": lambda a: confirm_hw(),
     "ship": lambda a: reset_for_shipping(),
 }
-LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "checks": "Run checks", "wifi": "Join Wi-Fi",
+LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "flash": "Flash",
+          "flashwifi": "Flash and join Wi-Fi", "checks": "Run checks", "wifi": "Join Wi-Fi",
           "audio": "Upload audio", "bluetooth": "Bluetooth test", "linetest": "Line test", "human": "Phone check",
           "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping"}
 
@@ -576,23 +662,33 @@ def start_job(name: str, args: dict) -> str | None:
         if state["busy"]:
             return "busy"
         state.update(busy=True, job=LABELS[name], step="", summary="")
-        if name == "all":
-            state["verdict"] = ""
+        if name in PLANS:
+            # a new board: start from a clean page
+            state.update(checks=[], human=[], verdict="", board={}, log=[], stage="",
+                         run_id=state["run_id"] + 1, run_job=name, run_started=time.time(),
+                         stages=[{"key": k, "name": STAGES[k], "status": "pending", "detail": "",
+                                  "started": None, "ended": None} for k in PLANS[name]])
 
     def body():
+        err = None
         try:
-            if name not in ("detect", "checks", "full", "all") and not state["board"].get("port"):
+            if name not in ("detect", "checks", "all", *PLANS) and not state["board"].get("port"):
                 detect()
             JOBS[name](args)
             with lock:
                 bad = [c for c in state["checks"] if c["result"] == "FAIL"]
                 state["summary"] = f"{LABELS[name]}: " + (f"{len(bad)} failed" if bad else "done")
         except Exception as e:
+            err = str(e)
             log(f"ERROR: {e}")
             with lock:
                 state["summary"] = f"{LABELS[name]}: stopped: {e}"
+                if name == "all":
+                    state["verdict"] = f"STOPPED: {e}"
         finally:
-            if name in ("all", "full", "checks", "bluetooth", "ship", "audio", "linetest"):
+            if name in PLANS:
+                finish_stages(err)
+            if name in ("checks", "bluetooth", "ship", "audio", "linetest", *PLANS):
                 try:
                     save_results()
                 except Exception as e:
@@ -620,8 +716,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(200, (HERE / "bench.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path.startswith("/api/state"):
             since = int(re.search(r"since=(\d+)", self.path).group(1)) if "since=" in self.path else 0
+            run = re.search(r"run=(\d+)", self.path)
             with lock:
-                s = dict(state, log=state["log"][since:], log_len=len(state["log"]))
+                # a new run cleared the log: send it all again
+                reset = since > len(state["log"]) or (run is not None and int(run.group(1)) != state["run_id"])
+                s = dict(state, log=state["log"][0 if reset else since:], log_len=len(state["log"]),
+                         log_reset=reset, now=time.time())
             cfg = load_config()
             s["config"] = {"wifi_ssid": cfg.get("wifi_ssid", ""), "has_pass": bool(cfg.get("wifi_pass")),
                            "fixture_mac": cfg.get("fixture_mac", ""), "fixture_line": cfg.get("fixture_line", 1),
