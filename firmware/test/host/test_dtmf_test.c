@@ -20,7 +20,7 @@ static double frand(void) { rng = rng * 1664525u + 1013904223u; return ((rng >> 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL  " __VA_ARGS__); printf("\n"); fails++; } } while (0)
 
-typedef struct { double amp, twist_db, noise, cross; } phone_t;
+typedef struct { double amp, twist_db, noise, cross, freq_scale; } phone_t;
 
 static dtmf_detector_t det;
 static dtmf_test_capture_t *cap;
@@ -54,12 +54,13 @@ static void press(const phone_t *p, char key, int ms)
 {
     double r = 0, c = 0, other = 0;
     for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) if (K[i][j] == key) { r = R[i]; c = C[j]; other = R[(i + 2) % 4]; }
+    double scale = p->freq_scale > 0 ? p->freq_scale : 1.0;
     double ac = p->amp * pow(10, p->twist_db / 20), ao = p->cross ? p->amp * pow(10, p->cross / 20) : 0;
     int16_t f[FRAME];
     for (int m = 0; m < ms / 10; m++) {
         for (int i = 0; i < FRAME; i++) {
             double t = (double)(t_samp + i) / FS;
-            f[i] = clip(p->amp * sin(2 * M_PI * r * t) + ac * sin(2 * M_PI * c * t) + ao * sin(2 * M_PI * other * t) + frand() * p->noise);
+            f[i] = clip(p->amp * sin(2 * M_PI * r * scale * t) + ac * sin(2 * M_PI * c * scale * t) + ao * sin(2 * M_PI * other * t) + frand() * p->noise);
         }
         feed(f);
     }
@@ -107,7 +108,7 @@ int main(void)
     char out[64];
 
     /* A good phone: every key heard, nothing to change. */
-    phone_t good = { 0.3, 0, 0.005, 0 };
+    phone_t good = { 0.3, 0, 0.005, 0, 1.0 };
     run_test(&good, KEYS, NULL, &r);
     CHECK(r.verdict == DTMF_VERDICT_GOOD, "good phone: verdict %d", r.verdict);
     CHECK(r.tested == 12, "good phone: tested %d", r.tested);
@@ -118,12 +119,23 @@ int main(void)
         CHECK(r.keys[k].pass_std >= 90, "good phone: %c pass %d", KEYS[k], r.keys[k].pass_std);
     }
 
+    /* A real-world ITU-T Q.23-compliant phone (~1% off nominal, moderate twist)
+     * must also pass on standard limits without needing custom tuning. */
+    phone_t detuned = { 0.3, 2.5, 0.005, 0, 0.99 };
+    run_test(&detuned, KEYS, NULL, &r);
+    CHECK(r.verdict == DTMF_VERDICT_GOOD, "detuned phone: verdict %d", r.verdict);
+    CHECK(!memcmp(&r.recommended, &std, sizeof(std)), "detuned phone: limits changed");
+    for (int k = 0; k < 12; k++) {
+        CHECK(r.keys[k].heard == KEYS[k], "detuned phone: %c heard as %c", KEYS[k], r.keys[k].heard);
+        CHECK(r.keys[k].pass_std >= 90, "detuned phone: %c pass %d", KEYS[k], r.keys[k].pass_std);
+    }
+
     /* Out-of-spec phones the standard limits can't hear: more twist than they
      * allow in either direction, a stray row tone, and a noisy line. */
     struct { const char *name; phone_t p; } bad[] = {
-        { "column 8 dB low",  { 0.3, -8, 0.005, 0 } },
-        { "column 7 dB high", { 0.15, 7, 0.005, 0 } },
-        { "stray row tone",   { 0.3, 0, 0.005, -5 } },
+        { "column 8 dB low",  { 0.3, -8, 0.005, 0, 1.0 } },
+        { "column 7 dB high", { 0.15, 7, 0.005, 0, 1.0 } },
+        { "stray row tone",   { 0.3, 0, 0.005, -5, 1.0 } },
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         dial_normally(&bad[i].p, NULL, KEYS, out);
@@ -138,7 +150,7 @@ int main(void)
     }
 
     /* Too far out to fix: says so, and doesn't exceed the caps. */
-    phone_t hopeless = { 0.3, -16, 0.005, 0 };
+    phone_t hopeless = { 0.3, -16, 0.005, 0, 1.0 };
     run_test(&hopeless, KEYS, NULL, &r);
     CHECK(r.verdict == DTMF_VERDICT_PARTIAL, "16 dB twist: verdict %d", r.verdict);
     CHECK(r.recommended.row_over_col_x10 <= 100, "16 dB twist: limit %d", r.recommended.row_over_col_x10);
@@ -162,7 +174,7 @@ int main(void)
 
     /* Dial tone still draining when the test starts, then a noisy line: neither
      * may raise the level a key has to reach past a real key. */
-    phone_t noisy = { 0.3, 0, 0.12, 0 };
+    phone_t noisy = { 0.3, 0, 0.12, 0, 1.0 };
     reset(NULL);
     dtmf_test_init(&c);
     dtmf_detector_set_capture(&det, dtmf_test_on_window, dtmf_test_on_sample, &c);

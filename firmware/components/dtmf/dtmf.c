@@ -166,12 +166,36 @@ void dtmf_detector_init(dtmf_detector_t *d, uint32_t sample_rate)
     d->min_mag = (int64_t)((double)500000 * (double)d->block_n * (double)d->block_n / (1230.0 * 1230.0));
     if (d->min_mag < 1000) d->min_mag = 1000;
 
-    /* One-time setup -- float/cosf here is fine, this isn't the hot loop. */
+    /* One-time setup -- float/cosf here is fine, this isn't the hot loop.
+     * Use the exact DTMF frequency rather than rounding to an integer DFT bin
+     * (generalized Goertzel): at 8 kHz / 205 samples a bin is ~39 Hz wide, so
+     * rounding shifts 770 Hz to 780.5 Hz (+10.5 Hz) and 1477 Hz to 1482.9 Hz
+     * (+5.9 Hz), causing ITU-T Q.23-compliant handsets (~1% low) to lose >3 dB
+     * and fail twist / concentration checks. The magnitude formula in
+     * dtmf_detector_push() holds for a non-integer bin too. (Fix from jerub.) */
     for (int i = 0; i < 8; i++) {
         float f = (i < 4) ? ROWS[i] : COLS[i - 4];
-        int   k = (int)(0.5f + ((float)d->block_n * f) / (float)arate);
-        float w = (2.0f * (float)M_PI / (float)d->block_n) * (float)k;
+        float w = (2.0f * (float)M_PI * f) / (float)arate;
         d->coeff[i] = (int32_t)lroundf(2.0f * cosf(w) * 16384.0f); /* Q14 */
+    }
+    /* 4th-order Butterworth HPF at 580 Hz (two cascaded Q14 biquads) to reject
+     * the dial tone's own hybrid echo (350/440 Hz: -18/-10 dB; 425 Hz: -11 dB)
+     * and mains hum, which otherwise fill the window energy and fail the
+     * concentration check -- typically on the first key, while dial tone is
+     * still draining. The lowest DTMF row loses ~0.9 dB (697 Hz), 770 Hz
+     * ~0.4 dB, the rest less: a slight shift toward the column tones, well
+     * inside the twist limits. Bilinear transform with prewarping. */
+    {
+        static const float QS[2] = { 0.5411961f, 1.3065630f };
+        float K = tanf((float)M_PI * 580.0f / (float)arate);
+        for (int s = 0; s < 2; s++) {
+            float norm = 1.0f / (1.0f + K / QS[s] + K * K);
+            d->hpf_b0[s] = (int32_t)lroundf( 1.0f * norm * 16384.0f);
+            d->hpf_b1[s] = (int32_t)lroundf(-2.0f * norm * 16384.0f);
+            d->hpf_b2[s] = d->hpf_b0[s];
+            d->hpf_a1[s] = (int32_t)lroundf( 2.0f * (K * K - 1.0f) * norm * 16384.0f);
+            d->hpf_a2[s] = (int32_t)lroundf((1.0f - K / QS[s] + K * K) * norm * 16384.0f);
+        }
     }
     /* Stagger the windows: window b starts b/DTMF_BANKS of a window late. */
     for (int b = 0; b < DTMF_BANKS; b++) d->filled[b] = (size_t)b * d->block_n / DTMF_BANKS;
@@ -234,8 +258,20 @@ char dtmf_detector_push(dtmf_detector_t *d, const int16_t *samples, size_t n)
         d->dec_n = 0;
         if (d->sample_cb) d->sample_cb(d->capture_ctx, (int16_t)raw);
 
-        int32_t a = raw < 0 ? -raw : raw;
-        int32_t in = (raw * d->agc_gain_q8) >> 8;
+        /* Reject dialtone hybrid echo (350/425/440 Hz) and hum before AGC,
+         * energy, and Goertzel (two Q14 Direct Form II Transposed biquads). */
+        int32_t filt = raw;
+        for (int bq = 0; bq < 2; bq++) {
+            int32_t y = (int32_t)(((int64_t)d->hpf_b0[bq] * filt) >> 14) + d->hpf_z1[bq];
+            d->hpf_z1[bq] = (int32_t)(((int64_t)d->hpf_b1[bq] * filt - (int64_t)d->hpf_a1[bq] * y) >> 14) + d->hpf_z2[bq];
+            d->hpf_z2[bq] = (int32_t)(((int64_t)d->hpf_b2[bq] * filt - (int64_t)d->hpf_a2[bq] * y) >> 14);
+            filt = y;
+        }
+        if (filt > 32767) filt = 32767;
+        else if (filt < -32768) filt = -32768;
+
+        int32_t a = filt < 0 ? -filt : filt;
+        int32_t in = (filt * d->agc_gain_q8) >> 8;
         for (int b = 0; b < DTMF_BANKS; b++) {
             if (a > d->peak[b]) d->peak[b] = a;
             d->energy[b] += (int64_t)in * in;

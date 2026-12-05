@@ -64,6 +64,11 @@ typedef struct {
     size_t   block_n;        /* analysis samples per window (205 = 25.6 ms at 8 kHz) */
     int64_t  min_mag;        /* energy gate, scaled to the window length */
     int32_t  coeff[8];       /* Q14 fixed-point: round(2*cos(w) * 16384) */
+    /* 4th-order Butterworth HPF (~580 Hz, two Q14 biquads) to reject
+     * 350/425/440 Hz dialtone hybrid echo and 50/60 Hz hum before AGC,
+     * energy, and Goertzel. */
+    int32_t  hpf_b0[2], hpf_b1[2], hpf_b2[2], hpf_a1[2], hpf_a2[2];
+    int32_t  hpf_z1[2], hpf_z2[2];
     int32_t  q1[DTMF_BANKS][8], q2[DTMF_BANKS][8];
     size_t   filled[DTMF_BANKS];
     int32_t  peak[DTMF_BANKS];  /* peak |sample| in each window, for the AGC */

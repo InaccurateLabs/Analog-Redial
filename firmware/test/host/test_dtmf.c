@@ -21,15 +21,19 @@ static unsigned rng = 12345;
 static double frand(void) { rng = rng * 1664525u + 1013904223u; return ((rng >> 8) & 0xFFFF) / 32768.0 - 1.0; }
 static void put(double v) { if (v > 1) v = 1; if (v < -1) v = -1; buf[n++] = (int16_t)(v * 32767); }
 static void silence(int ms, double noise) { for (size_t i = 0, m = (size_t)FS * ms / 1000; i < m; i++) put(frand() * noise); }
-static void tone(char k, int ms, double amp, double twist_db, double noise)
+static void tone_detuned(char k, int ms, double amp, double twist_db, double noise, double freq_scale)
 {
     float r = 0, c = 0;
     for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) if (K[i][j] == k) { r = R[i]; c = C[j]; }
     double ac = amp * pow(10, twist_db / 20);
     for (size_t i = 0, m = (size_t)FS * ms / 1000; i < m; i++) {
         double t = (double)i / FS;
-        put(amp * sin(2 * M_PI * r * t) + ac * sin(2 * M_PI * c * t) + frand() * noise);
+        put(amp * sin(2 * M_PI * r * freq_scale * t) + ac * sin(2 * M_PI * c * freq_scale * t) + frand() * noise);
     }
+}
+static void tone(char k, int ms, double amp, double twist_db, double noise)
+{
+    tone_detuned(k, ms, amp, twist_db, noise, 1.0);
 }
 static void detect(char *out)
 {
@@ -104,8 +108,76 @@ int main(void)
     dial(keys, 70, 70, 0.9, 0, 0.01);      /* clipped */
     dial(keys, 50, 50, 0.9, 0, 0.01);      /* clipped and fast */
 
-    /* Not a key press: white noise, and a rough "voice" (harmonics of a
-     * wandering pitch) loud enough to be mistaken for DTMF. */
+    /* Real handsets can sit ~1% off nominal with moderate twist; exact-frequency
+     * Goertzel handles this cleanly, whereas integer-bin Goertzel drops keys 4/5/6. */
+    double scales[] = { 0.99, 1.01 };
+    for (size_t sc = 0; sc < sizeof(scales) / sizeof(scales[0]); sc++) {
+        n = 0;
+        silence(300, 0.01);
+        for (const char *p = keys; *p; p++) {
+            tone_detuned(*p, 70, 0.3, 2.5, 0.01, scales[sc]);
+            silence(70, 0.01);
+        }
+        silence(300, 0.01);
+        char out[64];
+        detect(out);
+        if (strcmp(out, keys)) {
+            printf("FAIL  detuned %.3fx -> got '%s'\n", scales[sc], out);
+            fails++;
+        }
+    }
+
+    /* Dialtone hybrid echo (US 350+440 Hz and EU/AU 425 Hz) and 60 Hz hum
+     * playing underneath dialing, as loud as the DTMF tones themselves, on a
+     * ~1% detuned handset. Without a dialtone-rejection HPF, low-frequency
+     * echo inflates window energy and breaks conc_pct before dialtone stops. */
+    {
+        struct { const char *name; const char *digits; double f1, a1, f2, a2; } overlays[] = {
+            { "US dialtone 5550200", "5550200", 350.0, 0.22, 440.0, 0.22 },
+            { "US dialtone all keys", keys,     350.0, 0.20, 440.0, 0.20 },
+            { "EU dialtone all keys", keys,     425.0, 0.28,   0.0, 0.0  },
+            { "60 Hz hum all keys",   keys,      60.0, 0.35,   0.0, 0.0  },
+        };
+        for (size_t ov = 0; ov < sizeof(overlays) / sizeof(overlays[0]); ov++) {
+            n = 0;
+            silence(300, 0.01);
+            for (const char *p = overlays[ov].digits; *p; p++) {
+                tone_detuned(*p, 60, 0.25, 2.5, 0.01, 0.99);
+                silence(60, 0.01);
+            }
+            silence(300, 0.01);
+            for (size_t i = 0; i < n; i++) {
+                double t = (double)i / FS;
+                double bg = overlays[ov].a1 * sin(2 * M_PI * overlays[ov].f1 * t);
+                if (overlays[ov].f2 > 0) bg += overlays[ov].a2 * sin(2 * M_PI * overlays[ov].f2 * t);
+                double v = (double)buf[i] / 32767.0 + bg;
+                if (v > 1) v = 1;
+                if (v < -1) v = -1;
+                buf[i] = (int16_t)(v * 32767.0);
+            }
+            char out[64];
+            detect(out);
+            if (strcmp(out, overlays[ov].digits)) {
+                printf("FAIL  %s -> got '%s'\n", overlays[ov].name, out);
+                fails++;
+            }
+        }
+    }
+
+    /* Not a key press: dialtone alone, white noise, and a rough "voice"
+     * (harmonics of a wandering pitch) loud enough to be mistaken for DTMF. */
+    n = 0;
+    for (size_t i = 0; i < (size_t)FS * 5; i++) {
+        double t = (double)i / FS;
+        put(0.35 * sin(2 * M_PI * 350.0 * t) + 0.35 * sin(2 * M_PI * 440.0 * t));
+    }
+    expect_nothing("US dialtone");
+    n = 0;
+    for (size_t i = 0; i < (size_t)FS * 5; i++) {
+        double t = (double)i / FS;
+        put(0.5 * sin(2 * M_PI * 425.0 * t));
+    }
+    expect_nothing("EU dialtone");
     n = 0; for (size_t i = 0; i < (size_t)FS * 10; i++) put(frand() * 0.4);
     expect_nothing("white noise");
     n = 0;
