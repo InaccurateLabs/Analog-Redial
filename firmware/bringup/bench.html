@@ -95,6 +95,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
         <option value="smd4">v4</option><option value="smd2">v2</option>
       </select>
       <button class="big" id="b-all">Do everything</button>
+      <label title="Tick when this board has a BT401 on J2: then a module that doesn't answer is a FAIL, with a diagnosis"><input type="checkbox" id="btfit"> BT401 fitted</label>
       <button id="b-module" title="A bare ESP32-C6 module on USB, before it's soldered onto a board">Module pre-test</button>
       <span class="hint" id="runboard"></span>
     </div>
@@ -213,12 +214,14 @@ document.querySelectorAll('[data-job]').forEach(b => b.onclick = async () => {
 });
 $('#b-all').onclick = async () => {
   if (!confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) return;
-  if (await post('/api/run', {job:'all', board: $('#btype2').value})) { closed.clear(); opened.clear(); showTab('run'); }
+  if (await post('/api/run', {job:'all', board: $('#btype2').value, bt_fitted: $('#btfit').checked})) { closed.clear(); opened.clear(); showTab('run'); }
 };
 $('#b-module').onclick = async () => {
   if (!confirm('Erase this module completely, test its flash, flash the firmware and join Wi-Fi?')) return;
   if (await post('/api/run', {job:'module', board: $('#btype2').value})) { closed.clear(); opened.clear(); showTab('run'); }
 };
+$('#btfit').checked = localStorage.getItem('btfit') === '1';
+$('#btfit').onchange = () => localStorage.setItem('btfit', $('#btfit').checked ? '1' : '0');
 $('#b-lt').onclick = () => post('/api/run', {job:'linetest', line: $('#ltline').value});
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});
 $('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };

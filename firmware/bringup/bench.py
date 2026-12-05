@@ -24,11 +24,13 @@ The page shows the board on USB (chip, MAC, flash, board type) and has buttons f
                        flash size, random data written and read back at the
                        start, middle and end of the flash, then the firmware
                        flashed, its console answering, and the bench Wi-Fi
-  Bluetooth diagnosis  why a module doesn't answer: power and its TX joint (a
-                       powered BT401 holds GPIO17 high), the RX line, bridges
-                       between GPIO15/16/17, and a UART probe. Runs by itself in
-                       Do everything when a module is fitted but doesn't answer,
-                       or its test fails
+  Bluetooth diagnosis  why a module doesn't answer or its audio test fails: a
+                       UART probe, the GPIO15/16/17 lines and bridges between
+                       them, and which audio direction to check. Runs by itself
+                       in Do everything when "BT401 fitted" is ticked and the
+                       module doesn't answer, or when its test fails
+  (audio upload)       when the upload fails, the board's memory, storage,
+                       Wi-Fi, uptime and its own log about it, then one retry
   Board diagnosis      why a board won't flash or start: on USB (and not on the
                        DevKit's UART port), the chip and its flash answering,
                        and a boot log (crash, brownout, boot loop). Runs by
@@ -165,6 +167,9 @@ def skip_stage(key: str, why: str) -> None:
 
 def finish_stages(error: str | None = None) -> None:
     with lock:
+        for st in state["stages"]:   # a later step can change a result (confirming the hardware, a retry)
+            if st["status"] in ("PASS", "FAIL", "done") and not st["detail"]:
+                st["status"] = _stage_result(st["key"])
         for st in state["stages"]:
             if st["status"] == "running" and error:
                 st.update(status="FAIL", detail=error, ended=time.time())
@@ -182,8 +187,8 @@ def load_config() -> dict:
 
 
 # ------------------------------------------------------------ helpers ----
-def run(cmd: list[str], cwd: Path = FIRMWARE, timeout: float = 1800) -> int:
-    """Run a command, streaming its output into the log."""
+def run(cmd: list[str], cwd: Path = FIRMWARE, timeout: float = 1800, keep: list[str] | None = None) -> int:
+    """Run a command, streaming its output into the log (and into keep, if given)."""
     log("$ " + " ".join(cmd))
     p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     end = time.time() + timeout
@@ -192,6 +197,8 @@ def run(cmd: list[str], cwd: Path = FIRMWARE, timeout: float = 1800) -> int:
         line = re.sub(r"\x1b\[[0-9;]*m", "", line).rstrip()
         if line and "ba-add" not in line:
             log("  " + line)
+            if keep is not None:
+                keep.append(line)
         if time.time() > end:
             p.kill()
             log("  (timed out)")
@@ -442,8 +449,9 @@ def audio(ip: str) -> None:
         return
     step("Generate and upload audio")
     port = state["board"]["port"]
+    out: list[str] = []
     rc = run([sys.executable, str(HERE / "first_setup.py"), "--port", port, "--host", ip,
-              "--only", "network", "audio", "verify"], cwd=HERE)   # the clips (dialup.wav) are built in
+              "--only", "network", "audio", "verify"], cwd=HERE, keep=out)   # the clips (dialup.wav) are built in
     reach = subprocess.run(["curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}",
                             f"http://{ip}/api/status"], capture_output=True, text=True).stdout
     if reach != "200":
@@ -451,9 +459,68 @@ def audio(ip: str) -> None:
                   f"this computer can't reach {ip} over Wi-Fi (start the bench from Terminal: on macOS "
                   "the app that starts it needs Local Network permission)", "Audio")
         return
+    retried = False
+    if rc != 0:
+        audio_diagnose(ip, out)
+        step("Upload the audio once more")
+        out2: list[str] = []
+        rc = run([sys.executable, str(HERE / "first_setup.py"), "--port", port, "--host", ip,
+                  "--only", "audio", "verify"], cwd=HERE, keep=out2)
+        retried = True
+        if rc != 0:
+            audio_diagnose(ip, out2, again=True)
     rc2 = run([sys.executable, str(HERE / "gen_prompt.py"), "--sync", ip], cwd=HERE) if rc == 0 else 1
-    set_check("audio", "Spoken prompts and clips", "PASS" if rc == 0 and rc2 == 0 else "FAIL",
-              "first_setup.py audio/verify, gen_prompt.py --sync", "Audio")
+    fails = [l.split("FAIL:", 1)[1].strip() for l in out if "FAIL:" in l]
+    set_check("audio", "Spoken prompts and clips",
+              ("WARN" if retried else "PASS") if rc == 0 and rc2 == 0 else "FAIL",
+              ("failed once (" + "; ".join(fails)[:160] + "), then worked on a second try" if retried and rc == 0
+               else "first_setup.py audio/verify, gen_prompt.py --sync"), "Audio")
+
+
+def audio_diagnose(ip: str, out: list[str], again: bool = False) -> None:
+    """An upload failed: what does the board say about it? Its memory, storage, Wi-Fi, uptime (a
+    restart mid-upload), and its own log lines from the upload."""
+    g = "Audio diagnosis"
+    sfx = "_2" if again else ""
+    step("Audio upload: find out why" + (" (second try)" if again else ""))
+    fails = [l.split("FAIL:", 1)[1].strip() for l in out if "FAIL:" in l]
+    set_check("ad_what" + sfx, "What failed" + (" (second try)" if again else ""), "FAIL",
+              "; ".join(fails)[:300] or "see the log", g)
+
+    def get(path: str) -> tuple[str, str]:
+        r = subprocess.run(["curl", "-s", "-m", "8", "-w", "\n%{http_code}", f"http://{ip}{path}"],
+                           capture_output=True, text=True)
+        body, _, code = r.stdout.rpartition("\n")
+        return code, body
+
+    code, body = get("/api/status")
+    if code != "200":
+        set_check("ad_status" + sfx, "Board answers over Wi-Fi", "FAIL",
+                  f"/api/status: HTTP {code or 'no answer'}: the board dropped off Wi-Fi or restarted", g)
+        return
+    try:
+        st = json.loads(body)
+    except ValueError:
+        st = {}
+    up, rssi = st.get("uptime_s", 0), st.get("wifi_rssi", 0)
+    heap, block, low = st.get("heap_free", 0), st.get("heap_largest_block", 0), st.get("heap_min_free", 0)
+    used, cap = st.get("storage_used", 0), st.get("storage_cap", 0)
+    set_check("ad_uptime" + sfx, "Board didn't restart", "FAIL" if up < 60 else "PASS",
+              f"up {up:.0f} s" + (": it restarted during the upload (a crash: the boot log on USB shows why)"
+                                  if up < 60 else ""), g)
+    set_check("ad_wifi" + sfx, "Wi-Fi signal", "PASS" if rssi > -70 else "WARN", f"{rssi} dBm", g)
+    set_check("ad_heap" + sfx, "Free memory", "PASS" if block > 16000 else "WARN",
+              f"{heap // 1024} KB free, largest block {block // 1024} KB, lowest since boot {low // 1024} KB", g)
+    set_check("ad_storage" + sfx, "Storage space", "PASS" if cap and cap - used > 1 << 20 else "WARN",
+              f"{used // 1024} of {cap // 1024} KB used" + (" (microSD)" if st.get("storage_on_sd") else ""), g)
+    code, body = get("/api/log")
+    lines = [re.sub(r"\x1b\[[0-9;]*m", "", l) for l in body.splitlines()]
+    lines = [l for l in lines[-150:]    # the latest lines: around the failed upload
+             if re.search(r"upload|storage|spiffs|SPIFFS|httpd|media|write|heap|Guru|abort|NO_MEM", l)]
+    for l in lines[-20:]:
+        log("  board| " + l)
+    set_check("ad_log" + sfx, "Board's log about it", "INFO",
+              " | ".join(l[-140:] for l in lines[-4:]) or "nothing logged about the upload", g)
 
 
 def bluetooth() -> None:
@@ -646,20 +713,6 @@ def gpio_state(lines: list[str]) -> str:
     return "high" if "HIGH" in w else "low" if "LOW" in w else "floating" if "floating" in w else "?"
 
 
-def bt_tx_state() -> str:
-    """Is a Bluetooth module on J2? A powered BT401 holds its TX (the board's GPIO17) high."""
-    port = state["board"]["port"]
-    out = console(port, "bt_enable")
-    was_on = "enabled" in " ".join(out["bt_enable"]) and "disabled" not in " ".join(out["bt_enable"])
-    try:
-        if was_on:
-            console(port, "bt_enable 0")
-        return gpio_state(console(port, "gpiotest 17")["gpiotest 17"])
-    finally:
-        if was_on:
-            console(port, "bt_enable 1")
-
-
 def bt_diagnose(why: str) -> None:
     """The Bluetooth module didn't answer or its test failed: check power, the UART joints and
     bridges between J2's pins, to point at the joint to look at."""
@@ -678,9 +731,15 @@ def bt_diagnose(why: str) -> None:
         if was_on:
             console(port, "bt_enable 1")
     tx, rx, mfb = (gpio_state(out[c]) for c in ("gpiotest 17", "gpiotest 16", "gpiotest 15"))
-    if tx == "high":
-        set_check("btd_tx", "Module power and its TX joint", "PASS",
-                  "GPIO17 is held high by the module's TX: it has 3.3 V and that joint is good", g)
+    talk = " ".join(out["bt401_probe"])
+    heard = sum(int(n) for n in re.findall(r"\((\d+) byte", talk))
+    if heard:
+        set_check("btd_tx", "Module power and its UART", "PASS",
+                  f"it answered ({heard} bytes): it has power, and both UART joints work", g)
+    elif tx == "high":
+        set_check("btd_tx", "Module power and its TX joint", "WARN",
+                  "GPIO17 reads high, but the DevKit's own USB-UART chip holds it high too, so that doesn't prove "
+                  "the module has power: measure 3.3 V between its VCC pad 13 and GND", g)
     elif tx == "low":
         set_check("btd_tx", "Module power and its TX joint", "FAIL",
                   "GPIO17 (the module's TX) is held low: a bridge to GND on that line, or the module is unpowered "
@@ -703,16 +762,20 @@ def bt_diagnose(why: str) -> None:
     set_check("btd_bridge", "Bridges between J2's signal pins", "FAIL" if bridges else "PASS",
               ("joined: " + ", ".join(bridges) + ": look for a solder bridge on the module's pads or J2") if bridges
               else "GPIO15, 16 and 17 are separate", g)
-    talk = " ".join(out["bt401_probe"])
-    heard = sum(int(n) for n in re.findall(r"\((\d+) byte", talk))
-    if heard:
-        set_check("btd_uart", "Module answers on the UART", "PASS", f"{heard} bytes back", g)
-    elif tx == "high":
+    if not heard:
         set_check("btd_uart", "Module answers on the UART", "FAIL",
-                  "it has power and its TX works, but it ignores commands: most likely the module's RX pad "
-                  "(from GPIO16 through J2) isn't soldered, or the module is asleep: power-cycle the board and run again", g)
-    else:
-        set_check("btd_uart", "Module answers on the UART", "FAIL", "no answer (see the checks above)", g)
+                  "no answer: check 3.3 V and GND at the module (pads 13 and GND, and J2), then its TX/RX pads and "
+                  "J2's GPIO16/17 pins; power-cycle the board in case it's asleep", g)
+    with lock:
+        res = {c["id"]: c["result"] for c in state["checks"]}
+    if heard and res.get("bt_board_to_Mac") == "FAIL":
+        set_check("btd_audio_up", "Audio board to module", "FAIL",
+                  "the module talks and pairs, but little of line 0's audio reaches it: check the joints from line 0's "
+                  "mic out through J2 to the module's MIC input, and J2's GND (a bad ground does this too)", g)
+    if heard and res.get("bt_Mac_to_board") == "FAIL":
+        set_check("btd_audio_down", "Audio module to board", "FAIL",
+                  "the module talks and pairs, but its audio doesn't reach line 0: check the module's DAC/speaker "
+                  "output through J2 to line 0's earpiece side, and J2's GND", g)
 
 
 USB_UART_VIDS = {0x10C4: "CP210x", 0x1A86: "CH34x", 0x0403: "FTDI"}
@@ -880,7 +943,7 @@ def job_full(board_choice: str) -> None:
     console(state["board"]["port"], "selftest save")
 
 
-def job_all(board_choice: str) -> None:
+def job_all(board_choice: str, bt_fitted: bool = False) -> None:
     """Flash, check, upload audio, the Bluetooth test when a module answers, and, if nothing
     failed, reset the board for shipping."""
     job_full(board_choice)
@@ -895,16 +958,13 @@ def job_all(board_choice: str) -> None:
                 bt_diagnose("its test failed")
         else:
             skip_stage("bt", "only the BT401 has a bench test")
-    else:
+    elif bt_fitted:
         stage("bt")
-        tx = bt_tx_state()
-        if tx == "high":
-            # something powered sits on J2 but didn't answer the firmware: find out why
-            bt_diagnose("a module is fitted but didn't answer")
-        else:
-            set_check("bt_none", "Bluetooth module", "skip",
-                      "none found: GPIO17 isn't held high. If one is fitted, it has no power or its TX joint is open: "
-                      "run Bluetooth diagnosis on Board & tools", "Bluetooth")
+        set_check("bt_module", "Bluetooth module answers", "FAIL",
+                  "the BT401 fitted box is ticked, but the firmware found no module", "Bluetooth")
+        bt_diagnose("a module is fitted but didn't answer")
+    else:
+        skip_stage("bt", "no module fitted (tick BT401 fitted to test one)")
     if fixture_port():
         line_test(0)
     else:
@@ -925,7 +985,7 @@ def job_all(board_choice: str) -> None:
 
 
 JOBS = {
-    "all": lambda a: job_all(a.get("board", "auto")),
+    "all": lambda a: job_all(a.get("board", "auto"), bool(a.get("bt_fitted"))),
     "detect": lambda a: detect(),
     "full": lambda a: job_full(a.get("board", "auto")),
     "flash": lambda a: job_flash(a.get("board", "auto")),
