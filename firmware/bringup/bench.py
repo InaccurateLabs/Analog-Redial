@@ -72,6 +72,7 @@ state: dict = {
     "busy": False, "job": "", "step": "", "log": [],
     "board": {}, "checks": [], "human": [], "summary": "", "verdict": "",
     "stages": [], "stage": "", "run_id": 0,
+    "shipped": None,   # the last Reset for shipping: the page says when the board can be unplugged
 }
 
 # The steps of a flash-and-test run, in order: the page lists them and shows where the run is.
@@ -569,6 +570,9 @@ def reset_for_shipping() -> None:
     name = state["board"].get("bt_name")
     if name and shutil.which("blueutil"):
         subprocess.run(["blueutil", "--unpair", name], capture_output=True)
+    with lock:
+        state["shipped"] = {"ok": ok, "mac": state["board"].get("mac", ""), "at": time.time(),
+                            "why": "" if ok else f"the board came up with Wi-Fi {info.get('wifi', '?')}, not in setup mode"}
 
 
 def save_results() -> None:
@@ -661,7 +665,7 @@ def start_job(name: str, args: dict) -> str | None:
     with lock:
         if state["busy"]:
             return "busy"
-        state.update(busy=True, job=LABELS[name], step="", summary="")
+        state.update(busy=True, job=LABELS[name], step="", summary="", shipped=None)
         if name in PLANS:
             # a new board: start from a clean page
             state.update(checks=[], human=[], verdict="", board={}, log=[], stage="",
@@ -685,6 +689,8 @@ def start_job(name: str, args: dict) -> str | None:
                 state["summary"] = f"{LABELS[name]}: stopped: {e}"
                 if name == "all":
                     state["verdict"] = f"STOPPED: {e}"
+                if name == "ship" or (name == "all" and state["stage"] == "ship"):
+                    state["shipped"] = {"ok": False, "mac": state["board"].get("mac", ""), "at": time.time(), "why": err}
         finally:
             if name in PLANS:
                 finish_stages(err)

@@ -42,6 +42,11 @@ tr.grp td{color:var(--mute);font-size:13px;padding-top:10px;border-top:none}
 button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-size:20px;font-weight:700;padding:12px 28px}
 #verdict{font-size:18px;font-weight:700;margin-top:8px}
 #verdict.ok{color:var(--pass)}#verdict.bad{color:var(--fail)}
+#shipped{margin:12px 20px 0;padding:14px 18px;border-radius:10px;font-size:20px;font-weight:700;color:#fff;display:flex;align-items:center;gap:14px}
+#shipped.ok{background:var(--pass)}#shipped.bad{background:var(--fail)}
+#shipped .detail{color:#fff;opacity:.85;font-size:14px;font-weight:400}
+#shipped button{margin-left:auto;background:transparent;color:#fff;border-color:#fff}
+button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff;font-weight:700}
 /* the run's steps */
 #progress{display:flex;align-items:center;gap:12px;margin:10px 0 4px}
 #bar{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
@@ -75,6 +80,7 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
     <button data-tab="log">Log</button>
   </nav>
 </header>
+<div id="shipped" hidden></div>
 
 <!-- ======================= Test run ======================= -->
 <main class="tab on" id="tab-run">
@@ -109,7 +115,7 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
 <main class="tab" id="tab-board">
   <section class="card">
     <h2>Board on USB</h2>
-    <dl id="board"><dt>Board</dt><dd>not detected yet</dd></dl>
+    <dl id="boardinfo"><dt>Board</dt><dd>not detected yet</dd></dl>
     <p class="hint" id="fixture"></p>
     <div class="row">
       <button id="b-detect">Detect</button>
@@ -205,6 +211,32 @@ $('#b-all').onclick = async () => {
 $('#b-lt').onclick = () => post('/api/run', {job:'linetest', line: $('#ltline').value});
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});
 $('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };
+let shippedSeen = null, dismissed = null;
+function chime(ok) {   // two rising notes when it's safe to unplug, one low note when it failed
+  try {
+    const ac = new AudioContext();
+    (ok ? [660, 880] : [220]).forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * 0.18;
+      o.frequency.value = f; g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.4);
+    });
+  } catch {}
+}
+function renderShipped(sh) {
+  const el = $('#shipped'), btn = $('#b-ship');
+  const show = sh && sh.at !== dismissed;
+  el.hidden = !show;
+  btn.classList.toggle('shipped', !!(sh && sh.ok));
+  btn.textContent = sh && sh.ok ? '✓ Reset done: unplug it' : 'Reset for shipping';
+  document.title = sh && sh.ok && show ? '✓ Unplug the board · Bring-up Bench' : 'Bring-up Bench';
+  if (!show) return;
+  el.className = sh.ok ? 'ok' : 'bad';
+  el.innerHTML = sh.ok
+    ? `✓ Reset for shipping done: you can unplug ${esc(sh.mac || 'the board')} <span class="detail">${new Date(sh.at * 1000).toLocaleTimeString()}</span><button onclick="dismissed=${sh.at};renderShipped(lastShipped)">OK</button>`
+    : `✗ Reset for shipping failed <span class="detail">${esc(sh.why)}</span><button onclick="dismissed=${sh.at};renderShipped(lastShipped)">OK</button>`;
+  if (shippedSeen !== null && shippedSeen !== sh.at) chime(sh.ok);
+}
+let lastShipped = null;
 $('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value, fixture_mac:$('#fmac').value, fixture_line:$('#fline').value}); $('#pass').value=''; };
 
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
@@ -279,7 +311,7 @@ async function tick() {
   $('#fixture').textContent = s.config.fixture_mac ? (s.fixture_port ? `Test fixture ${s.config.fixture_mac} on ${s.fixture_port}, its line ${s.config.fixture_line}` : `Test fixture ${s.config.fixture_mac}: not on USB`) : 'No test fixture set (Bench settings)';
   if (s.config.protected && s.config.protected.length) $('#fixture').textContent += ` · never flashed or reset: ${s.config.protected.join(', ')}`;
   const b = s.board || {};
-  $('#board').innerHTML = Object.keys(b).length
+  $('#boardinfo').innerHTML = Object.keys(b).length
     ? BOARD_FIELDS.filter(([k]) => b[k] !== undefined && b[k] !== '').map(([k, l]) => `<dt>${l}</dt><dd>${esc(b[k])}</dd>`).join('')
     : '<dt>Board</dt><dd>not detected yet</dd>';
   $('#runboard').textContent = b.mac ? `${b.type ? b.type.replace('smd', 'v') + ' · ' : ''}${b.mac} on ${b.port}` : '';
@@ -306,6 +338,9 @@ async function tick() {
   $('#summary').textContent = s.summary || '';
   const v = $('#verdict'); v.textContent = s.verdict || ''; v.className = (s.verdict || '').startsWith('PASS') ? 'ok' : 'bad';
   renderStages(s);
+  lastShipped = s.shipped;
+  renderShipped(s.shipped);
+  shippedSeen = s.shipped ? s.shipped.at : 0;
 
   $('#human').innerHTML = s.human.length ? s.human.map(h => {
     const ring = h.id.startsWith('ring'), confirmOnly = h.id.startsWith('dial');
