@@ -318,8 +318,11 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
      * hook) and costs nothing: bench-testing generated tones via test_loopback
      * (audio.c) still goes through this same tap when actually off-hook, and
      * `dtmf_gen`'s own test script (test_dtmf.py) never touches the detector
-     * at all, just plays tones for a human to listen to. */
-    if (!line_offhook(line)) return;
+     * at all, just plays tones for a human to listen to.
+     * The real SLIC hook counts too: in test mode line_offhook() reads only
+     * the injected shadow, so a real loop (the bench's line test, which runs
+     * with test mode on) would otherwise never reach the detector. */
+    if (!line_offhook(line) && !ag1170_is_offhook(line)) return;
     if (payphone_tones_on_line(line)) {
         int c = coin_tone_push(&s_line[line].coin, mono, n);
         if (c) {
