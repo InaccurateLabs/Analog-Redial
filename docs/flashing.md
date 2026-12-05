@@ -265,6 +265,10 @@ All subsystems up. Lift a handset to get dial tone.
 
 Lift the handset: you should hear dial tone.
 
+The first boot after flashing a new board takes longer, up to about 30 seconds:
+it prepares the board's audio storage before anything else starts. Later boots take
+a few seconds.
+
 > **Opening the serial port resets the board.** That's how the ESP32-C6's
 > USB works, not a fault, so connecting a monitor mid-call ends the call.
 
