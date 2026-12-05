@@ -44,6 +44,8 @@ button.big{background:var(--accent);border-color:var(--accent);color:#fff;font-s
 #verdict.ok{color:var(--pass)}#verdict.bad{color:var(--fail)}
 #shipped{margin:12px 20px 0;padding:14px 18px;border-radius:10px;font-size:20px;font-weight:700;color:#fff;display:flex;align-items:center;gap:14px}
 #shipped.ok{background:var(--pass)}#shipped.bad{background:var(--fail)}
+#reminder{margin:12px 20px 0;padding:14px 18px;border-radius:10px;font-size:20px;font-weight:700;color:#fff;background:var(--warn);display:flex;align-items:center;gap:14px}
+#reminder button{margin-left:auto;background:transparent;color:#fff;border-color:#fff}
 #shipped .detail{color:#fff;opacity:.85;font-size:14px;font-weight:400}
 #shipped button{margin-left:auto;background:transparent;color:#fff;border-color:#fff}
 button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff;font-weight:700}
@@ -81,6 +83,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
   </nav>
 </header>
 <div id="shipped" hidden></div>
+<div id="reminder" hidden></div>
 
 <!-- ======================= Test run ======================= -->
 <main class="tab on" id="tab-run">
@@ -236,7 +239,7 @@ function renderShipped(sh) {
     : `✗ Reset for shipping failed <span class="detail">${esc(sh.why)}</span><button onclick="dismissed=${sh.at};renderShipped(lastShipped)">OK</button>`;
   if (shippedSeen !== null && shippedSeen !== sh.at) chime(sh.ok);
 }
-let lastShipped = null;
+let lastShipped = null, remDismissed = '';
 $('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value, fixture_mac:$('#fmac').value, fixture_line:$('#fline').value}); $('#pass').value=''; };
 
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
@@ -338,6 +341,9 @@ async function tick() {
   $('#summary').textContent = s.summary || '';
   const v = $('#verdict'); v.textContent = s.verdict || ''; v.className = (s.verdict || '').startsWith('PASS') ? 'ok' : 'bad';
   renderStages(s);
+  const rem = $('#reminder'), remKey = s.reminder ? `${s.run_id}:${s.reminder}` : '';
+  rem.hidden = !s.reminder || remKey === remDismissed;
+  if (!rem.hidden) rem.innerHTML = `💾 ${esc(s.reminder)} <button onclick="remDismissed='${esc(remKey)}';this.parentElement.hidden=true">Done</button>`;
   lastShipped = s.shipped;
   renderShipped(s.shipped);
   shippedSeen = s.shipped ? s.shipped.at : 0;

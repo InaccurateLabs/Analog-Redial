@@ -72,7 +72,8 @@ state: dict = {
     "busy": False, "job": "", "step": "", "log": [],
     "board": {}, "checks": [], "human": [], "summary": "", "verdict": "",
     "stages": [], "stage": "", "run_id": 0,
-    "shipped": None,   # the last Reset for shipping: the page says when the board can be unplugged
+    "shipped": None,
+    "sd_card": "", "reminder": "",   # a test microSD card in the board: remind to take it out   # the last Reset for shipping: the page says when the board can be unplugged
 }
 
 # The steps of a flash-and-test run, in order: the page lists them and shows where the run is.
@@ -396,6 +397,8 @@ def checks() -> None:
         sd = " ".join(console(port, "sd_test", timeout=30)["sd_test"])
         ok = "verify OK" in sd or ("write" in sd and "OK" in sd and "fail" not in sd.lower())
         set_check("sd", "microSD write/read", "PASS" if ok else "FAIL", sd[-160:], "Board")
+        with lock:   # for the reminder at the end of the run to take the card out
+            state["sd_card"] = "yes" if ok or "capacity=" in sd or "FAT:" in sd else "maybe"
     read_selftest(port)
 
 
@@ -665,7 +668,9 @@ def start_job(name: str, args: dict) -> str | None:
     with lock:
         if state["busy"]:
             return "busy"
-        state.update(busy=True, job=LABELS[name], step="", summary="", shipped=None)
+        state.update(busy=True, job=LABELS[name], step="", summary="", shipped=None, reminder="")
+        if name in PLANS:
+            state["sd_card"] = ""
         if name in PLANS:
             # a new board: start from a clean page
             state.update(checks=[], human=[], verdict="", board={}, log=[], stage="",
@@ -694,6 +699,10 @@ def start_job(name: str, args: dict) -> str | None:
         finally:
             if name in PLANS:
                 finish_stages(err)
+                with lock:
+                    state["reminder"] = {"yes": "Take the microSD card out of the board",
+                                         "maybe": "Take the microSD card out of the board, if you put one in "
+                                                  "(the card test failed)"}.get(state["sd_card"], "")
             if name in ("checks", "bluetooth", "ship", "audio", "linetest", *PLANS):
                 try:
                     save_results()
