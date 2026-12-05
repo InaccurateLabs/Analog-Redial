@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 
+import threading
 import time
 
 from phone_serial import PhoneConsole, add_common_args, pick_port
@@ -84,6 +85,30 @@ def find_audio_device(name: str, kind: str) -> int | None:
         if name.lower() in d["name"].lower() and d[f"max_{kind}_channels"] > 0:
             return i
     return None
+
+
+# Blocking streams only: sd.play()/sd.rec() give PortAudio a Python "finished" callback, and when
+# opening the Bluetooth mic makes macOS reconfigure the headset device, CoreAudio can call it after
+# Python freed it (a segfault in Pa_CloseStream). A blocking stream registers no Python callback.
+def play_blocking(tone: np.ndarray, fs: int, dev: int) -> None:
+    with sd.OutputStream(samplerate=fs, device=dev, channels=1, dtype="float32") as s:
+        s.write(tone.reshape(-1, 1))
+
+
+def record_blocking(fs: int, dev: int, secs: float, at_s: float, action) -> np.ndarray:
+    """Record secs of audio; run action() in a thread once at_s seconds have been read."""
+    total, got, chunks, t = int(fs * secs), 0, [], None
+    with sd.InputStream(samplerate=fs, device=dev, channels=1, dtype="float32") as s:
+        while got < total:
+            data, _ = s.read(min(1024, total - got))
+            chunks.append(data[:, 0].copy())
+            got += len(data)
+            if t is None and got >= fs * at_s:
+                t = threading.Thread(target=action)
+                t.start()
+    if t:
+        t.join()
+    return np.concatenate(chunks)
 
 
 def tone_db(x: np.ndarray, fs: float, hz: float) -> float:
@@ -175,10 +200,11 @@ def main() -> int:
                 quiet = board_level(con, MAC_TO_BOARD_HZ, 1000)
                 t = np.arange(int(fs_out * 4)) / fs_out
                 tone = (0.3 * np.sin(2 * np.pi * MAC_TO_BOARD_HZ * t)).astype(np.float32)
-                sd.play(tone, fs_out, device=out_dev)
+                player = threading.Thread(target=play_blocking, args=(tone, fs_out, out_dev))
+                player.start()
                 time.sleep(1.5)                            # past the start of the stream
                 loud = board_level(con, MAC_TO_BOARD_HZ, 1500)
-                sd.wait()
+                player.join()
                 ok = quiet is not None and loud is not None and loud - quiet >= PASS_MARGIN_DB
                 results.append(("Mac to board", ok, f"{MAC_TO_BOARD_HZ} Hz on line 0: {loud} dBFS, {quiet} dBFS without it"))
 
@@ -187,11 +213,8 @@ def main() -> int:
                 results.append(("board to Mac", False, "no Bluetooth microphone on the Mac"))
             else:
                 fs_in = int(sd.query_devices(in_dev)["default_samplerate"])
-                rec = sd.rec(int(fs_in * 6), fs_in, channels=1, device=in_dev, dtype="float32")
-                time.sleep(2.5)                            # opening the mic switches the link to hands-free
-                con.send(f"toneout {BOARD_TO_MAC_HZ} 2500 0")
-                sd.wait()
-                x = rec[:, 0]
+                # opening the mic switches the link to hands-free: the tone starts 2.5 s in
+                x = record_blocking(fs_in, in_dev, 6, 2.5, lambda: con.send(f"toneout {BOARD_TO_MAC_HZ} 2500 0"))
                 quiet = tone_db(x[: int(fs_in * 2)], fs_in, BOARD_TO_MAC_HZ)
                 loud = tone_db(x[int(fs_in * 3): int(fs_in * 5)], fs_in, BOARD_TO_MAC_HZ)
                 ok = loud - quiet >= PASS_MARGIN_DB

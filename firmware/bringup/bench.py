@@ -529,14 +529,26 @@ def bluetooth() -> None:
     if not BT_PY.exists():
         set_check("bt", "Bluetooth test", "FAIL", "set up bt_venv first (see bt_test.py)", "Bluetooth")
         return
-    out: list[str] = []
-    p = subprocess.Popen([str(BT_PY), str(HERE / "bt_test.py"), "--port", state["board"]["port"]],
-                         cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    assert p.stdout
-    for line in p.stdout:
-        log("  " + line.rstrip())
-        out.append(line.strip())
-    p.wait()
+    for attempt in (1, 2):
+        out: list[str] = []
+        p = subprocess.Popen([str(BT_PY), str(HERE / "bt_test.py"), "--port", state["board"]["port"]],
+                             cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert p.stdout
+        for line in p.stdout:
+            log("  " + line.rstrip())
+            out.append(line.strip())
+        p.wait()
+        if p.returncode >= 0:
+            break
+        # killed by a signal: the Mac's audio library crashed, which says nothing about the board
+        log(f"  bt_test.py crashed (signal {-p.returncode}) on this computer, not the board"
+            + (": once more" if attempt == 1 else ""))
+        if attempt == 2:
+            set_check("bt_pairing", "Bluetooth test", "FAIL",
+                      f"bt_test.py crashed twice (signal {-p.returncode}) in this computer's audio library: "
+                      "not a board fault. Run Bluetooth test again", "Bluetooth")
+            return
+        time.sleep(3)
     for l in out:
         m = re.match(r"(PASS|FAIL)\s+(pairing|Mac to board|board to Mac)\s+(.*)", l)
         if m:
@@ -953,7 +965,8 @@ def job_all(board_choice: str, bt_fitted: bool = False) -> None:
         if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
             bluetooth()
             with lock:
-                failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL" for c in state["checks"])
+                failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL" and "crashed" not in c["detail"]
+                             for c in state["checks"])
             if failed:
                 bt_diagnose("its test failed")
         else:
