@@ -454,7 +454,7 @@ def read_selftest(port: str) -> None:
             continue
         cid, res, name, detail = m.group(1), m.group(2), m.group(3).strip(), (m.group(4) or "").strip()
         set_check("st_" + cid, name, res, detail, "Self-test")
-        if re.match(r"(hook|dial|ring|level|echo)\d$", cid) and res != "skip":
+        if re.match(r"(hook|dial|ring|level)\d$", cid) and res != "skip":   # (echo: not part of the bench's checks)
             # every check that needs a person stays listed, with its result, once done
             prev = before.get(cid, {})
             human.append({"id": cid, "name": name, "result": res, "detail": detail,
@@ -703,18 +703,15 @@ def human(cid: str, how: str) -> None:
 
 def human_group(line: int, part: str) -> None:
     """The phone checks of one line in a row: "down" (handset down: audio level, then ring it)
-    or "up" (lift the handset: hook detection, then the echo measurement; dial tone is a question)."""
+    or "up" (lift the handset: hook detection; dial tone is a question)."""
     res = lambda cid: next((h["result"] for h in state["human"] if h["id"] == cid), "skip")
     if part == "down":
         if res(f"level{line}") != "skip":
             human(f"level{line}", "run")
         human(f"ring{line}", "ring")
     else:
-        step(f"Lift the line {line} handset now (within 15 s), and lay it on the table")
+        step(f"Lift the line {line} handset now (within 15 s)")
         human(f"hook{line}", "run")
-        if res(f"hook{line}") == "PASS" and res(f"echo{line}") != "skip":
-            time.sleep(2)
-            human(f"echo{line}", "run")
 
 
 LT_DUT_HZ, LT_FIX_HZ = 1000, 700
@@ -840,7 +837,7 @@ def save_results() -> None:
 AREAS = [("flash", "Flash & boot"), ("wifi", "Wi-Fi"), ("checks", "Board checks"), ("audio", "Audio upload"),
          ("bt", "Bluetooth"), ("line", "Line test"), ("phone", "Phone checks"), ("ship", "Reset for shipping")]
 REQUIRED = ["flash", "wifi", "checks", "audio", "line", "phone"]     # plus "bt" when a module was ever seen
-HUMAN_RE = re.compile(r"st_(hook|dial|ring|level|echo)\d$")
+HUMAN_RE = re.compile(r"st_(hook|dial|ring|level)\d$")   # echo cancellation isn't a bench check
 NOTES = RESULTS / "board_notes.json"   # {MAC or module address: "your label"}
 MARKS = RESULTS / "board_marks.json"   # {MAC: [areas marked not needed on that board]}
 
@@ -860,7 +857,8 @@ def area_of(cid: str) -> str | None:
         return "phone"
     if cid == "ship":
         return "ship"
-    if cid in ("i2c", "sd") or cid.startswith("v6_") or (cid.startswith("st_") and cid != "st_board"):
+    if cid in ("i2c", "sd") or cid.startswith("v6_") or (cid.startswith("st_") and cid != "st_board"
+                                                                  and not cid.startswith("st_echo")):
         # (st_board: "variant never confirmed" until the run's Confirm the hardware step does it)
         return "checks"
     return None

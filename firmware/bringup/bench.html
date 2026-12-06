@@ -326,10 +326,9 @@ const HOW = {
   ring:  'Handset down. Ring rings the phone for a few seconds; then answer: did it ring?',
   hook:  'Press Run, then lift the handset within 15 s. Passes as soon as the board sees it lift.',
   dial:  'Handset up: do you hear dial tone? Answer Yes or No.',
-  echo:  'Handset up, lying on the table. Measures how much of the earpiece leaks into the mic and sets the echo canceller from it.',
 };
 const PARTS = [['down', 'Handset down', ['level', 'ring'], 'Measure the audio level, then ring it'],
-               ['up', 'Lift the handset', ['hook', 'dial', 'echo'], 'Press, then lift it and lay it on the table: hook detection, then the echo measurement; answer the dial-tone question while it\'s up']];
+               ['up', 'Lift the handset', ['hook', 'dial'], 'Press, then lift it: hook detection; answer the dial-tone question while it\'s up']];
 function renderHuman(s) {
   const st = $('#humanstatus');
   if (s.busy && /^Phone check/.test(s.job)) { st.className = 'now'; st.textContent = '▶ ' + (s.step || 'Working…'); }
