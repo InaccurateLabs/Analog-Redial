@@ -61,6 +61,8 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 .stage .n{color:var(--mute);width:1.6em;text-align:right;font-variant-numeric:tabular-nums}
 .stage .b{width:1.3em;text-align:center;font-weight:700}
 .stage .nm{font-weight:600}
+.stage .rerun{margin-left:auto;padding:2px 10px;font-size:13px}
+.stage .rerun + .t{margin-left:0}
 .stage .t{color:var(--mute);font-size:13px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 .stage.pending .nm,.stage.pending .b{color:var(--mute);font-weight:400}
 .stage.running{background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:6px}
@@ -293,6 +295,13 @@ function stageStatus(st, checks) {
   return st.status;
 }
 
+const RERUN = {bt: 'Run the Bluetooth test again (restarts the board first, so a re-seated module is found): unplug USB before re-seating the module',
+               line: 'Run the line test again'};
+function rerun(ev, key) {
+  ev.preventDefault(); ev.stopPropagation();
+  opened.add(key); closed.delete(key);
+  post('/api/run', {job: 'rerun', stage: key, bt_fitted: $('#btfit').checked});
+}
 function renderStages(s) {
   const stages = s.stages || [];
   if (!stages.length) return;
@@ -316,6 +325,8 @@ function renderStages(s) {
     html += `<details class="stage ${status}"${open ? ' open' : ''}><summary onclick="fold(event,'${st.key}')">`
       + `<span class="n">${i + 1}</span><span class="b ${status}">${BADGE[status] || ''}</span>`
       + `<span class="nm">${esc(st.name)}</span><span class="detail">${esc(count || (status === 'skip' ? st.detail : ''))}</span>`
+      + (RERUN[st.key] && s.run_job === 'all' && !['pending', 'running'].includes(status)
+         ? `<button class="rerun" ${s.busy ? 'disabled' : ''} title="${RERUN[st.key]}" onclick="rerun(event,'${st.key}')">Run again</button>` : '')
       + `<span class="t">${t}</span></summary>${body ? `<div class="body">${body}</div>` : ''}</details>`;
   });
   const other = s.checks.filter(c => !stages.some(st => st.key === c.stage));

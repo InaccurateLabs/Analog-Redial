@@ -1040,10 +1040,18 @@ def job_all(board_choice: str, bt_fitted: bool = False) -> None:
     The board is left on the bench Wi-Fi and paired with this Mac for the phone checks and a
     listening test; Reset for shipping (at the bottom of the Test run tab) comes after those."""
     job_full(board_choice)
+    bt_stage(bt_fitted)
+    line_stage()
+    all_verdict()
+
+
+def bt_stage(bt_fitted: bool) -> None:
+    """The Bluetooth test when the self-test found the module (or BT401 fitted is ticked)."""
     with lock:
         bt = next((c for c in state["checks"] if c["id"] == "st_btlink"), None)
+        hw = " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg")
     if bt and bt["result"] == "PASS":
-        if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
+        if "BT401" in hw:
             bluetooth(keep_paired=True)
             with lock:
                 failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL"
@@ -1060,10 +1068,16 @@ def job_all(board_choice: str, bt_fitted: bool = False) -> None:
         bt_diagnose("a module is fitted but didn't answer")
     else:
         skip_stage("bt", "no module fitted (tick BT401 fitted to test one)")
+
+
+def line_stage() -> None:
     if fixture_port():
         line_test(0)
     else:
         skip_stage("line", "no test fixture on USB")
+
+
+def all_verdict() -> None:
     with lock:
         bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
         ip = state["board"].get("ip", "")
@@ -1073,6 +1087,51 @@ def job_all(board_choice: str, bt_fitted: bool = False) -> None:
                             f"PASS: automatic tests done. Board {left}: do the phone checks"
                             + (" and a Bluetooth listening test" if paired else "")
                             + ", then Reset for shipping at the bottom of this page.")
+
+
+RERUNNABLE = {"bt", "line"}
+
+
+def rerun(key: str, bt_fitted: bool) -> None:
+    """Run one step of the last Do everything again (after re-seating the Bluetooth module, say):
+    its old checks are dropped, and the run's verdict is worked out again."""
+    if key not in RERUNNABLE:
+        raise RuntimeError(f"can't re-run the {key} step on its own")
+    with lock:
+        st = next((x for x in state["stages"] if x["key"] == key), None)
+        if not st or state.get("run_job") != "all":
+            raise RuntimeError("no Do everything run to re-run a step of")
+        mac = state["board"].get("mac", "")
+        state["checks"] = [c for c in state["checks"] if c.get("stage") != key]
+        st.update(status="pending", detail="", started=None, ended=None)
+    if key == "bt":
+        # Detecting restarts the board, so its Bluetooth driver starts over with the re-seated module.
+        b = detect()
+        if mac and b.get("mac") != mac:
+            raise RuntimeError(f"a different board is on USB ({b.get('mac')}, the run was {mac}): use Do everything")
+        step("Does the Bluetooth module answer now?")
+        out = " ".join(console(b["port"], "bt401_state", boot_wait=30)["bt401_state"])
+        for _ in range(10):        # the driver needs a few seconds after boot to hear the module
+            if re.search(r"own name: '[^']+'", out):
+                break
+            time.sleep(2)
+            out = " ".join(console(b["port"], "bt401_state")["bt401_state"])
+        answers = bool(re.search(r"own name: '[^']+'", out))
+        with lock:
+            for c in state["checks"]:
+                if c["id"] == "st_btlink":   # the self-test's link check, now that it's re-seated
+                    c.update(result="PASS" if answers else "FAIL",
+                             detail=("answered when the Bluetooth step was run again" if answers
+                                     else "still no answer when the Bluetooth step was run again"))
+            if answers and not any(c["id"] == "st_btlink" for c in state["checks"]):
+                state["checks"].append({"id": "st_btlink", "name": "Bluetooth module link", "result": "PASS",
+                                        "detail": "answered when the Bluetooth step was run again",
+                                        "group": "Bluetooth", "stage": "checks"})
+        bt_stage(bt_fitted)
+    else:
+        line_stage()
+    finish_stages()
+    all_verdict()
 
 
 JOBS = {
@@ -1093,12 +1152,14 @@ JOBS = {
     "save": lambda a: console(state["board"]["port"], "selftest save"),
     "confirm": lambda a: confirm_hw(),
     "ship": lambda a: reset_for_shipping(),
+    "rerun": lambda a: rerun(a.get("stage", ""), bool(a.get("bt_fitted"))),
 }
 LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "flash": "Flash",
           "flashwifi": "Flash and join Wi-Fi", "module": "Module pre-test", "checks": "Run checks", "wifi": "Join Wi-Fi",
           "audio": "Upload audio", "bluetooth": "Bluetooth test", "btdiag": "Bluetooth diagnosis",
           "usbdiag": "Board diagnosis", "linetest": "Line test", "human": "Phone check",
-          "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping"}
+          "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping",
+          "rerun": "Run a step again"}
 
 
 def start_job(name: str, args: dict) -> str | None:
@@ -1139,14 +1200,14 @@ def start_job(name: str, args: dict) -> str | None:
                     usb_diagnose(err)
                 except Exception as e:
                     log(f"(diagnosis stopped: {e})")
-            if name in PLANS:
+            if name in PLANS or name == "rerun":
                 finish_stages(err)
             if (name in PLANS and name != "all") or name == "ship":   # Do everything leaves the board in use
                 with lock:
                     state["reminder"] = {"yes": "Take the microSD card out of the board",
                                          "maybe": "Take the microSD card out of the board, if you put one in "
                                                   "(the card test failed)"}.get(state["sd_card"], "")
-            if name in ("checks", "bluetooth", "ship", "audio", "linetest", *PLANS):
+            if name in ("checks", "bluetooth", "ship", "audio", "linetest", "rerun", *PLANS):
                 try:
                     save_results()
                 except Exception as e:
