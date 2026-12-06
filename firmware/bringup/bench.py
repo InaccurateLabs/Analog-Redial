@@ -499,9 +499,14 @@ def checks() -> None:
     if "microSD yes" in " ".join(out["hwcfg"]):
         sd = " ".join(console(port, "sd_test", timeout=30)["sd_test"])
         ok = "verify OK" in sd or ("write" in sd and "OK" in sd and "fail" not in sd.lower())
-        set_check("sd", "microSD write/read", "PASS" if ok else "FAIL", sd[-160:], "Board")
-        with lock:   # for the reminder at the end of the run to take the card out
-            state["sd_card"] = "yes" if ok or "capacity=" in sd or "FAT:" in sd else "maybe"
+        if "no card detected" in sd:
+            # nothing in the slot (the card-detect switch says so): not a fault, just not tested
+            set_check("sd", "microSD write/read", "skip",
+                      "no card in the slot: put one in and run Board checks to test it", "Board")
+        else:
+            set_check("sd", "microSD write/read", "PASS" if ok else "FAIL", sd[-160:], "Board")
+            with lock:   # for the reminder at the end of the run to take the card out
+                state["sd_card"] = "yes" if ok or "capacity=" in sd or "FAT:" in sd else "maybe"
     read_selftest(port)
 
 
@@ -875,6 +880,8 @@ def _board_records() -> dict:
             r["bt_attached"] = b["bt_addr"]
         by: dict[str, list] = {}
         for c in d.get("checks", []):
+            if c["id"] == "sd" and "no card detected" in c.get("detail", ""):
+                continue   # nothing in the slot: older runs called that a FAIL
             a = area_of(c["id"])
             if a:
                 by.setdefault(a, []).append(c)
@@ -1258,7 +1265,20 @@ def job_all(board_choice: str, bt_fitted: bool = False, retest: bool = False) ->
     if rec and not retest:
         log(f"  tested before: {', '.join(a for a, v in rec['areas'].items() if v['result'] == 'PASS')} passed; "
             f"to test: {', '.join(rec['todo'])}")
-    job_full(board_choice, detected=True)
+    base = (rec or {}).get("areas", {})
+    if not retest and all(base.get(a, {}).get("result") == "PASS" for a in ("flash", "checks", "audio")):
+        # Flashed, checked and loaded before: the firmware and audio are still on it (a reset for
+        # shipping erases only the settings). No erase or flash; join Wi-Fi and re-run the quick
+        # board checks (they read the self-test for the phone checks), then whatever is left.
+        log("  flashed, checked and audio loaded before: not erased or flashed again")
+        for k in ("build", "erase", "flash", "boot"):
+            skip_stage(k, f"passed {base['flash']['at']}: not erased or flashed again (tick Test again for that)")
+        join_wifi()
+        checks()
+        confirm_hw()
+        skip_stage("audio", f"uploaded {base['audio']['at']}: still on the board")
+    else:
+        job_full(board_choice, detected=True)
     bt_stage(bt_fitted, None if retest else rec)
     line_stage(None if retest else rec)
     all_verdict()
