@@ -134,7 +134,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
       <span class="hint" id="runboard"></span>
     </div>
     <div id="recline"></div>
-    <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, and run the line test if the fixture is on USB. The board stays on the Wi-Fi and paired with this Mac: do the phone checks and listen over Bluetooth, then <b>Reset for shipping</b> at the bottom.</p>
+    <p class="hint">Before starting: the test fixture's line to this board's line 0 through the line-test adapter. Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, the line test and the Bluetooth test (pairing and audio, with the fixture as the far end), then restart the board normally, paired with this Mac. Then swap the adapter for a real phone for the real-phone tests below, and <b>Reset for shipping</b> at the bottom.</p>
     <div id="progress" hidden><span id="ptext"></span><div id="bar"><div></div></div><span id="ptime" class="detail"></span></div>
     <div id="verdict"></div>
   </section>
@@ -153,7 +153,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 
   <section class="card wide">
     <h2>Real-phone tests</h2>
-    <p class="hint">After the automatic part, the board runs normally (its web UI works too, for poking at it). Plug a real phone into each line, handset down to start. For each line, do the <b>handset down</b> part, then the <b>lift the handset</b> part; on line 0 that includes the Bluetooth audio test, which needs the handset up. A check stays ticked once it passes; the buttons are greyed out while anything else runs.</p>
+    <p class="hint">After the automatic part, the board runs normally (its web UI works too, for poking at it). Plug a real phone into each line, handset down to start. For each line, do the <b>handset down</b> part, then the <b>lift the handset</b> part. Bluetooth audio runs in the automatic part through the line-test adapter; without one, it's here, on line 0 with the handset up. A check stays ticked once it passes; the buttons are greyed out while anything else runs.</p>
     <div id="humanstatus"></div>
     <div id="human"><p class="detail">Run Do everything first: the checks show up after its automatic checks.</p></div>
   </section>
@@ -162,7 +162,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
     <h2>Line test</h2>
     <div class="row">
       <button class="primary" id="b-line2">Run the line test</button>
-      <span class="hint">Last: unplug the phone from line 0 and plug in the line-test adapter to the test fixture (on USB). The fixture plays the phone at the other end: off-hook, audio both ways and touch-tone digits.</span>
+      <span class="hint">Part of Do everything when the test fixture is on USB and its line goes to this board's line 0 <b>through the line-test adapter</b> (a straight cable leaves both lines on-hook). The fixture plays the phone at the other end: off-hook, audio both ways, touch-tone digits, and then the Bluetooth audio test too. Run it here again with the adapter plugged back in.</span>
     </div>
     <table id="linetest"></table>
   </section>
