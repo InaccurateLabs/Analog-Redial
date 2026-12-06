@@ -153,7 +153,7 @@ Or run one subsystem at a time while debugging a specific block:
 | `test_mcu.py` | Board boots, console REPL responds, reports board type |
 | `test_codec.py` | I2C scan finds the codec, `codec_init` succeeds, register dump looks sane |
 | `test_v6.py` | v6 only (SKIPs on other boards): runs `v6check` — codec and U6 expander answer, U6 takes its settings, line 1's SLIC fitted or not as Settings → Hardware says, a coin board on J11 answers; optionally J10's P4-P7 walking test (each pin driven and read back) |
-| `bench.py` | The bring-up bench: a web page on this computer (`http://localhost:8765`) with buttons to flash a new board and run every check, upload audio, run the Bluetooth test, step through the phone checks, and reset a board for shipping. **Do everything** clears the last board's results and log first; its **Test run** tab lists the steps, shows the one running and each step's checks (the board's details, single steps and settings are on **Board & tools**, the full output on **Log**). Start it from Terminal in an ESP-IDF shell (`python firmware/bringup/bench.py`); the test Wi-Fi is kept in `~/.analog_redial_bench.json`, results in `private/bench_results/` |
+| `bench.py` | The bring-up bench: a web page on this computer (`http://localhost:8765`) with buttons to flash a new board and run every check, upload audio, run the Bluetooth test, step through the phone checks, and reset a board for shipping. **Do everything** clears the last board's results and log first, and leaves the board on the bench Wi-Fi and paired with this Mac for the phone checks and a Bluetooth listening test (**Reset for shipping** is at the bottom of the Test run tab); its **Test run** tab lists the steps, shows the one running and each step's checks (the board's details, single steps and settings are on **Board & tools**, the full output on **Log**). Start it from Terminal in an ESP-IDF shell (`python firmware/bringup/bench.py`); the test Wi-Fi is kept in `~/.analog_redial_bench.json`, results in `private/bench_results/` |
 | `bt_test.py` | A board with a BT401, this Mac as the phone: pairs, then checks audio both ways (Mac → line 0 at 1 kHz, line 0 → Mac at 700 Hz) and unpairs. Needs a phone off-hook on line 0, `brew install blueutil`, and its own venv (`python3 -m venv bt_venv && bt_venv/bin/pip install sounddevice numpy pyserial`; run with `bt_venv/bin/python bt_test.py`) |
 | `test_audio.py` | Tone generation, ADC capture level, digital loopback (mic -> earpiece) |
 | `test_slic.py` | SLIC power-up, hook-switch detection, ringing |
@@ -263,3 +263,12 @@ The adapter between them:
 
 The test puts both boards in test mode while it runs, so neither plays dial tone or rings. Don't
 ring either line with the adapter plugged in: the ring goes into the resistors.
+
+The **Bluetooth test** needs line 0 off-hook too: with the adapter plugged in, the fixture plays
+the far-end phone; with a real phone on line 0 instead, lift its handset first (an on-hook line 0
+is reported as such, not as an audio fault).
+
+**Planned (v7 schematic note):** the adapter as optional, unfitted pads on the board, with the
+board-side 330 Ω switched by an optoMOSFET rated 400 V (AQV214 or TLP4227G) driven from a J10 pin.
+Fitted on one fixture board, it lifts and hangs up the "handset" by itself, so the bench can test
+hook detection, ringing and Bluetooth audio with no real phone.

@@ -98,7 +98,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
       <label title="Tick when this board has a BT401 on J2: then a module that doesn't answer is a FAIL, with a diagnosis"><input type="checkbox" id="btfit"> BT401 fitted</label>
       <span class="hint" id="runboard"></span>
     </div>
-    <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, run the line test if the fixture is on USB, and if nothing failed, reset the board to factory settings, ready to ship.</p>
+    <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, and run the line test if the fixture is on USB. The board stays on the Wi-Fi and paired with this Mac: do the phone checks and listen over Bluetooth, then <b>Reset for shipping</b> at the bottom.</p>
     <div id="progress" hidden><span id="ptext"></span><div id="bar"><div></div></div><span id="ptime" class="detail"></span></div>
     <div id="verdict"></div>
   </section>
@@ -119,6 +119,14 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
     <h2>Phone checks</h2>
     <p class="hint">Need a phone on the line. <b>Run</b>: do the step (lift the handset, then put it down) within 15 s. <b>Ring</b> rings the phone; then answer whether it did.</p>
     <table id="human"><tr><td class="detail">Run the checks first.</td></tr></table>
+  </section>
+
+  <section class="card wide">
+    <h2>Ship it</h2>
+    <div class="row">
+      <button class="danger shipbtn" id="b-ship2">Reset for shipping</button>
+      <span class="hint">When the phone checks and the listening test are done: erases the settings (bench Wi-Fi, name), unpairs it from this Mac and restarts it in setup mode. A banner and a chime say when you can unplug it.</span>
+    </div>
   </section>
 </main>
 
@@ -160,7 +168,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
       <button data-job="save">Save results on the board</button>
     </div>
     <div class="row">
-      <button class="danger" id="b-ship">Reset for shipping</button>
+      <button class="danger shipbtn" id="b-ship">Reset for shipping</button>
       <span class="hint">Erases Wi-Fi, name and all settings; uploaded audio stays.</span>
     </div>
   </section>
@@ -229,7 +237,7 @@ $('#btfit').checked = localStorage.getItem('btfit') === '1';
 $('#btfit').onchange = () => localStorage.setItem('btfit', $('#btfit').checked ? '1' : '0');
 $('#b-lt').onclick = () => post('/api/run', {job:'linetest', line: $('#ltline').value});
 $('#b-detect').onclick = () => post('/api/run', {job:'detect'});
-$('#b-ship').onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); };
+document.querySelectorAll('.shipbtn').forEach(b => b.onclick = () => { if (confirm('Erase all settings on this board (Wi-Fi password, name, everything)?')) post('/api/run', {job:'ship'}); });
 let shippedSeen = null, dismissed = null;
 function chime(ok) {   // two rising notes when it's safe to unplug, one low note when it failed
   try {
@@ -242,11 +250,13 @@ function chime(ok) {   // two rising notes when it's safe to unplug, one low not
   } catch {}
 }
 function renderShipped(sh) {
-  const el = $('#shipped'), btn = $('#b-ship');
+  const el = $('#shipped');
   const show = sh && sh.at !== dismissed;
   el.hidden = !show;
-  btn.classList.toggle('shipped', !!(sh && sh.ok));
-  btn.textContent = sh && sh.ok ? '✓ Reset done: unplug it' : 'Reset for shipping';
+  document.querySelectorAll('.shipbtn').forEach(btn => {
+    btn.classList.toggle('shipped', !!(sh && sh.ok));
+    btn.textContent = sh && sh.ok ? '✓ Reset done: unplug it' : 'Reset for shipping';
+  });
   document.title = sh && sh.ok && show ? '✓ Unplug the board · Bring-up Bench' : 'Bring-up Bench';
   if (!show) return;
   el.className = sh.ok ? 'ok' : 'bad';

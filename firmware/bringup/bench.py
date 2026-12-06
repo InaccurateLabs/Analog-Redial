@@ -11,8 +11,11 @@ The page shows the board on USB (chip, MAC, flash, board type) and has buttons f
 
   Do everything        the button at the top: the flash-and-check run below, the
                        Bluetooth test when a BT401 answers, the line test when
-                       the fixture is on USB, and, if nothing failed, Reset for
-                       shipping. It (and Flash new board) first clears the last
+                       the fixture is on USB. It leaves the board on the bench
+                       Wi-Fi and paired with this Mac, for the phone checks and
+                       a listening test; Reset for shipping (at the bottom of
+                       the Test run tab) comes after, and reminds you to take a
+                       microSD card out. It (and Flash new board) first clears the last
                        board's results and log; the Test run tab lists the
                        steps, shows the one running and each one's checks
   Flash new board and run all checks
@@ -106,7 +109,7 @@ STAGES = {"detect": "Detect the board", "flashtest": "Test the flash chip", "bui
           "confirm": "Confirm the hardware", "audio": "Upload audio", "bt": "Bluetooth test",
           "line": "Line test", "ship": "Reset for shipping"}
 _FLASH = ["detect", "build", "erase", "flash", "boot"]
-PLANS = {"all": _FLASH + ["wifi", "checks", "confirm", "audio", "bt", "line", "ship"],
+PLANS = {"all": _FLASH + ["wifi", "checks", "confirm", "audio", "bt", "line"],
          "full": _FLASH + ["wifi", "checks", "confirm", "audio"],
          "flashwifi": _FLASH + ["wifi"],
          "flash": _FLASH,
@@ -578,7 +581,7 @@ def audio_diagnose(ip: str, out: list[str], again: bool = False) -> None:
               " | ".join(l[-140:] for l in lines[-4:]) or "nothing logged about the upload", g)
 
 
-def bluetooth() -> None:
+def bluetooth(keep_paired: bool = False) -> None:
     stage("bt")
     step("Bluetooth test (this computer as the phone)")
     if not BT_PY.exists():
@@ -587,6 +590,8 @@ def bluetooth() -> None:
     for attempt in (1, 2):
         out: list[str] = []
         cmd = [str(BT_PY), str(HERE / "bt_test.py"), "--port", state["board"]["port"]]
+        if keep_paired:     # left paired for a listening test; Reset for shipping unpairs it
+            cmd.append("--keep-paired")
         fport = fixture_port()
         if fport:   # the fixture plays the far-end phone: the audio takes the real call path
             cmd += ["--fixture-port", fport, "--fixture-line", str(int(load_config().get("fixture_line", 1)))]
@@ -1031,14 +1036,15 @@ def job_full(board_choice: str) -> None:
 
 
 def job_all(board_choice: str, bt_fitted: bool = False) -> None:
-    """Flash, check, upload audio, the Bluetooth test when a module answers, and, if nothing
-    failed, reset the board for shipping."""
+    """Flash, check, upload audio, the Bluetooth test when a module answers and the line test.
+    The board is left on the bench Wi-Fi and paired with this Mac for the phone checks and a
+    listening test; Reset for shipping (at the bottom of the Test run tab) comes after those."""
     job_full(board_choice)
     with lock:
         bt = next((c for c in state["checks"] if c["id"] == "st_btlink"), None)
     if bt and bt["result"] == "PASS":
         if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
-            bluetooth()
+            bluetooth(keep_paired=True)
             with lock:
                 failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL"
                              and "crashed" not in c["detail"] and "on-hook" not in c["detail"]
@@ -1060,17 +1066,13 @@ def job_all(board_choice: str, bt_fitted: bool = False) -> None:
         skip_stage("line", "no test fixture on USB")
     with lock:
         bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
-        state["verdict"] = ""
-    if bad:
-        skip_stage("ship", "not reset: something failed")
-        with lock:
-            state["verdict"] = "FAIL: " + "; ".join(bad) + ". Not reset: fix it and run again."
-        return
-    reset_for_shipping()
-    with lock:
-        ship = next((c for c in state["checks"] if c["id"] == "ship"), None)
-        state["verdict"] = ("PASS: ready to ship (settings erased; the phone checks still need a phone)"
-                            if ship and ship["result"] == "PASS" else "FAIL: the reset for shipping didn't take")
+        ip = state["board"].get("ip", "")
+        paired = any(c["id"] == "bt_pairing" and c["result"] == "PASS" for c in state["checks"])
+        left = f"left on Wi-Fi ({ip})" + (" and paired with this Mac" if paired else "")
+        state["verdict"] = ("FAIL: " + "; ".join(bad) + f". Fix it and run again (board {left})." if bad else
+                            f"PASS: automatic tests done. Board {left}: do the phone checks"
+                            + (" and a Bluetooth listening test" if paired else "")
+                            + ", then Reset for shipping at the bottom of this page.")
 
 
 JOBS = {
@@ -1139,6 +1141,7 @@ def start_job(name: str, args: dict) -> str | None:
                     log(f"(diagnosis stopped: {e})")
             if name in PLANS:
                 finish_stages(err)
+            if (name in PLANS and name != "all") or name == "ship":   # Do everything leaves the board in use
                 with lock:
                     state["reminder"] = {"yes": "Take the microSD card out of the board",
                                          "maybe": "Take the microSD card out of the board, if you put one in "
