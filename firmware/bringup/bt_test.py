@@ -161,7 +161,7 @@ def main() -> int:
     results: list[tuple[str, bool, str]] = []
     addr = None
     with PhoneConsole(port, args.baud) as con:
-        name, _ = board_bt_name(con)
+        name, busy = board_bt_name(con)
         if not name:
             sys.exit("FAIL: the BT401 hasn't reported its name: is it answering? (bt401_probe)")
         print(f"Board's Bluetooth name: {name}")
@@ -175,6 +175,17 @@ def main() -> int:
             return False
 
         addr = find_device(name, 2)
+
+        def other_link() -> bool:
+            """The module is connected, but not to this Mac: a phone has it (it takes one at a time)."""
+            return board_bt_name(con, 2)[1] and not (addr and blueutil("--is-connected", addr) == "1")
+
+        if busy and other_link():
+            # The BT401 reconnects to the last phone it knew when it powers up, and holds one link
+            # at a time: drop that one, or the Mac can't connect.
+            print("The module is connected to another device (a phone?): disconnecting it")
+            con.send("bt401_at BA01")
+            time.sleep(3)
         if addr and blueutil("--is-connected", addr) != "1":
             # Paired before: try that first (re-pairing a device the Mac already knows fails).
             print(f"Connecting to {addr} (paired before) ...")
@@ -191,13 +202,19 @@ def main() -> int:
                 results.append(("pairing", False, "the Mac didn't find the board in a scan"))
                 return report(results)
             print(f"Pairing with {addr} ...")
-            blueutil("--pair", addr, "0000", timeout=60)
+            out = blueutil("--pair", addr, "0000", timeout=60)
+            if out:
+                print("  " + out)
             for _ in range(3):
                 blueutil("--connect", addr, timeout=30)
                 if wait_connected(10):
                     break
         connected = blueutil("--is-connected", addr) == "1"
-        results.append(("pairing", connected, addr))
+        why = addr
+        if not connected and other_link():
+            why = (f"{addr}: the module is connected to another device (your phone?), and it takes one at a "
+                   "time: turn that phone's Bluetooth off or forget the board on it, then run again")
+        results.append(("pairing", connected, why))
         if not connected:
             return report(results)
 
