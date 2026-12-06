@@ -586,7 +586,11 @@ def bluetooth() -> None:
         return
     for attempt in (1, 2):
         out: list[str] = []
-        p = subprocess.Popen([str(BT_PY), str(HERE / "bt_test.py"), "--port", state["board"]["port"]],
+        cmd = [str(BT_PY), str(HERE / "bt_test.py"), "--port", state["board"]["port"]]
+        fport = fixture_port()
+        if fport:   # the fixture plays the far-end phone: the audio takes the real call path
+            cmd += ["--fixture-port", fport, "--fixture-line", str(int(load_config().get("fixture_line", 1)))]
+        p = subprocess.Popen(cmd,
                              cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         assert p.stdout
         for line in p.stdout:
@@ -1036,7 +1040,8 @@ def job_all(board_choice: str, bt_fitted: bool = False) -> None:
         if "BT401" in " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg"):
             bluetooth()
             with lock:
-                failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL" and "crashed" not in c["detail"]
+                failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL"
+                             and "crashed" not in c["detail"] and "on-hook" not in c["detail"]
                              for c in state["checks"])
             if failed:
                 bt_diagnose("its test failed")

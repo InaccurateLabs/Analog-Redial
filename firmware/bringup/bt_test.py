@@ -14,7 +14,10 @@ Before running:
     `toneout` and `bt401_dac` (bring-up console), Bluetooth set to BT401
     and on (Settings -> General -> Board hardware, and Settings -> Bluetooth).
   - A phone on line 0 with the handset lifted (or a ~600 ohm load across tip
-    and ring), so the line carries audio.
+    and ring), so the line carries audio. Better: the bench's test fixture on
+    line 0 through the line-test adapter (--fixture-port): it plays the far-end
+    phone, so both tones take the real call path instead of the leakage across
+    the line chip, which depends on what's plugged in.
   - Bluetooth on on this Mac. `brew install blueutil` once.
   - Python packages, once:  python3 -m venv bt_venv &&
     bt_venv/bin/pip install sounddevice numpy pyserial
@@ -127,10 +130,27 @@ def board_level(con: PhoneConsole, hz: int, ms: int) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def offhook(con: PhoneConsole, line: int) -> bool:
+    for l in con.send("status"):
+        m = re.match(rf"line {line}: state=\S+ offhook=(\d)", l)
+        if m:
+            return m.group(1) == "1"
+    return False
+
+
+def line_level(con: PhoneConsole, hz: int, ms: int, line: int) -> float | None:
+    out = " ".join(con.send(f"tonelevel {hz} {ms} {line}", timeout_s=ms / 1000 + 4))
+    m = re.search(r"Hz (-?[\d.]+) dBFS", out)
+    return float(m.group(1)) if m else None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_common_args(ap)
     ap.add_argument("--keep-paired", action="store_true", help="leave the board paired with this Mac")
+    ap.add_argument("--fixture-port", help="the bench's test fixture, wired to line 0 through the line-test "
+                    "adapter: it plays the far-end phone, so the audio takes the real call path")
+    ap.add_argument("--fixture-line", type=int, default=1, help="the fixture's line on the adapter (default 1)")
     args = ap.parse_args()
     if not shutil.which("blueutil"):
         sys.exit("needs blueutil: brew install blueutil")
@@ -190,6 +210,29 @@ def main() -> int:
             time.sleep(1)
         print(f"Mac audio devices: output {out_dev}, input {in_dev}")
 
+        # The audio only flows with line 0 off-hook: a lifted handset, or the line-test adapter.
+        if not offhook(con, 0):
+            msg = "line 0 is on-hook, so it carries no audio: lift the handset of the phone on line 0, or plug in the line-test adapter"
+            results += [("Mac to board", False, msg), ("board to Mac", False, msg)]
+            if not args.keep_paired and addr:
+                blueutil("--disconnect", addr)
+                blueutil("--unpair", addr)
+            return report(results)
+        fix = PhoneConsole(args.fixture_port, args.baud).__enter__() if args.fixture_port else None
+        fline = args.fixture_line
+        if fix:
+            fix.is_alive(10)
+            if not offhook(fix, fline):
+                print("The fixture's line is on-hook: a phone is on line 0, not the adapter; measuring on the board")
+                fix.__exit__(None, None, None)
+                fix = None
+        if fix:
+            # The fixture is the far-end phone: no dial tone on either line while the tones run.
+            for c, l in ((con, 0), (fix, fline)):
+                c.is_alive(10)
+                c.send("testmode 1")
+                c.send(f"silence {l}")
+            print(f"Far end: the test fixture's line {fline}, through the line-test adapter")
         con.send("bt401_dac on")
         try:
             # ---- Mac -> board ----
@@ -197,16 +240,18 @@ def main() -> int:
                 results.append(("Mac to board", False, "no Bluetooth output device on the Mac"))
             else:
                 fs_out = int(sd.query_devices(out_dev)["default_samplerate"])
-                quiet = board_level(con, MAC_TO_BOARD_HZ, 1000)
+                where, lvl = (("at the fixture", lambda ms: line_level(fix, MAC_TO_BOARD_HZ, ms, fline)) if fix else
+                              ("on line 0", lambda ms: board_level(con, MAC_TO_BOARD_HZ, ms)))
+                quiet = lvl(1000)
                 t = np.arange(int(fs_out * 4)) / fs_out
                 tone = (0.3 * np.sin(2 * np.pi * MAC_TO_BOARD_HZ * t)).astype(np.float32)
                 player = threading.Thread(target=play_blocking, args=(tone, fs_out, out_dev))
                 player.start()
                 time.sleep(1.5)                            # past the start of the stream
-                loud = board_level(con, MAC_TO_BOARD_HZ, 1500)
+                loud = lvl(1500)
                 player.join()
                 ok = quiet is not None and loud is not None and loud - quiet >= PASS_MARGIN_DB
-                results.append(("Mac to board", ok, f"{MAC_TO_BOARD_HZ} Hz on line 0: {loud} dBFS, {quiet} dBFS without it"))
+                results.append(("Mac to board", ok, f"{MAC_TO_BOARD_HZ} Hz {where}: {loud} dBFS, {quiet} dBFS without it"))
 
             # ---- board -> Mac ----
             if in_dev is None:
@@ -214,13 +259,21 @@ def main() -> int:
             else:
                 fs_in = int(sd.query_devices(in_dev)["default_samplerate"])
                 # opening the mic switches the link to hands-free: the tone starts 2.5 s in
-                x = record_blocking(fs_in, in_dev, 6, 2.5, lambda: con.send(f"toneout {BOARD_TO_MAC_HZ} 2500 0"))
+                src = (lambda: fix.send(f"toneout {BOARD_TO_MAC_HZ} 2500 {fline}")) if fix else \
+                      (lambda: con.send(f"toneout {BOARD_TO_MAC_HZ} 2500 0"))
+                x = record_blocking(fs_in, in_dev, 6, 2.5, src)
                 quiet = tone_db(x[: int(fs_in * 2)], fs_in, BOARD_TO_MAC_HZ)
                 loud = tone_db(x[int(fs_in * 3): int(fs_in * 5)], fs_in, BOARD_TO_MAC_HZ)
                 ok = loud - quiet >= PASS_MARGIN_DB
-                results.append(("board to Mac", ok, f"{BOARD_TO_MAC_HZ} Hz at the Mac: {loud:.1f} dBFS, {quiet:.1f} dBFS without it"))
+                results.append(("board to Mac", ok, f"{BOARD_TO_MAC_HZ} Hz at the Mac"
+                                + (" (played by the fixture)" if fix else "")
+                                + f": {loud:.1f} dBFS, {quiet:.1f} dBFS without it"))
         finally:
             con.send("bt401_dac auto")
+            if fix:
+                for c in (con, fix):
+                    c.send("testmode 0")
+                fix.__exit__(None, None, None)
             if not args.keep_paired and addr:
                 blueutil("--disconnect", addr)
                 blueutil("--unpair", addr)
