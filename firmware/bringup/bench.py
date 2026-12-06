@@ -795,9 +795,10 @@ def line_test(dut_line: int) -> bool:
         d_off, f_off = status(dut, dut_line), status(fix, fline)
         log(f"  off-hook: board line {dut_line} {d_off}, fixture line {fline} {f_off}")
         if not d_off:
-            set_check(f"lt{dut_line}_hook", "Off-hook through the adapter", "FAIL" if f_off else "skip",
+            set_check(f"lt{dut_line}_hook", "Off-hook through the adapter", "FAIL" if f_off else "----",
                       "the board doesn't see the adapter's loop" if f_off else
-                      "neither side is off-hook: is the adapter cable plugged in?", g)
+                      f"not connected (neither line is off-hook): plug the line-test adapter between the test "
+                      f"fixture's line {fline} and this board's line {dut_line}, then press Run again", g)
             return bool(f_off)
         set_check(f"lt{dut_line}_hook", "Off-hook through the adapter", "PASS",
                   f"board line {dut_line} and fixture line {fline} both off-hook", g)
@@ -1455,8 +1456,12 @@ def all_verdict() -> None:
         paired = any(c["id"] == "bt_pairing" and c["result"] == "PASS" for c in state["checks"])
         left = f"running normally on Wi-Fi ({ip})" + (" and paired with this Mac" if paired else "")
         audio_done = any(c["id"] == "bt_Mac_to_board" and c["result"] == "PASS" for c in state["checks"])
+        unplugged = any(c["id"] == "lt0_hook" and c["result"] == "----" for c in state["checks"])
         state["verdict"] = ("FAIL: " + "; ".join(bad) + f". Board {left}: fix it and run again." if bad else
-                            f"PASS: automatic tests done. Board {left}. Next: swap the line-test adapter for a "
+                            ("The line test didn't run: the adapter isn't connected. Plug it in between the "
+                             "fixture's line and this board's line 0, then press Run again on the Line test step. "
+                             if unplugged else "")
+                            + f"PASS: automatic tests done. Board {left}. Next: swap the line-test adapter for a "
                             "real phone and do the real-phone tests below"
                             + (" (with Bluetooth audio)" if paired and not audio_done else "")
                             + ", then Reset for shipping.")
@@ -1477,6 +1482,18 @@ def rerun(key: str, bt_fitted: bool) -> None:
         mac = state["board"].get("mac", "")
         state["checks"] = [c for c in state["checks"] if c.get("stage") != key]
         st.update(status="pending", detail="", started=None, ended=None)
+    if key == "line":
+        line_stage()
+        # with the adapter in now, the Bluetooth audio can run too (the fixture as the far end)
+        with lock:
+            hook = any(c["id"] == "lt0_hook" and c["result"] == "PASS" for c in state["checks"])
+            paired = any(c["id"] == "bt_pairing" and c["result"] == "PASS" for c in state["checks"])
+            heard = any(c["id"] == "bt_Mac_to_board" and c["result"] == "PASS" for c in state["checks"])
+        if hook and paired and not heard:
+            bluetooth(keep_paired=True)
+        finish_stages()
+        all_verdict()
+        return
     if key == "bt":
         # Detecting restarts the board, so its Bluetooth driver starts over with the re-seated module.
         b = detect()

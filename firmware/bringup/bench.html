@@ -96,6 +96,8 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 .stage .t{color:var(--mute);font-size:13px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 .stage.pending .nm,.stage.pending .b{color:var(--mute);font-weight:400}
 .stage.prev .nm,.stage.prev .b,.b.prev{color:var(--mute);font-weight:400}
+.b.todo{color:var(--warn)}
+.stage .ask{color:var(--warn);font-weight:600;margin:4px 0}
 .stage.running{background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:6px}
 .stage.running .b{color:var(--accent)}
 .stage .body{padding:0 4px 10px 3.4em}
@@ -156,15 +158,6 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
     <p class="hint">After the automatic part, the board runs normally (its web UI works too, for poking at it). Plug a real phone into each line, handset down to start. For each line, do the <b>handset down</b> part, then the <b>lift the handset</b> part. Bluetooth audio runs in the automatic part through the line-test adapter; without one, it's here, on line 0 with the handset up. A check stays ticked once it passes; the buttons are greyed out while anything else runs.</p>
     <div id="humanstatus"></div>
     <div id="human"><p class="detail">Run Do everything first: the checks show up after its automatic checks.</p></div>
-  </section>
-
-  <section class="card wide">
-    <h2>Line test</h2>
-    <div class="row">
-      <button class="primary" id="b-line2">Run the line test</button>
-      <span class="hint">Part of Do everything when the test fixture is on USB and its line goes to this board's line 0 <b>through the line-test adapter</b> (a straight cable leaves both lines on-hook). The fixture plays the phone at the other end: off-hook, audio both ways, touch-tone digits, and then the Bluetooth audio test too. Run it here again with the adapter plugged back in.</span>
-    </div>
-    <table id="linetest"></table>
   </section>
 
   <section class="card wide">
@@ -474,7 +467,6 @@ function renderRecord(s) {
     ? `<span class="PASS">✓ ${name} is already tested and working</span> <span class="detail">(last tested ${esc(r.last)}). Do everything won't re-test it unless Test again is ticked.</span>`
     : `${name}: <span class="WARN">still to test:</span> ${esc(r.todo.map(t => AREA_NAMES[t] || t).join(', '))}`;
 }
-$('#b-line2').onclick = () => post('/api/run', {job: 'linetest', line: 0});
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
 function fold(ev, key) {   // remember what the user opened or closed across redraws
   ev.preventDefault();
@@ -485,7 +477,7 @@ function fold(ev, key) {   // remember what the user opened or closed across red
 
 const BOARD_FIELDS = [['port','Port'],['mac','MAC'],['chip','Chip'],['flash','Flash'],['flash_vendor','Flash maker ID'],
   ['type','Board type'],['pcb_hw','Hardware probe'],['lines','Lines'],['wifi','Wi-Fi'],['ip','IP']];
-const BADGE = {pending:'○', running:'<span class="spin">◐</span>', PASS:'✓', FAIL:'✗', skip:'–', done:'✓', prev:'✓'};
+const BADGE = {pending:'○', running:'<span class="spin">◐</span>', PASS:'✓', FAIL:'✗', skip:'–', done:'✓', prev:'✓', todo:'!'};
 const dur = s => s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`;
 
 function checkRows(list) {
@@ -497,12 +489,13 @@ function stageStatus(st, checks) {
   if (st.status === 'pending' || st.status === 'running' || st.detail && st.status === 'FAIL') return st.status;
   const rs = checks.map(c => c.result);   // a single step run later can change a result
   if (rs.includes('FAIL')) return 'FAIL';
+  if (rs.includes('----')) return 'todo';
   if (rs.includes('PASS') || rs.includes('WARN')) return 'PASS';
   return st.status;
 }
 
 const RERUN = {bt: 'Run the Bluetooth test again (restarts the board first, so a re-seated module is found): unplug USB before re-seating the module',
-               line: 'Run the line test again'};
+               line: 'Run the line test again (plug in the line-test adapter first); the Bluetooth audio test follows if it still needs to run'};
 function rerun(ev, key) {
   ev.preventDefault(); ev.stopPropagation();
   opened.add(key); closed.delete(key);
@@ -526,6 +519,8 @@ function renderStages(s) {
     const open = !closed.has(st.key) && (auto || opened.has(st.key) || (s.busy ? false : checks.length > 0));
     let body = '';
     if (st.detail) body += `<p class="detail">${esc(st.detail)}</p>`;
+    if (st.key === 'line' && ['FAIL', 'todo'].includes(status))
+      body += `<p class="ask">Is the line-test adapter plugged in between the test fixture's line (electrical's second line) and this board's line 0? Plug it in or check it, then press Run again: the Bluetooth audio test runs after it.</p>`;
     if (status === 'running') body += `<div class="now">${esc(s.step)}${lastLog ? '\n' + esc(lastLog) : ''}</div>`;
     if (checks.length) body += `<table>${checkRows(checks)}</table>`;
     html += `<details class="stage ${status}"${open ? ' open' : ''}><summary onclick="fold(event,'${st.key}')">`
@@ -592,10 +587,7 @@ async function tick() {
   shippedSeen = s.shipped ? s.shipped.at : 0;
 
   renderHuman(s);
-  const lt = s.checks.filter(c => c.id.startsWith('lt0_'));
-  $('#linetest').innerHTML = lt.length ? checkRows(lt) : '';
-  $('#b-line2').disabled = s.busy || !s.fixture_port;
-  $('#b-line2').title = s.fixture_port ? '' : 'the test fixture isn\'t on USB';
+
   renderRecord(s);
   if ($('#tab-boards').classList.contains('on') && s.busy !== lastBusy) loadBoards();
   lastBusy = s.busy;
