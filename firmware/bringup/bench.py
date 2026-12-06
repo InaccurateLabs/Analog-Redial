@@ -452,8 +452,9 @@ def read_selftest(port: str) -> None:
             continue
         cid, res, name, detail = m.group(1), m.group(2), m.group(3).strip(), (m.group(4) or "").strip()
         set_check("st_" + cid, name, res, detail, "Self-test")
-        if res in ("----", "FAIL") and cid != "board":
-            human.append({"id": cid, "name": name, "result": res})
+        if re.match(r"(hook|dial|ring|level|echo)\d$", cid) and res != "skip":
+            # every check that needs a person stays listed, with its result, once done
+            human.append({"id": cid, "name": name, "result": res, "detail": detail})
     with lock:
         state["human"] = human
 
@@ -624,14 +625,39 @@ def bluetooth(keep_paired: bool = False) -> None:
 def human(cid: str, how: str) -> None:
     port = state["board"]["port"]
     if how == "run":
-        step(f"Self-test step {cid}: do it now")
-        console(port, f"selftest action {cid}", timeout=20)
+        step({"hook": f"Lift the line {cid[-1]} handset now (within 15 s)",
+              "level": f"Measuring line {cid[-1]}'s audio level: leave the handset down",
+              "echo": f"Measuring line {cid[-1]}'s echo: leave the handset up, lying on the table"}
+             .get(cid[:-1], f"Self-test step {cid}: do it now"))
+        console(port, f"selftest action {cid}", timeout=90)
     elif how == "ring":
         step(f"Ringing for {cid}")
         console(port, f"selftest stimulus {cid}", timeout=10)
         return
     elif how in ("pass", "fail"):
         console(port, f"selftest answer {cid} {1 if how == 'pass' else 0}")
+    read_selftest(port)
+
+
+def human_group(line: int, part: str) -> None:
+    """The phone checks of one line in a row: "down" (handset down: audio level, then ring it)
+    or "up" (lift the handset: hook detection, then the echo measurement; dial tone is a question)."""
+    port = state["board"]["port"]
+    res = lambda cid: next((h["result"] for h in state["human"] if h["id"] == cid), "skip")
+    if part == "down":
+        if res(f"level{line}") != "skip":
+            step(f"Measuring line {line}'s audio level: leave the handset down")
+            console(port, f"selftest action level{line}", timeout=90)
+        step(f"Ringing line {line}: did it ring? Answer Yes or No")
+        console(port, f"selftest stimulus ring{line}", timeout=10)
+    else:
+        step(f"Lift the line {line} handset now (within 15 s), and lay it on the table")
+        console(port, f"selftest action hook{line}", timeout=25)
+        read_selftest(port)
+        if res(f"hook{line}") == "PASS" and res(f"echo{line}") != "skip":
+            step(f"Measuring line {line}'s echo: leave the handset up, lying on the table")
+            time.sleep(2)
+            console(port, f"selftest action echo{line}", timeout=90)
     read_selftest(port)
 
 
@@ -1149,6 +1175,7 @@ JOBS = {
     "usbdiag": lambda a: usb_diagnose(""),
     "linetest": lambda a: line_test(int(a.get("line", 0))),
     "human": lambda a: human(a["id"], a["how"]),
+    "humangroup": lambda a: human_group(int(a.get("line", 0)), a.get("part", "up")),
     "save": lambda a: console(state["board"]["port"], "selftest save"),
     "confirm": lambda a: confirm_hw(),
     "ship": lambda a: reset_for_shipping(),
@@ -1157,7 +1184,7 @@ JOBS = {
 LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "flash": "Flash",
           "flashwifi": "Flash and join Wi-Fi", "module": "Module pre-test", "checks": "Run checks", "wifi": "Join Wi-Fi",
           "audio": "Upload audio", "bluetooth": "Bluetooth test", "btdiag": "Bluetooth diagnosis",
-          "usbdiag": "Board diagnosis", "linetest": "Line test", "human": "Phone check",
+          "usbdiag": "Board diagnosis", "linetest": "Line test", "human": "Phone check", "humangroup": "Phone checks",
           "save": "Save results on the board", "confirm": "Confirm hardware", "ship": "Reset for shipping",
           "rerun": "Run a step again"}
 
@@ -1207,7 +1234,7 @@ def start_job(name: str, args: dict) -> str | None:
                     state["reminder"] = {"yes": "Take the microSD card out of the board",
                                          "maybe": "Take the microSD card out of the board, if you put one in "
                                                   "(the card test failed)"}.get(state["sd_card"], "")
-            if name in ("checks", "bluetooth", "ship", "audio", "linetest", "rerun", *PLANS):
+            if name in ("checks", "bluetooth", "ship", "audio", "linetest", "rerun", "human", "humangroup", *PLANS):
                 try:
                     save_results()
                 except Exception as e:

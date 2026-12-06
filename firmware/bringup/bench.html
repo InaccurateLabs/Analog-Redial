@@ -61,6 +61,16 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 .stage .n{color:var(--mute);width:1.6em;text-align:right;font-variant-numeric:tabular-nums}
 .stage .b{width:1.3em;text-align:center;font-weight:700}
 .stage .nm{font-weight:600}
+#humanstatus{margin:6px 0;padding:6px 10px;border-radius:6px;font-weight:600}
+#humanstatus:empty{display:none}
+#humanstatus.now{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+#humanstatus.wait{background:color-mix(in srgb,var(--mute) 15%,transparent);color:var(--mute)}
+.hgroup{margin:10px 0 4px;display:flex;gap:10px;align-items:center;font-weight:600}
+.hgroup .detail{font-weight:400}
+#human table{width:100%}
+#human tr.PASS td.nm::before{content:"✓ ";color:var(--pass)}
+#human tr.FAIL td.nm::before{content:"✗ ";color:var(--fail)}
+#human .how{color:var(--mute);font-size:13px}
 .stage .rerun{margin-left:auto;padding:2px 10px;font-size:13px}
 .stage .rerun + .t{margin-left:0}
 .stage .t{color:var(--mute);font-size:13px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -119,8 +129,9 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 
   <section class="card wide">
     <h2>Phone checks</h2>
-    <p class="hint">Need a phone on the line. <b>Run</b>: do the step (lift the handset, then put it down) within 15 s. <b>Ring</b> rings the phone; then answer whether it did.</p>
-    <table id="human"><tr><td class="detail">Run the checks first.</td></tr></table>
+    <p class="hint">A phone on each line, handset down to start. For each line, do the <b>handset down</b> part, then the <b>lift the handset</b> part; a check stays ticked once it passes. The buttons are greyed out while anything else runs.</p>
+    <div id="humanstatus"></div>
+    <div id="human"><p class="detail">Run Do everything first: the checks show up after its automatic checks.</p></div>
   </section>
 
   <section class="card wide">
@@ -270,6 +281,50 @@ function renderShipped(sh) {
 let lastShipped = null, remDismissed = '';
 $('#b-cfg').onclick = async () => { await post('/api/config', {wifi_ssid:$('#ssid').value, wifi_pass:$('#pass').value, fixture_mac:$('#fmac').value, fixture_line:$('#fline').value}); $('#pass').value=''; };
 
+// What each phone check needs from you, by its kind (the firmware's check ids: hook0, dial1, ...).
+const HOW = {
+  level: 'Handset down. Plays a test tone into the line and finds the loudest clean earpiece volume for this board.',
+  ring:  'Handset down. Ring rings the phone for a few seconds; then answer: did it ring?',
+  hook:  'Press Run, then lift the handset within 15 s. Passes as soon as the board sees it lift.',
+  dial:  'Handset up: do you hear dial tone? Answer Yes or No.',
+  echo:  'Handset up, lying on the table. Measures how much of the earpiece leaks into the mic and sets the echo canceller from it.',
+};
+const PARTS = [['down', 'Handset down', ['level', 'ring'], 'Measure the audio level, then ring it'],
+               ['up', 'Lift the handset', ['hook', 'dial', 'echo'], 'Press, then lift it and lay it on the table: hook detection, then the echo measurement; answer the dial-tone question while it\'s up']];
+function renderHuman(s) {
+  const st = $('#humanstatus');
+  if (s.busy && /^Phone check/.test(s.job)) { st.className = 'now'; st.textContent = '▶ ' + (s.step || 'Working…'); }
+  else if (s.busy) { st.className = 'wait'; st.textContent = `Wait: ${s.job} is running`; }
+  else { st.className = ''; st.textContent = ''; }
+  if (!s.human.length) {
+    $('#human').innerHTML = '<p class="detail">Run Do everything first: the checks show up after its automatic checks.</p>';
+    return;
+  }
+  const dis = s.busy ? ' disabled' : '';
+  const lines = [...new Set(s.human.map(h => h.id.slice(-1)))].sort();
+  let html = '';
+  for (const l of lines) {
+    html += `<h3>Line ${l}</h3>`;
+    PARTS.forEach(([part, title, kinds, what], k) => {
+      const rows = kinds.map(kd => s.human.find(h => h.id === kd + l)).filter(Boolean);
+      if (!rows.length) return;
+      const done = rows.every(h => h.result === 'PASS');
+      html += `<div class="hgroup">${k + 1}. ${title} <button class="primary"${dis} onclick="post('/api/run',{job:'humangroup',line:${l},part:'${part}'})">${done ? 'Run again' : 'Run these'}</button><span class="detail">${what}</span></div><table>`;
+      for (const h of rows) {
+        const kd = h.id.slice(0, -1), ask = kd === 'ring' || kd === 'dial';
+        const btns = (kd === 'ring' ? `<button${dis} onclick="human('${h.id}','ring')">Ring</button> ` : '')
+          + (!ask ? `<button${dis} onclick="human('${h.id}','run')">Run</button>` : '')
+          + (ask ? `<button${dis} onclick="human('${h.id}','pass')">Yes</button> <button${dis} onclick="human('${h.id}','fail')">No</button>` : '');
+        const res = h.result === '----' ? 'to do' : h.result;
+        html += `<tr class="${esc(h.result)}"><td class="r ${esc(h.result)}">${esc(res)}</td><td class="nm">${esc(h.name)}`
+          + `<div class="how">${esc(HOW[kd] || '')}</div>${h.detail ? `<div class="detail">${esc(h.detail)}</div>` : ''}</td>`
+          + `<td style="white-space:nowrap">${btns}</td></tr>`;
+      }
+      html += '</table>';
+    });
+  }
+  $('#human').innerHTML = html;
+}
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
 function fold(ev, key) {   // remember what the user opened or closed across redraws
   ev.preventDefault();
@@ -385,14 +440,7 @@ async function tick() {
   renderShipped(s.shipped);
   shippedSeen = s.shipped ? s.shipped.at : 0;
 
-  $('#human').innerHTML = s.human.length ? s.human.map(h => {
-    const ring = h.id.startsWith('ring'), confirmOnly = h.id.startsWith('dial');
-    const btns = (ring ? `<button onclick="human('${h.id}','ring')">Ring</button>` : '')
-      + (!ring && !confirmOnly ? `<button onclick="human('${h.id}','run')">Run</button>` : '')
-      + (ring || confirmOnly ? ` <button onclick="human('${h.id}','pass')">Yes</button> <button onclick="human('${h.id}','fail')">No</button>` : '');
-    return `<tr><td class="r ${esc(h.result)}">${esc(h.result)}</td><td>${esc(h.name)}</td><td>${btns}</td></tr>`;
-  }).join('') : '<tr><td class="detail">Nothing pending.</td></tr>';
-  document.querySelectorAll('#human button').forEach(x => x.disabled = busy);
+  renderHuman(s);
 
   if (!cfgLoaded) { $('#ssid').value = s.config.wifi_ssid; $('#pass').placeholder = s.config.has_pass ? 'saved' : 'password'; $('#fmac').value = s.config.fixture_mac || ''; $('#fline').value = String(s.config.fixture_line ?? 1); cfgLoaded = true; }
 }
