@@ -57,16 +57,24 @@ def blueutil(*args: str, timeout: float = 30) -> str:
 
 def board_bt_name(con: PhoneConsole, wait_s: float = 25) -> tuple[str, bool]:
     """The module's name once the firmware has heard it (a just-restarted board takes a few seconds)."""
+    name, conn, _ = board_bt_id(con, wait_s)
+    return name, conn
+
+
+def board_bt_id(con: PhoneConsole, wait_s: float = 25) -> tuple[str, bool, str]:
+    """The module's name, whether it's connected, and its address as blueutil writes it
+    (aa-bb-...; "" until the firmware has heard it)."""
     end = time.time() + wait_s
     while True:
         text = "\n".join(con.send("bt401_state"))
         m = re.search(r"own name: '([^']*)'", text)
-        if "task: running" in text and m and m.group(1):
-            return m.group(1), "connected=1" in text
+        a = re.search(r"own address: '([0-9A-Fa-f:]{17})'", text)
+        if "task: running" in text and m and m.group(1) and (a or time.time() > end - wait_s / 2):
+            return m.group(1), "connected=1" in text, a.group(1).lower().replace(":", "-") if a else ""
         if time.time() > end:
             if "task: running" not in text:
                 sys.exit("FAIL: the BT401 driver isn't running (Bluetooth off, or the board isn't set to BT401)\n" + text)
-            return "", False
+            return "", False, ""
         time.sleep(2)
 
 
@@ -162,7 +170,7 @@ def main() -> int:
     results: list[tuple[str, bool, str]] = []
     addr = None
     with PhoneConsole(port, args.baud) as con:
-        name, busy = board_bt_name(con)
+        name, busy, own = board_bt_id(con)
         if not name:
             sys.exit("FAIL: the BT401 hasn't reported its name: is it answering? (bt401_probe)")
         print(f"Board's Bluetooth name: {name}")
@@ -175,7 +183,15 @@ def main() -> int:
                 time.sleep(1)
             return False
 
-        addr = find_device(name, 2)
+        # Every board's module has the same name, so the Mac's paired list can hold modules from
+        # other boards under it: go by this module's own address, and forget the others.
+        addr = own or find_device(name, 2)
+        if own:
+            for line in blueutil("--paired").splitlines():
+                m = re.search(r"address: ([0-9a-f-]{17}),.*name: \"([^\"]*)\"", line)
+                if m and m.group(2) == name and m.group(1) != own and "not connected" in line:
+                    print(f"Forgetting {m.group(1)}: another board's module with the same name")
+                    blueutil("--unpair", m.group(1))
 
         def other_link() -> bool:
             """The module is connected, but not to this Mac: a phone has it (it takes one at a time)."""
@@ -225,13 +241,15 @@ def main() -> int:
             return report(results)
 
         out_dev = in_dev = None
-        for _ in range(15):                                # CoreAudio takes a moment to list it
+        for _ in range(40):           # CoreAudio takes a while to list it after a fresh pairing
             out_dev = find_audio_device(name, "output")
             in_dev = find_audio_device(name, "input")
-            if out_dev is not None:
+            if out_dev is not None and in_dev is not None:
                 break
             time.sleep(1)
         print(f"Mac audio devices: output {out_dev}, input {in_dev}")
+        if out_dev is None or in_dev is None:
+            print("  the Mac's audio devices: " + ", ".join(d["name"] for d in sd.query_devices()))
 
         # The audio only flows with line 0 off-hook: a lifted handset, or the line-test adapter.
         if not offhook(con, 0):
