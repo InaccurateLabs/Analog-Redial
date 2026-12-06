@@ -86,6 +86,10 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 #human table{width:100%}
 #human tr.PASS td.nm::before{content:"✓ ";color:var(--pass)}
 #human tr.FAIL td.nm::before{content:"✗ ";color:var(--fail)}
+#human tr.running{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+#human td.running{color:var(--accent)}
+#human tr.PASS td.r::before{content:"✓ "}
+#human tr.FAIL td.r::before{content:"✗ "}
 #human .how{color:var(--mute);font-size:13px}
 .stage .rerun{margin-left:auto;padding:2px 10px;font-size:13px}
 .stage .rerun + .t{margin-left:0}
@@ -350,10 +354,10 @@ function renderHuman(s) {
         const btns = (kd === 'ring' ? `<button${dis} onclick="human('${h.id}','ring')">Ring</button> ` : '')
           + (!ask ? `<button${dis} onclick="human('${h.id}','run')">Run</button>` : '')
           + (ask ? `<button${dis} onclick="human('${h.id}','pass')">Yes</button> <button${dis} onclick="human('${h.id}','fail')">No</button>` : '');
-        const old = h.result === '----' && h.before;
-        const res = old ? 'PASS' : h.result === '----' ? 'to do' : h.result;
+        const old = h.result === '----' && h.before, run = s.busy && s.human_running === h.id;
+        const res = run ? 'running…' : old ? 'PASS' : h.result === '----' ? 'to do' : h.result;
         if (old) h = {...h, result: 'PASS', detail: `passed ${h.before}: no need to do it again`};
-        html += `<tr class="${esc(h.result)}"><td class="r ${esc(h.result)}">${esc(res)}</td><td class="nm">${esc(h.name)}`
+        html += `<tr class="${run ? 'running' : esc(h.result)}"><td class="r ${run ? 'running' : esc(h.result)}">${esc(res)}</td><td class="nm">${esc(h.name)}`
           + `<div class="how">${esc(HOW[kd] || '')}</div>${h.detail ? `<div class="detail">${esc(h.detail)}</div>` : ''}</td>`
           + `<td style="white-space:nowrap">${btns}</td></tr>`;
       }

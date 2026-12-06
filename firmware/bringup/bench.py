@@ -99,6 +99,7 @@ state: dict = {
     "board": {}, "checks": [], "human": [], "summary": "", "verdict": "",
     "stages": [], "stage": "", "run_id": 0,
     "shipped": None,
+    "human_running": "",   # the phone check running now
     "sd_card": "", "reminder": "",   # a test microSD card in the board: remind to take it out   # the last Reset for shipping: the page says when the board can be unplugged
 }
 
@@ -645,43 +646,75 @@ def bluetooth(keep_paired: bool = False) -> None:
         set_check("bt_pairing", "Bluetooth test", "FAIL", (out[-1] if out else "no output"), "Bluetooth")
 
 
+HUMAN_RESULT_RE = re.compile(r"selftest: (\w+) = (PASS|FAIL|WARN|----|skip)(?: -- (.*))?")
+
+
+def human_result(cid: str, lines: list[str], note: str = "") -> str:
+    """Take a phone check's result from its own reply ("selftest: level0 = PASS -- ...").
+    The plain selftest command can't be used to read it back: it starts the self-test over and
+    clears every answer."""
+    res, detail = "", note
+    for l in lines:
+        m = HUMAN_RESULT_RE.search(l)
+        if m and m.group(1) == cid:
+            res, detail = m.group(2), (m.group(3) or "").strip()
+    with lock:
+        for h in state["human"]:
+            if h["id"] == cid:
+                if res:
+                    h.update(result=res, detail=detail)
+                elif note:
+                    h["detail"] = note
+                name = h["name"]
+                break
+        else:
+            name = cid
+    if res:
+        set_check("st_" + cid, name, res, detail, "Self-test")
+    return res
+
+
+def human_running(cid: str) -> None:
+    with lock:
+        state["human_running"] = cid
+
+
 def human(cid: str, how: str) -> None:
     port = state["board"]["port"]
-    if how == "run":
-        step({"hook": f"Lift the line {cid[-1]} handset now (within 15 s)",
-              "level": f"Measuring line {cid[-1]}'s audio level: leave the handset down",
-              "echo": f"Measuring line {cid[-1]}'s echo: leave the handset up, lying on the table"}
-             .get(cid[:-1], f"Self-test step {cid}: do it now"))
-        console(port, f"selftest action {cid}", timeout=90)
-    elif how == "ring":
-        step(f"Ringing for {cid}")
-        console(port, f"selftest stimulus {cid}", timeout=10)
-        return
-    elif how in ("pass", "fail"):
-        console(port, f"selftest answer {cid} {1 if how == 'pass' else 0}")
-    read_selftest(port)
+    try:
+        if how == "run":
+            human_running(cid)
+            step({"hook": f"Lift the line {cid[-1]} handset now (within 15 s)",
+                  "level": f"Measuring line {cid[-1]}'s audio level: leave the handset down",
+                  "echo": f"Measuring line {cid[-1]}'s echo: leave the handset up, lying on the table"}
+                 .get(cid[:-1], f"Self-test step {cid}: do it now"))
+            human_result(cid, console(port, f"selftest action {cid}", timeout=90)[f"selftest action {cid}"])
+        elif how == "ring":
+            human_running(cid)
+            step(f"Ringing line {cid[-1]}: did it ring? Answer Yes or No")
+            console(port, f"selftest stimulus {cid}", timeout=10)
+            human_result(cid, [], "it rang for a few seconds: answer Yes or No")
+        elif how in ("pass", "fail"):
+            cmd = f"selftest answer {cid} {1 if how == 'pass' else 0}"
+            human_result(cid, console(port, cmd)[cmd])
+    finally:
+        human_running("")
 
 
 def human_group(line: int, part: str) -> None:
     """The phone checks of one line in a row: "down" (handset down: audio level, then ring it)
     or "up" (lift the handset: hook detection, then the echo measurement; dial tone is a question)."""
-    port = state["board"]["port"]
     res = lambda cid: next((h["result"] for h in state["human"] if h["id"] == cid), "skip")
     if part == "down":
         if res(f"level{line}") != "skip":
-            step(f"Measuring line {line}'s audio level: leave the handset down")
-            console(port, f"selftest action level{line}", timeout=90)
-        step(f"Ringing line {line}: did it ring? Answer Yes or No")
-        console(port, f"selftest stimulus ring{line}", timeout=10)
+            human(f"level{line}", "run")
+        human(f"ring{line}", "ring")
     else:
         step(f"Lift the line {line} handset now (within 15 s), and lay it on the table")
-        console(port, f"selftest action hook{line}", timeout=25)
-        read_selftest(port)
+        human(f"hook{line}", "run")
         if res(f"hook{line}") == "PASS" and res(f"echo{line}") != "skip":
-            step(f"Measuring line {line}'s echo: leave the handset up, lying on the table")
             time.sleep(2)
-            console(port, f"selftest action echo{line}", timeout=90)
-    read_selftest(port)
+            human(f"echo{line}", "run")
 
 
 LT_DUT_HZ, LT_FIX_HZ = 1000, 700
