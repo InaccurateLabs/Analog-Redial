@@ -464,6 +464,7 @@ def read_selftest(port: str) -> None:
                       "before": ""})
     with lock:
         state["human"] = human
+    update_btaudio()
 
 
 def note_bt_module(port: str) -> str:
@@ -697,6 +698,22 @@ def human_result(cid: str, lines: list[str], note: str = "") -> str:
     return res
 
 
+def selftest_cmd(port: str, cmd: str, timeout: float = 10) -> list[str]:
+    """One phone-check command. The firmware only knows its checks once 'selftest' has run since it
+    booted (a restart, from the bench or the web UI, clears them): if it says the check doesn't
+    exist, start the self-test and try again. The bench keeps the answers already given."""
+    out = console(port, cmd, timeout=timeout)[cmd]
+    text = " ".join(out)
+    # (a check it doesn't have comes back as a bare FAIL, with no reason after it)
+    missing = ("no such check" in text or "ESP_ERR_NOT_FOUND" in text
+               or bool(re.search(r"selftest: \w+ = FAIL(?! --)", text)))
+    if missing:
+        log("  the board's self-test isn't started (it restarted since): starting it, then again")
+        console(port, "selftest", timeout=20)
+        out = console(port, cmd, timeout=timeout)[cmd]
+    return out
+
+
 def human_running(cid: str) -> None:
     with lock:
         state["human_running"] = cid
@@ -715,15 +732,16 @@ def human(cid: str, how: str) -> None:
                   "level": f"Measuring line {cid[-1]}'s audio level: leave the handset down",
                   "echo": f"Measuring line {cid[-1]}'s echo: leave the handset up, lying on the table"}
                  .get(cid[:-1], f"Self-test step {cid}: do it now"))
-            human_result(cid, console(port, f"selftest action {cid}", timeout=90)[f"selftest action {cid}"])
+            human_result(cid, selftest_cmd(port, f"selftest action {cid}", timeout=90))
         elif how == "ring":
             human_running(cid)
             step(f"Ringing line {cid[-1]}: did it ring? Answer Yes or No")
-            console(port, f"selftest stimulus {cid}", timeout=10)
-            human_result(cid, [], "it rang for a few seconds: answer Yes or No")
+            out = " ".join(selftest_cmd(port, f"selftest stimulus {cid}", timeout=10))
+            human_result(cid, [], "it rang for a few seconds: answer Yes or No" if ": done" in out
+                         else f"didn't ring: {out[-120:]}")
         elif how in ("pass", "fail"):
             cmd = f"selftest answer {cid} {1 if how == 'pass' else 0}"
-            human_result(cid, console(port, cmd)[cmd])
+            human_result(cid, selftest_cmd(port, cmd))
     finally:
         human_running("")
 
@@ -1372,6 +1390,10 @@ def restart_normal() -> None:
         time.sleep(3)
     with lock:
         state["board"].update({k: info[k] for k in ("ip", "host", "wifi") if k in info})
+    try:
+        read_selftest(port)   # the restart cleared the firmware's self-test: the phone checks need it
+    except Exception as e:
+        log(f"  (couldn't start the self-test: {e})")
     ok = info.get("wifi") == "connected"
     set_check("normal", "Restarted normally", "PASS" if ok else "FAIL",
               f"running normally on Wi-Fi: http://{info.get('host') or info.get('ip')}" if ok
