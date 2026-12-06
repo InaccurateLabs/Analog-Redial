@@ -71,6 +71,12 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 #boards tr.here{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 #boards .lbl{font-weight:600;cursor:pointer;border-bottom:1px dashed var(--mute)}
 #boards .st{text-align:left;font-size:13px}
+#boards td.a:hover{background:color-mix(in srgb,var(--accent) 15%,transparent);cursor:pointer}
+#cellmenu{position:absolute;z-index:10;background:var(--card,#fff);border:1px solid var(--mute);border-radius:8px;padding:10px 12px;box-shadow:0 4px 16px rgba(0,0,0,.15);max-width:380px;font-size:14px}
+#cellmenu button{margin:6px 6px 0 0}
+#modules table{width:100%;border-collapse:collapse}
+#modules td,#modules th{padding:6px 4px;border-top:1px solid color-mix(in srgb,var(--mute) 25%,transparent);text-align:left;font-size:14px}
+#modules th{font-size:12px;color:var(--mute)}
 #humanstatus{margin:6px 0;padding:6px 10px;border-radius:6px;font-weight:600}
 #humanstatus:empty{display:none}
 #humanstatus.now{background:color-mix(in srgb,var(--accent) 15%,transparent)}
@@ -221,8 +227,14 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 <main class="tab" id="tab-boards" style="grid-template-columns:1fr">
   <section class="card">
     <h2>Boards tested on this bench</h2>
-    <p class="hint">Every board that has results saved here, named by its ESP32's MAC (the module is soldered on, so it names the board), newest first. Each column is that part's latest result: <span class="PASS">✓</span> passed, <span class="FAIL">✗</span> failed, <span class="WARN">◐</span> partly done, — not tested yet. A board with everything passed is <b>working</b>: Do everything on it stops straight away, unless <b>Test again</b> is ticked. On a board that's partly tested, it still flashes and runs the automatic checks, but skips a Bluetooth test that passed with the same module and a line test that passed. Click a name to label the board.</p>
+    <p class="hint">Every board that has results saved here, named by its ESP32's MAC (the module is soldered on, so it names the board), newest first. Each column is that part's latest result: <span class="PASS">✓</span> passed, <span class="FAIL">✗</span> failed, <span class="WARN">◐</span> partly done, — not tested yet. A board with everything passed is <b>working</b>: Do everything on it stops straight away, unless <b>Test again</b> is ticked. On a board that's partly tested, it still flashes and runs the automatic checks, but skips a Bluetooth test that passed with the same module and a line test that passed. Click a name to label the board. <b>Click a result</b> to run that test again on the board (it has to be the one on USB), or to mark it <b>not needed</b> on that board (n/a): a board with only n/a left counts as working.</p>
     <div id="boards"><p class="detail">Loading…</p></div>
+    <div id="cellmenu" hidden></div>
+  </section>
+  <section class="card">
+    <h2>Bluetooth modules</h2>
+    <p class="hint">A module has no ID on the outside, so the bench knows it by its Bluetooth address, which the firmware reads from it. A module that passed on any board is <b>good</b>. Moved to another board it's still tested there, since that board's joints to it are new; the board's Bluetooth column shows ◌ until it is. Click an address to label the module (write the label on it too).</p>
+    <div id="modules"></div>
   </section>
 </main>
 
@@ -357,9 +369,10 @@ async function loadBoards() {
   try { boardsData = await (await fetch('/api/boards', {cache: 'no-store'})).json(); } catch { return; }
   renderBoards();
 }
-function mark(a) {
+function mark(a, na) {
+  if (na) return '<span class="detail" title="not needed on this board">n/a</span>';
   if (!a) return '<span class="detail">—</span>';
-  const [sym, cls] = {PASS: ['✓', 'PASS'], FAIL: ['✗', 'FAIL'], partial: ['◐', 'WARN']}[a.result] || ['?', ''];
+  const [sym, cls] = {PASS: ['✓', 'PASS'], FAIL: ['✗', 'FAIL'], partial: ['◐', 'WARN'], new: ['◌', 'WARN']}[a.result] || ['?', ''];
   return `<span class="${cls}" title="${esc(a.result + ' ' + a.at + (a.why ? ': ' + a.why : ''))}">${sym}</span>`;
 }
 function renderBoards() {
@@ -367,7 +380,7 @@ function renderBoards() {
   const B = boardsData.boards;
   if (!B.length) { $('#boards').innerHTML = '<p class="detail">No results saved yet.</p>'; return; }
   const areas = boardsData.areas;
-  let h = '<table><tr><th>Board</th><th>Type</th><th>BT module</th>' + areas.map(([k, n]) => `<th>${esc(n)}</th>`).join('')
+  let h = '<table><tr><th>Board</th><th>Type</th><th>BT module<br>(last seen)</th>' + areas.map(([k, n]) => `<th>${esc(n)}</th>`).join('')
     + '<th>Status</th><th>Last tested</th></tr>';
   for (const r of B) {
     const status = r.working ? '<span class="PASS">✓ working</span>'
@@ -375,17 +388,67 @@ function renderBoards() {
       : `<span class="WARN">to test:</span> ${esc(r.todo.map(t => AREA_NAMES[t] || t).join(', '))}`;
     h += `<tr class="${r.mac === hereMac ? 'here' : ''}"><td><span class="lbl" onclick="labelBoard('${r.mac}')">${esc(r.note || r.mac)}</span>`
       + `${r.note ? `<div class="detail">${esc(r.mac)}</div>` : ''}${r.mac === hereMac ? '<div class="detail">on USB now</div>' : ''}</td>`
-      + `<td>${esc((r.type || '').replace('smd', 'v'))}</td><td class="detail">${esc(r.bt_module || '—')}</td>`
-      + areas.map(([k]) => `<td class="a">${mark(r.areas[k])}</td>`).join('')
+      + `<td>${esc((r.type || '').replace('smd', 'v'))}</td><td class="detail">${modName(r.bt_attached || r.bt_module)}</td>`
+      + areas.map(([k]) => `<td class="a" onclick="cellMenu(event,'${r.mac}','${k}')">${mark(r.areas[k], r.not_needed.includes(k))}</td>`).join('')
       + `<td class="st">${status}</td><td class="detail">${esc(r.last)}</td></tr>`;
   }
   $('#boards').innerHTML = h + '</table>';
+  const M = boardsData.modules || [];
+  const bname = mac => { const b = B.find(x => x.mac === mac); return esc(b && b.note || mac); };
+  $('#modules').innerHTML = !M.length ? '<p class="detail">No modules seen yet.</p>'
+    : '<table><tr><th>Module</th><th>Status</th><th>Last seen on</th><th>Tested on</th></tr>' + M.map(m =>
+      `<tr><td><span class="lbl" onclick="labelThing('${m.addr}', 'module')">${esc(m.note || m.addr)}</span>${m.note ? `<div class="detail">${esc(m.addr)}</div>` : ''}</td>`
+      + `<td>${m.good ? '<span class="PASS">✓ good</span>' : m.boards.length ? '<span class="FAIL">✗ never passed</span>' : '<span class="detail">not tested</span>'}</td>`
+      + `<td>${m.on.map(bname).join(', ') || '<span class="detail">—</span>'}</td>`
+      + `<td>${m.boards.map(x => `${mark(x)} ${bname(x.mac)} <span class="detail">${esc(x.at)}</span>`).join('<br>')}</td></tr>`).join('') + '</table>';
 }
-async function labelBoard(mac) {
-  const r = boardsData.boards.find(x => x.mac === mac);
-  const note = prompt(`Label for board ${mac} (blank to clear):`, r.note || '');
+function modName(addr) {
+  if (!addr) return '—';
+  const m = (boardsData.modules || []).find(x => x.addr === addr);
+  return esc(m && m.note || addr) + (m && m.good ? ' <span class="PASS" title="this module passed on some board">(good)</span>' : '');
+}
+function cellMenu(ev, mac, area) {
+  ev.stopPropagation();
+  const r = boardsData.boards.find(x => x.mac === mac), a = r.areas[area], na = r.not_needed.includes(area);
+  const name = (boardsData.areas.find(x => x[0] === area) || [area, area])[1];
+  let h = `<b>${esc(name)}</b> on ${esc(r.note || mac)}<br>`;
+  h += na ? 'Marked not needed on this board.' : !a ? 'Not tested yet.'
+    : `<span class="${a.result === 'PASS' ? 'PASS' : a.result === 'FAIL' ? 'FAIL' : 'WARN'}">${esc(a.result === 'new' ? 'to test with this module' : a.result)}</span> ${esc(a.at)}${a.why ? `<div class="detail">${esc(a.why)}</div>` : ''}`;
+  if (area === 'bt') {
+    const mods = Object.entries(r.bt_pairs || {});
+    if (r.bt_attached) h += `<div class="detail">Module last seen on it: ${modName(r.bt_attached)}</div>`;
+    if (mods.length) h += '<div class="detail">Tested here with: ' + mods.map(([ad, p]) => `${modName(ad)} ${mark(p)} ${esc(p.at)}`).join('; ') + '</div>';
+  }
+  if ((boardsData.steps || []).includes(area)) {
+    const here = mac === hereMac;
+    h += `<br><button class="primary" ${busy ? 'disabled' : ''} onclick="runCell('${mac}','${area}')">${area === 'phone' ? 'Do the phone checks' : 'Run it now'}</button>`
+      + (here ? '' : '<span class="detail">plug this board in first</span>');
+  } else if (area !== 'ship') {
+    h += '<div class="detail">Part of Do everything (it flashes the board).</div>';
+  }
+  h += `<br><button onclick="notNeeded('${mac}','${area}',${!na})">${na ? 'Needed again' : 'Not needed on this board'}</button>`;
+  const m = $('#cellmenu');
+  m.innerHTML = h; m.hidden = false;
+  const rect = ev.currentTarget.getBoundingClientRect();
+  m.style.left = Math.min(rect.left + window.scrollX, window.innerWidth - 400) + 'px';
+  m.style.top = (rect.bottom + window.scrollY + 4) + 'px';
+}
+document.addEventListener('click', e => { const m = $('#cellmenu'); if (m && !m.hidden && !m.contains(e.target)) m.hidden = true; });
+async function runCell(mac, area) {
+  $('#cellmenu').hidden = true;
+  if (await post('/api/run', {job: 'boardstep', mac, area}) && area === 'phone') showTab('run');
+}
+async function notNeeded(mac, area, on) {
+  $('#cellmenu').hidden = true;
+  await post('/api/not_needed', {mac, area, on});
+  loadBoards();
+}
+function labelBoard(mac) { labelThing(mac, 'board'); }
+async function labelThing(key, what) {
+  const r = what === 'board' ? boardsData.boards.find(x => x.mac === key) : boardsData.modules.find(x => x.addr === key);
+  const note = prompt(`Label for ${what} ${key} (blank to clear):`, (r && r.note) || '');
   if (note === null) return;
-  await post('/api/board_note', {mac, note});
+  await post('/api/board_note', {mac: key, note});
   loadBoards();
 }
 function renderRecord(s) {
