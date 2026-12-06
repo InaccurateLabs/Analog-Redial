@@ -61,6 +61,16 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
 .stage .n{color:var(--mute);width:1.6em;text-align:right;font-variant-numeric:tabular-nums}
 .stage .b{width:1.3em;text-align:center;font-weight:700}
 .stage .nm{font-weight:600}
+#recline{margin:8px 0;font-weight:600}
+#recline:empty{display:none}
+#boards table{width:100%;border-collapse:collapse}
+#boards th{font-size:12px;color:var(--mute);font-weight:600;text-align:center;padding:4px}
+#boards th:first-child,#boards td:first-child{text-align:left}
+#boards td{padding:6px 4px;border-top:1px solid color-mix(in srgb,var(--mute) 25%,transparent);text-align:center}
+#boards td.a{font-size:18px;cursor:default}
+#boards tr.here{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+#boards .lbl{font-weight:600;cursor:pointer;border-bottom:1px dashed var(--mute)}
+#boards .st{text-align:left;font-size:13px}
 #humanstatus{margin:6px 0;padding:6px 10px;border-radius:6px;font-weight:600}
 #humanstatus:empty{display:none}
 #humanstatus.now{background:color-mix(in srgb,var(--accent) 15%,transparent)}
@@ -90,6 +100,7 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
   <div class="hrow"><h1>Bring-up Bench</h1><span id="status">idle</span></div>
   <nav>
     <button data-tab="run" class="on">Test run</button>
+    <button data-tab="boards">Boards</button>
     <button data-tab="board">Board &amp; tools</button>
     <button data-tab="log">Log</button>
   </nav>
@@ -108,8 +119,10 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
       </select>
       <button class="big" id="b-all">Do everything</button>
       <label title="Tick when this board has a BT401 on J2: then a module that doesn't answer is a FAIL, with a diagnosis"><input type="checkbox" id="btfit"> BT401 fitted</label>
+      <label title="Run every step, even on a board whose record says it already passed"><input type="checkbox" id="retest"> Test again</label>
       <span class="hint" id="runboard"></span>
     </div>
+    <div id="recline"></div>
     <p class="hint">Clears the last board's results, then: erase and flash, run every automatic check, upload the audio, test the Bluetooth module if one answers, and run the line test if the fixture is on USB. The board stays on the Wi-Fi and paired with this Mac: do the phone checks and listen over Bluetooth, then <b>Reset for shipping</b> at the bottom.</p>
     <div id="progress" hidden><span id="ptext"></span><div id="bar"><div></div></div><span id="ptime" class="detail"></span></div>
     <div id="verdict"></div>
@@ -204,6 +217,15 @@ button.danger.shipped{background:var(--pass);border-color:var(--pass);color:#fff
   </section>
 </main>
 
+<!-- ======================= Boards ======================= -->
+<main class="tab" id="tab-boards" style="grid-template-columns:1fr">
+  <section class="card">
+    <h2>Boards tested on this bench</h2>
+    <p class="hint">Every board that has results saved here, named by its ESP32's MAC (the module is soldered on, so it names the board), newest first. Each column is that part's latest result: <span class="PASS">✓</span> passed, <span class="FAIL">✗</span> failed, <span class="WARN">◐</span> partly done, — not tested yet. A board with everything passed is <b>working</b>: Do everything on it stops straight away, unless <b>Test again</b> is ticked. On a board that's partly tested, it still flashes and runs the automatic checks, but skips a Bluetooth test that passed with the same module and a line test that passed. Click a name to label the board.</p>
+    <div id="boards"><p class="detail">Loading…</p></div>
+  </section>
+</main>
+
 <!-- ======================= Log ======================= -->
 <main class="tab" id="tab-log" style="grid-template-columns:1fr">
   <section class="card">
@@ -222,10 +244,11 @@ function showTab(t) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('.tab').forEach(m => m.classList.toggle('on', m.id === 'tab-' + t));
   history.replaceState(null, '', '#' + t);
+  if (t === 'boards') loadBoards();
   if (t === 'log') { const el = $('#log'); el.scrollTop = el.scrollHeight; }
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
-if (['run','board','log'].includes(location.hash.slice(1))) showTab(location.hash.slice(1));
+if (['run','boards','board','log'].includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
 async function post(url, body) {
   const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
@@ -240,7 +263,7 @@ document.querySelectorAll('[data-job]').forEach(b => b.onclick = async () => {
 });
 $('#b-all').onclick = async () => {
   if (!confirm('Erase this board completely, flash and test it, and reset it for shipping if everything passes?')) return;
-  if (await post('/api/run', {job:'all', board: $('#btype2').value, bt_fitted: $('#btfit').checked})) { closed.clear(); opened.clear(); showTab('run'); }
+  if (await post('/api/run', {job:'all', board: $('#btype2').value, bt_fitted: $('#btfit').checked, retest: $('#retest').checked})) { closed.clear(); opened.clear(); showTab('run'); }
 };
 $('#b-module').onclick = async () => {
   if (!confirm('Erase this module completely, test its flash, flash the firmware and join Wi-Fi?')) return;
@@ -308,14 +331,16 @@ function renderHuman(s) {
     PARTS.forEach(([part, title, kinds, what], k) => {
       const rows = kinds.map(kd => s.human.find(h => h.id === kd + l)).filter(Boolean);
       if (!rows.length) return;
-      const done = rows.every(h => h.result === 'PASS');
+      const done = rows.every(h => h.result === 'PASS' || h.before);
       html += `<div class="hgroup">${k + 1}. ${title} <button class="primary"${dis} onclick="post('/api/run',{job:'humangroup',line:${l},part:'${part}'})">${done ? 'Run again' : 'Run these'}</button><span class="detail">${what}</span></div><table>`;
-      for (const h of rows) {
+      for (let h of rows) {
         const kd = h.id.slice(0, -1), ask = kd === 'ring' || kd === 'dial';
         const btns = (kd === 'ring' ? `<button${dis} onclick="human('${h.id}','ring')">Ring</button> ` : '')
           + (!ask ? `<button${dis} onclick="human('${h.id}','run')">Run</button>` : '')
           + (ask ? `<button${dis} onclick="human('${h.id}','pass')">Yes</button> <button${dis} onclick="human('${h.id}','fail')">No</button>` : '');
-        const res = h.result === '----' ? 'to do' : h.result;
+        const old = h.result === '----' && h.before;
+        const res = old ? 'PASS' : h.result === '----' ? 'to do' : h.result;
+        if (old) h = {...h, result: 'PASS', detail: `passed ${h.before}: no need to do it again`};
         html += `<tr class="${esc(h.result)}"><td class="r ${esc(h.result)}">${esc(res)}</td><td class="nm">${esc(h.name)}`
           + `<div class="how">${esc(HOW[kd] || '')}</div>${h.detail ? `<div class="detail">${esc(h.detail)}</div>` : ''}</td>`
           + `<td style="white-space:nowrap">${btns}</td></tr>`;
@@ -324,6 +349,53 @@ function renderHuman(s) {
     });
   }
   $('#human').innerHTML = html;
+}
+const AREA_NAMES = {flash: 'Flash & boot', wifi: 'Wi-Fi', checks: 'board checks', audio: 'audio upload', bt: 'Bluetooth',
+                    line: 'line test', phone: 'phone checks', ship: 'reset for shipping'};
+let boardsData = null, hereMac = '', lastBusy = null;
+async function loadBoards() {
+  try { boardsData = await (await fetch('/api/boards', {cache: 'no-store'})).json(); } catch { return; }
+  renderBoards();
+}
+function mark(a) {
+  if (!a) return '<span class="detail">—</span>';
+  const [sym, cls] = {PASS: ['✓', 'PASS'], FAIL: ['✗', 'FAIL'], partial: ['◐', 'WARN']}[a.result] || ['?', ''];
+  return `<span class="${cls}" title="${esc(a.result + ' ' + a.at + (a.why ? ': ' + a.why : ''))}">${sym}</span>`;
+}
+function renderBoards() {
+  if (!boardsData) return;
+  const B = boardsData.boards;
+  if (!B.length) { $('#boards').innerHTML = '<p class="detail">No results saved yet.</p>'; return; }
+  const areas = boardsData.areas;
+  let h = '<table><tr><th>Board</th><th>Type</th><th>BT module</th>' + areas.map(([k, n]) => `<th>${esc(n)}</th>`).join('')
+    + '<th>Status</th><th>Last tested</th></tr>';
+  for (const r of B) {
+    const status = r.working ? '<span class="PASS">✓ working</span>'
+      : r.only_module ? '<span class="detail">module pre-test only</span>'
+      : `<span class="WARN">to test:</span> ${esc(r.todo.map(t => AREA_NAMES[t] || t).join(', '))}`;
+    h += `<tr class="${r.mac === hereMac ? 'here' : ''}"><td><span class="lbl" onclick="labelBoard('${r.mac}')">${esc(r.note || r.mac)}</span>`
+      + `${r.note ? `<div class="detail">${esc(r.mac)}</div>` : ''}${r.mac === hereMac ? '<div class="detail">on USB now</div>' : ''}</td>`
+      + `<td>${esc((r.type || '').replace('smd', 'v'))}</td><td class="detail">${esc(r.bt_module || '—')}</td>`
+      + areas.map(([k]) => `<td class="a">${mark(r.areas[k])}</td>`).join('')
+      + `<td class="st">${status}</td><td class="detail">${esc(r.last)}</td></tr>`;
+  }
+  $('#boards').innerHTML = h + '</table>';
+}
+async function labelBoard(mac) {
+  const r = boardsData.boards.find(x => x.mac === mac);
+  const note = prompt(`Label for board ${mac} (blank to clear):`, r.note || '');
+  if (note === null) return;
+  await post('/api/board_note', {mac, note});
+  loadBoards();
+}
+function renderRecord(s) {
+  const r = s.record, el = $('#recline');
+  hereMac = s.board.mac || '';
+  if (!r) { el.innerHTML = s.board.mac ? '<span class="detail">This board has no results saved yet.</span>' : ''; return; }
+  const name = esc(r.note || r.mac);
+  el.innerHTML = r.working
+    ? `<span class="PASS">✓ ${name} is already tested and working</span> <span class="detail">(last tested ${esc(r.last)}). Do everything won't re-test it unless Test again is ticked.</span>`
+    : `${name}: <span class="WARN">still to test:</span> ${esc(r.todo.map(t => AREA_NAMES[t] || t).join(', '))}`;
 }
 function human(id, how) { post('/api/run', {job:'human', id, how}); }
 function fold(ev, key) {   // remember what the user opened or closed across redraws
@@ -441,6 +513,9 @@ async function tick() {
   shippedSeen = s.shipped ? s.shipped.at : 0;
 
   renderHuman(s);
+  renderRecord(s);
+  if ($('#tab-boards').classList.contains('on') && s.busy !== lastBusy) loadBoards();
+  lastBusy = s.busy;
 
   if (!cfgLoaded) { $('#ssid').value = s.config.wifi_ssid; $('#pass').placeholder = s.config.has_pass ? 'saved' : 'password'; $('#fmac').value = s.config.fixture_mac || ''; $('#fline').value = String(s.config.fixture_line ?? 1); cfgLoaded = true; }
 }

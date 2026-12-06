@@ -446,6 +446,7 @@ SELFTEST_RE = re.compile(r"^(\S+)\s+(PASS|FAIL|WARN|skip|----)\s+(.*?)(?:\s{2,}(
 def read_selftest(port: str) -> None:
     out = console(port, "selftest", timeout=20)["selftest"]
     human = []
+    before = (board_record(state["board"].get("mac", "")) or {}).get("phone", {})
     for l in out:
         m = SELFTEST_RE.match(l)
         if not m:
@@ -454,7 +455,9 @@ def read_selftest(port: str) -> None:
         set_check("st_" + cid, name, res, detail, "Self-test")
         if re.match(r"(hook|dial|ring|level|echo)\d$", cid) and res != "skip":
             # every check that needs a person stays listed, with its result, once done
-            human.append({"id": cid, "name": name, "result": res, "detail": detail})
+            prev = before.get(cid, {})
+            human.append({"id": cid, "name": name, "result": res, "detail": detail,
+                          "before": prev.get("at", "") if prev.get("result") in ("PASS", "WARN") else ""})
     with lock:
         state["human"] = human
 
@@ -777,6 +780,127 @@ def save_results() -> None:
     log(f"results saved to {f.relative_to(REPO)}")
 
 
+# ------------------------------------------------------------ board record ----
+# What has been tested on each board, from every results file saved for it (the ESP32's MAC
+# names the board: the module is soldered on). The newest file that has checks for an area
+# decides it; areas a later run didn't touch keep their older result.
+AREAS = [("flash", "Flash & boot"), ("wifi", "Wi-Fi"), ("checks", "Board checks"), ("audio", "Audio upload"),
+         ("bt", "Bluetooth"), ("line", "Line test"), ("phone", "Phone checks"), ("ship", "Reset for shipping")]
+REQUIRED = ["flash", "wifi", "checks", "audio", "line", "phone"]     # plus "bt" when a module was ever seen
+HUMAN_RE = re.compile(r"st_(hook|dial|ring|level|echo)\d$")
+NOTES = RESULTS / "board_notes.json"   # {MAC: "your label"}
+
+
+def area_of(cid: str) -> str | None:
+    if cid in ("flash", "boot"):
+        return "flash"
+    if cid == "wifi":
+        return "wifi"
+    if cid == "audio":
+        return "audio"
+    if cid in ("bt_pairing", "bt_Mac_to_board", "bt_board_to_Mac", "bt_module", "st_btlink", "st_bteeprom"):
+        return "bt"
+    if cid.startswith("lt"):
+        return "line"
+    if HUMAN_RE.match(cid):
+        return "phone"
+    if cid == "ship":
+        return "ship"
+    if cid in ("i2c", "sd") or cid.startswith("v6_") or (cid.startswith("st_") and cid != "st_board"):
+        # (st_board: "variant never confirmed" until the run's Confirm the hardware step does it)
+        return "checks"
+    return None
+
+
+def area_result(checks: list[dict]) -> tuple[str, str]:
+    rs = [c["result"] for c in checks if c["result"] not in ("skip", "INFO")]
+    if not rs:
+        return "", ""
+    if "FAIL" in rs:
+        return "FAIL", "; ".join(c["name"] for c in checks if c["result"] == "FAIL")
+    if "----" in rs:
+        return "partial", f"{sum(r in ('PASS', 'WARN') for r in rs)} of {len(rs)} done"
+    return "PASS", ""
+
+
+_rec_cache: tuple = (None, {})
+
+
+def board_records() -> dict:
+    """Cached until a results or notes file changes."""
+    global _rec_cache
+    key = tuple(sorted((f.name, f.stat().st_mtime) for f in RESULTS.glob("*.json"))) if RESULTS.exists() else ()
+    if _rec_cache[0] != key:
+        _rec_cache = (key, _board_records())
+    return _rec_cache[1]
+
+
+def board_record(mac: str) -> dict | None:
+    return board_records().get(mac or "")
+
+
+def _board_records() -> dict:
+    recs: dict[str, dict] = {}
+    files = sorted(RESULTS.glob("*-20??????-??????.json"), key=lambda f: f.stem[-15:])
+    for f in files:
+        try:
+            d = json.loads(f.read_text())
+        except Exception:
+            continue
+        b = d.get("board", {})
+        mac = b.get("mac", "")
+        if not re.match(r"([0-9A-F]{2}:){5}[0-9A-F]{2}$", mac):
+            continue
+        at = datetime.datetime.strptime(f.stem[-15:], "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M")
+        r = recs.setdefault(mac, {"mac": mac, "areas": {}, "bt_module": "", "first": at, "phone": {}})
+        r.update(last=at, type=b.get("type") or r.get("type", ""), flash=b.get("flash") or r.get("flash", ""),
+                 pcb_hw=b.get("pcb_hw") or r.get("pcb_hw", ""))
+        by: dict[str, list] = {}
+        for c in d.get("checks", []):
+            a = area_of(c["id"])
+            if a:
+                by.setdefault(a, []).append(c)
+        for c in by.get("phone", []):    # each phone check's last real answer ("to do" isn't one)
+            if c["result"] in ("PASS", "WARN", "FAIL"):
+                r["phone"][c["id"][3:]] = {"result": c["result"], "at": at, "name": c["name"]}
+            elif c["result"] == "----":
+                r["phone"].setdefault(c["id"][3:], {"result": "----", "at": "", "name": c["name"]})
+        for a, cs in by.items():
+            if a == "phone":
+                continue
+            res, why = area_result(cs)
+            if res:
+                r["areas"][a] = {"result": res, "at": at, "why": why}
+            if a == "bt":
+                m = re.match(r"([0-9a-f]{2}(?:-[0-9a-f]{2}){5})",
+                             next((c["detail"] for c in cs if c["id"] == "bt_pairing"), ""))
+                if m:
+                    r["bt_module"] = m.group(1).upper().replace("-", ":")
+    try:
+        pre = json.loads(PRETESTED.read_text())
+    except Exception:
+        pre = {}
+    try:
+        notes = json.loads(NOTES.read_text())
+    except Exception:
+        notes = {}
+    for mac, r in recs.items():
+        ph = r["phone"]
+        if ph:
+            ok = [k for k, v in ph.items() if v["result"] in ("PASS", "WARN")]
+            bad = [v["name"] for v in ph.values() if v["result"] == "FAIL"]
+            r["areas"]["phone"] = {"result": "FAIL" if bad else "PASS" if len(ok) == len(ph) else "partial",
+                                   "at": max((v["at"] for v in ph.values()), default=""),
+                                   "why": "; ".join(bad) if bad else f"{len(ok)} of {len(ph)} done"}
+        need = REQUIRED + (["bt"] if r["bt_module"] or "bt" in r["areas"] else [])
+        r["todo"] = [a for a in need if r["areas"].get(a, {}).get("result") != "PASS"]
+        r["working"] = not r["todo"]
+        r["pretested"] = mac in pre
+        r["note"] = notes.get(mac, "")
+        r["only_module"] = set(r["areas"]) <= {"flash", "wifi"} and r["pretested"]
+    return recs
+
+
 # --------------------------------------------------------------- jobs ----
 def wait_boot(timeout: float = 90) -> dict:
     """After flashing: wait for the new firmware's console without touching the chip. Its first
@@ -969,9 +1093,9 @@ def boot_log(port: str, secs: float) -> str:
     return text
 
 
-def job_flash(board_choice: str) -> None:
+def job_flash(board_choice: str, detected: bool = False) -> None:
     """Erase and flash the current tree, then wait for the new firmware to come up."""
-    b = detect()
+    b = state["board"] if detected else detect()
     key = board_choice if board_choice != "auto" else b.get("type")
     if not key:
         raise RuntimeError(f"can't tell the board type ({b.get('type_why')}): pick it in the menu")
@@ -1052,8 +1176,8 @@ def job_module(board_choice: str) -> None:
         state["verdict"] = ("FAIL: " + "; ".join(bad)) if bad else "PASS: module OK, ready to solder on"
 
 
-def job_full(board_choice: str) -> None:
-    job_flash(board_choice)
+def job_full(board_choice: str, detected: bool = False) -> None:
+    job_flash(board_choice, detected)
     ip = join_wifi()
     checks()
     confirm_hw()
@@ -1061,18 +1185,43 @@ def job_full(board_choice: str) -> None:
     console(state["board"]["port"], "selftest save")
 
 
-def job_all(board_choice: str, bt_fitted: bool = False) -> None:
+def job_all(board_choice: str, bt_fitted: bool = False, retest: bool = False) -> None:
     """Flash, check, upload audio, the Bluetooth test when a module answers and the line test.
     The board is left on the bench Wi-Fi and paired with this Mac for the phone checks and a
     listening test; Reset for shipping (at the bottom of the Test run tab) comes after those."""
-    job_full(board_choice)
-    bt_stage(bt_fitted)
-    line_stage()
+    b = detect()
+    rec = board_record(b.get("mac", ""))
+    if rec and rec["working"] and not retest:
+        with lock:
+            _close_stage()
+            for st in state["stages"]:
+                if st["status"] == "pending":
+                    st.update(status="skip", detail="already tested")
+            state["verdict"] = (f"ALREADY TESTED: this board passed everything (last tested {rec['last']}), "
+                                "so nothing was run. See the Boards tab; tick Test again to run it all anyway.")
+        return
+    if rec and not retest:
+        log(f"  tested before: {', '.join(a for a, v in rec['areas'].items() if v['result'] == 'PASS')} passed; "
+            f"to test: {', '.join(rec['todo'])}")
+    job_full(board_choice, detected=True)
+    bt_stage(bt_fitted, None if retest else rec)
+    line_stage(None if retest else rec)
     all_verdict()
 
 
-def bt_stage(bt_fitted: bool) -> None:
-    """The Bluetooth test when the self-test found the module (or BT401 fitted is ticked)."""
+def bt_stage(bt_fitted: bool, rec: dict | None = None) -> None:
+    """The Bluetooth test when the self-test found the module (or BT401 fitted is ticked). With
+    the board's record (rec), a test that passed before with this same module isn't run again."""
+    prev = (rec or {}).get("areas", {}).get("bt", {})
+    if prev.get("result") == "PASS" and rec.get("bt_module"):
+        try:
+            out = " ".join(console(state["board"]["port"], "bt401_state")["bt401_state"])
+        except Exception:
+            out = ""
+        m = re.search(r"own address: '([0-9A-Fa-f:]{17})'", out)
+        if m and m.group(1).upper() == rec["bt_module"]:
+            skip_stage("bt", f"passed {prev['at']} with this module ({rec['bt_module']}): not run again")
+            return
     with lock:
         bt = next((c for c in state["checks"] if c["id"] == "st_btlink"), None)
         hw = " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg")
@@ -1096,7 +1245,11 @@ def bt_stage(bt_fitted: bool) -> None:
         skip_stage("bt", "no module fitted (tick BT401 fitted to test one)")
 
 
-def line_stage() -> None:
+def line_stage(rec: dict | None = None) -> None:
+    prev = (rec or {}).get("areas", {}).get("line", {})
+    if prev.get("result") == "PASS":
+        skip_stage("line", f"passed {prev['at']}: not run again")
+        return
     if fixture_port():
         line_test(0)
     else:
@@ -1161,7 +1314,7 @@ def rerun(key: str, bt_fitted: bool) -> None:
 
 
 JOBS = {
-    "all": lambda a: job_all(a.get("board", "auto"), bool(a.get("bt_fitted"))),
+    "all": lambda a: job_all(a.get("board", "auto"), bool(a.get("bt_fitted")), bool(a.get("retest"))),
     "detect": lambda a: detect(),
     "full": lambda a: job_full(a.get("board", "auto")),
     "flash": lambda a: job_flash(a.get("board", "auto")),
@@ -1276,7 +1429,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 s["fixture_port"] = fixture_port() or ""
             except Exception:
                 s["fixture_port"] = ""
+            s["record"] = board_record(state["board"].get("mac", ""))
             self.reply(200, json.dumps(s).encode())
+        elif self.path == "/api/boards":
+            self.reply(200, json.dumps({"areas": AREAS, "boards": sorted(board_records().values(),
+                                                                     key=lambda r: r["last"], reverse=True)}).encode())
         else:
             self.reply(404, b"{}")
 
@@ -1300,6 +1457,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cfg["wifi_pass"] = body["wifi_pass"]
             CONFIG.write_text(json.dumps(cfg))
             CONFIG.chmod(0o600)
+            self.reply(200, b"{}")
+        elif self.path == "/api/board_note":
+            try:
+                notes = json.loads(NOTES.read_text())
+            except Exception:
+                notes = {}
+            mac, note = body.get("mac", ""), body.get("note", "").strip()[:80]
+            if note:
+                notes[mac] = note
+            else:
+                notes.pop(mac, None)
+            RESULTS.mkdir(parents=True, exist_ok=True)
+            NOTES.write_text(json.dumps(notes, indent=1))
             self.reply(200, b"{}")
         else:
             self.reply(404, b"{}")
