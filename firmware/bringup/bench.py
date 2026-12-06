@@ -108,9 +108,9 @@ STAGES = {"detect": "Detect the board", "flashtest": "Test the flash chip", "bui
           "erase": "Erase the flash", "flash": "Flash", "boot": "Start the new firmware",
           "wifi": "Join the bench Wi-Fi", "checks": "Automatic checks",
           "confirm": "Confirm the hardware", "audio": "Upload audio", "bt": "Bluetooth test",
-          "line": "Line test", "ship": "Reset for shipping"}
+          "line": "Line test", "ship": "Reset for shipping", "normal": "Restart the board normally"}
 _FLASH = ["detect", "build", "erase", "flash", "boot"]
-PLANS = {"all": _FLASH + ["wifi", "checks", "confirm", "audio", "bt", "line"],
+PLANS = {"all": _FLASH + ["wifi", "checks", "confirm", "audio", "bt", "normal"],
          "full": _FLASH + ["wifi", "checks", "confirm", "audio"],
          "flashwifi": _FLASH + ["wifi"],
          "flash": _FLASH,
@@ -459,6 +459,9 @@ def read_selftest(port: str) -> None:
             prev = before.get(cid, {})
             human.append({"id": cid, "name": name, "result": res, "detail": detail,
                           "before": prev.get("at", "") if prev.get("result") in ("PASS", "WARN") else ""})
+    if any(c["id"] == "st_btlink" and c["result"] == "PASS" for c in state["checks"]):
+        human.append({"id": "btaudio0", "name": "Line 0 Bluetooth audio", "result": "----", "detail": "",
+                      "before": ""})
     with lock:
         state["human"] = human
 
@@ -606,9 +609,12 @@ def audio_diagnose(ip: str, out: list[str], again: bool = False) -> None:
               " | ".join(l[-140:] for l in lines[-4:]) or "nothing logged about the upload", g)
 
 
-def bluetooth(keep_paired: bool = False) -> None:
+def bluetooth(keep_paired: bool = False, pair_only: bool = False) -> None:
+    """The Mac pairs with the module (pair_only: just that, no phone needed), then, with line 0
+    off-hook, sends a tone each way through it."""
     stage("bt")
-    step("Bluetooth test (this computer as the phone)")
+    step("Bluetooth: pair this computer with the module" if pair_only
+         else "Bluetooth audio test (this computer as the phone; line 0 off-hook)")
     if not BT_PY.exists():
         set_check("bt", "Bluetooth test", "FAIL", "set up bt_venv first (see bt_test.py)", "Bluetooth")
         return
@@ -617,6 +623,8 @@ def bluetooth(keep_paired: bool = False) -> None:
         cmd = [str(BT_PY), str(HERE / "bt_test.py"), "--port", state["board"]["port"]]
         if keep_paired:     # left paired for a listening test; Reset for shipping unpairs it
             cmd.append("--keep-paired")
+        if pair_only:
+            cmd.append("--pair-only")
         fport = fixture_port()
         if fport:   # the fixture plays the far-end phone: the audio takes the real call path
             cmd += ["--fixture-port", fport, "--fixture-line", str(int(load_config().get("fixture_line", 1)))]
@@ -641,9 +649,24 @@ def bluetooth(keep_paired: bool = False) -> None:
     for l in out:
         m = re.match(r"(PASS|FAIL)\s+(pairing|Mac to board|board to Mac)\s+(.*)", l)
         if m:
-            set_check("bt_" + m.group(2).replace(" ", "_"), "Bluetooth " + m.group(2), m.group(1), m.group(3), "Bluetooth")
+            res, detail = m.group(1), m.group(3)
+            if "on-hook" in detail:   # nothing tested: the line carried no audio
+                res = "----"
+            set_check("bt_" + m.group(2).replace(" ", "_"), "Bluetooth " + m.group(2), res, detail, "Bluetooth")
     if not any(l.startswith(("PASS", "FAIL")) for l in out):
         set_check("bt_pairing", "Bluetooth test", "FAIL", (out[-1] if out else "no output"), "Bluetooth")
+    update_btaudio()
+
+
+def update_btaudio() -> None:
+    """The Bluetooth audio row of the real-phone tests, from the two audio checks."""
+    with lock:
+        cs = [c for c in state["checks"] if c["id"] in ("bt_Mac_to_board", "bt_board_to_Mac")]
+        rs = [c["result"] for c in cs]
+        res = "FAIL" if "FAIL" in rs else "PASS" if len(rs) == 2 and set(rs) == {"PASS"} else "----"
+        for h in state["human"]:
+            if h["id"] == "btaudio0" and cs:
+                h.update(result=res, detail="; ".join(f"{c['name'][10:]}: {c['detail']}" for c in cs))
 
 
 HUMAN_RESULT_RE = re.compile(r"selftest: (\w+) = (PASS|FAIL|WARN|----|skip)(?: -- (.*))?")
@@ -682,7 +705,11 @@ def human_running(cid: str) -> None:
 def human(cid: str, how: str) -> None:
     port = state["board"]["port"]
     try:
-        if how == "run":
+        if cid.startswith("btaudio"):
+            human_running(cid)
+            step("Bluetooth audio: keep the line 0 handset up (about a minute)")
+            bluetooth(keep_paired=True)
+        elif how == "run":
             human_running(cid)
             step({"hook": f"Lift the line {cid[-1]} handset now (within 15 s)",
                   "level": f"Measuring line {cid[-1]}'s audio level: leave the handset down",
@@ -712,6 +739,8 @@ def human_group(line: int, part: str) -> None:
     else:
         step(f"Lift the line {line} handset now (within 15 s)")
         human(f"hook{line}", "run")
+        if res(f"hook{line}") == "PASS" and res(f"btaudio{line}") != "skip":
+            human(f"btaudio{line}", "run")
 
 
 LT_DUT_HZ, LT_FIX_HZ = 1000, 700
@@ -913,6 +942,8 @@ def _board_records() -> dict:
         for c in d.get("checks", []):
             if c["id"] == "sd" and "no card detected" in c.get("detail", ""):
                 continue   # nothing in the slot: older runs called that a FAIL
+            if c["id"].startswith("bt_") and "on-hook" in c.get("detail", ""):
+                continue   # line 0 was on-hook: nothing was tested (older runs called it a FAIL)
             a = area_of(c["id"])
             if a:
                 by.setdefault(a, []).append(c)
@@ -925,6 +956,8 @@ def _board_records() -> dict:
             if a == "phone":
                 continue
             res, why = area_result(cs)
+            if a == "bt" and res == "PASS" and not any(c["id"] in ("bt_Mac_to_board", "bt_board_to_Mac") for c in cs):
+                res, why = "partial", "paired; audio not tested yet (a real-phone test)"
             if res:
                 r["areas"][a] = {"result": res, "at": at, "why": why}
             if a == "bt":
@@ -1311,8 +1344,37 @@ def job_all(board_choice: str, bt_fitted: bool = False, retest: bool = False) ->
     else:
         job_full(board_choice, detected=True)
     bt_stage(bt_fitted, None if retest else rec)
-    line_stage(None if retest else rec)
+    restart_normal()
     all_verdict()
+
+
+def restart_normal() -> None:
+    """Leave the board as a user gets it: restarted (the confirmed hardware applies, no test mode
+    left over), on the bench Wi-Fi, so its web UI works for poking at it. Its settings stay: only
+    the Reset for shipping button at the bottom erases them."""
+    port = state["board"]["port"]
+    stage("normal")
+    step("Restart the board normally")
+    try:
+        console(port, "reboot", timeout=3)
+    except Exception:
+        pass               # the port drops as it restarts
+    time.sleep(5)
+    end, info = time.time() + 60, {}
+    while time.time() < end:
+        try:
+            info = kv(console(port, "board_info", boot_wait=10)["board_info"])
+            if info.get("wifi") == "connected" and info.get("ip"):
+                break
+        except Exception:
+            pass
+        time.sleep(3)
+    with lock:
+        state["board"].update({k: info[k] for k in ("ip", "host", "wifi") if k in info})
+    ok = info.get("wifi") == "connected"
+    set_check("normal", "Restarted normally", "PASS" if ok else "FAIL",
+              f"running normally on Wi-Fi: http://{info.get('host') or info.get('ip')}" if ok
+              else f"after the restart, Wi-Fi: {info.get('wifi', 'no answer')}", "Board")
 
 
 def bt_stage(bt_fitted: bool, rec: dict | None = None) -> None:
@@ -1333,10 +1395,10 @@ def bt_stage(bt_fitted: bool, rec: dict | None = None) -> None:
         hw = " ".join(c["detail"] for c in state["checks"] if c["id"] == "hwcfg")
     if bt and bt["result"] == "PASS":
         if "BT401" in hw:
-            bluetooth(keep_paired=True)
+            # pairing only: the audio needs a phone off-hook, so it's one of the real-phone tests
+            bluetooth(keep_paired=True, pair_only=True)
             with lock:
-                failed = any(c["id"].startswith("bt_") and c["result"] == "FAIL"
-                             and "crashed" not in c["detail"] and "on-hook" not in c["detail"]
+                failed = any(c["id"] == "bt_pairing" and c["result"] == "FAIL" and "crashed" not in c["detail"]
                              for c in state["checks"])
             if failed:
                 bt_diagnose("its test failed")
@@ -1367,11 +1429,11 @@ def all_verdict() -> None:
         bad = [c["name"] for c in state["checks"] if c["result"] == "FAIL"]
         ip = state["board"].get("ip", "")
         paired = any(c["id"] == "bt_pairing" and c["result"] == "PASS" for c in state["checks"])
-        left = f"left on Wi-Fi ({ip})" + (" and paired with this Mac" if paired else "")
-        state["verdict"] = ("FAIL: " + "; ".join(bad) + f". Fix it and run again (board {left})." if bad else
-                            f"PASS: automatic tests done. Board {left}: do the phone checks"
-                            + (" and a Bluetooth listening test" if paired else "")
-                            + ", then Reset for shipping at the bottom of this page.")
+        left = f"running normally on Wi-Fi ({ip})" + (" and paired with this Mac" if paired else "")
+        state["verdict"] = ("FAIL: " + "; ".join(bad) + f". Board {left}: fix it and run again." if bad else
+                            f"PASS: automatic tests done. Board {left}. Next, below: the real-phone tests"
+                            + (" (with Bluetooth audio)" if paired else "")
+                            + ", the line test, then Reset for shipping.")
 
 
 RERUNNABLE = {"bt", "line"}

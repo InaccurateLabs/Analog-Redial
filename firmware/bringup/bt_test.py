@@ -148,6 +148,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_common_args(ap)
     ap.add_argument("--keep-paired", action="store_true", help="leave the board paired with this Mac")
+    ap.add_argument("--pair-only", action="store_true", help="pair and connect only: no audio (needs no phone)")
     ap.add_argument("--fixture-port", help="the bench's test fixture, wired to line 0 through the line-test "
                     "adapter: it plays the far-end phone, so the audio takes the real call path")
     ap.add_argument("--fixture-line", type=int, default=1, help="the fixture's line on the adapter (default 1)")
@@ -215,6 +216,11 @@ def main() -> int:
             why = (f"{addr}: the module is connected to another device (your phone?), and it takes one at a "
                    "time: turn that phone's Bluetooth off or forget the board on it, then run again")
         results.append(("pairing", connected, why))
+        if args.pair_only:
+            if connected and not args.keep_paired:
+                blueutil("--disconnect", addr)
+                blueutil("--unpair", addr)
+            return report(results)
         if not connected:
             return report(results)
 
