@@ -282,13 +282,20 @@ other feature the same way.
 the **Phone type** card: pick the housing (for example a Quadrum / GTE 120B
 style, or a Western Electric single-slot), then what handles its coins:
 
-| What handles the coins | What the board does |
-|---|---|
-| Coin switches and coin relay wired to the [Coin Return board](hardware-coin-board.md) | counts the coins, asks for them before a call, and collects or returns them |
-| Its own smart board (Elcotel, Protel and others), working and programmed | nothing: the phone does it all, and the board just gives it a line |
-| No coin board, used as a phone | works as a phone; listens for coin tones in case the phone sends them (untested) |
-| A coin-line totalizer that sends coin tones | hears the coin tones and asks for coins before a call (untested) |
-| No coin parts (coinless) | nothing: it is a normal phone |
+| What handles the coins | What the board does | Works with Analog Redial's coin features? |
+|---|---|---|
+| Coin switches and coin relay wired to the [Coin Return board](hardware-coin-board.md) | counts the coins, asks for them before a call, and collects or returns them | **yes** (one GTE / Quadrum phone) |
+| Its own smart board (Elcotel, Protel and others), working and programmed | nothing: the phone does it all, and the board just gives it a line | **no**: see below |
+| No coin board, used as a phone | works as a phone; listens for coin tones in case the phone sends them (untested) | untested |
+| A coin-line totalizer that sends coin tones | hears the coin tones and asks for coins before a call (untested) | untested |
+| No coin parts (coinless) | nothing: it is a normal phone | not needed |
+
+**A phone that says each coin's value as it drops** ("5 cents", "10 cents") has a smart board
+with an electronic coin validator, such as a Protel 7000. That board counts the coins and works
+the coin relay itself, so Analog Redial and the Coin Return board can't run them. To use the
+coin board, the smart board has to be removed or bypassed, and the keypad, hookswitch and
+handset then need a circuit of their own to reach Analog Redial (a conversion kit or a donor
+phone's board).
 
 The card fills in the settings that phone needs and hides the cards that don't
 apply; "Show all settings" brings them back, and "Other, or not sure" sets

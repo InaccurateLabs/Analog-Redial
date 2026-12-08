@@ -88,7 +88,9 @@ static const pp_inside_info_t INSIDES[PP_INSIDE_N] = {
         .about = "A smart (COCOT) board, such as Elcotel, Protel, Intellicall, Ernest or AT&T Private Payphone, "
                  "counts the coins, works the relay and dials out by itself: Analog Redial only gives it a phone "
                  "line, and nothing on this tab applies. Most need programming with their own software and a "
-                 "modem, and some need a battery as well as the line. Not yet tried with Analog Redial.",
+                 "modem, and some need a battery as well as the line. A board that says each coin's value as it "
+                 "drops (\"5 cents\"), such as a Protel 7000, keeps the coins to itself: the coin board can't "
+                 "be used with it. Remove or bypass it to use the coin board.",
         .coins = "counted by the phone's own board; Analog Redial doesn't see them",
         .relay = "worked by the phone's own board",
         .tone_detect = 0, .coin_required = 0,
