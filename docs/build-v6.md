@@ -3,7 +3,7 @@
 # Build a v6 board, step by step
 
 > **v6 is the current board.** It's built and working: both phone lines, the codec, Wi-Fi and the
-> payphone coin board. The photos on this page are from a one-line v6 build. Have a v5 or v5.1 board? Use
+> Coin Return board. The photos on this page are from a one-line v6 build. Have a v5 or v5.1 board? Use
 > [Build a v5 board](build-v5.md).
 
 From a board that arrives from the fab with its surface-mount parts on (including U6, the
@@ -23,7 +23,7 @@ J11), and a clone module needs **no pin removed**. Board details:
 |--------|---------|
 | **Lines** | one (line 0) or two: the second line needs U3, J8 and C17, with nothing else to set |
 | **Extra I/O (J10)** | fit it if you'll use the pin outputs |
-| **Accessory header (J11)** | fit it for the payphone coin board or another I²C add-on |
+| **Accessory header (J11)** | fit it for the Coin Return board or another I²C add-on |
 | **Module** | genuine ESP32-C6-DevKitC-1, 32 pins (recommended), or a 30-pin clone with JP2/JP3 moved (step 1) |
 
 ## 2. Tools
@@ -49,7 +49,7 @@ The parts v5 and v6 share are in the [parts list](bom.md), with links.
 | **C17** | 470 µF 16 V radial | 1 | two lines | line 1, polarized |
 | **J8** | RJ12 jack | 1 | two lines | line 1 |
 | **J10** | JST XH 7-pin, vertical, **B7B-XH-A** | 1 | extra I/O | mates with an XHP-7 housing and SXH-001T-P0.6 crimps |
-| **J11** | JST XH 5-pin, vertical, **B5B-XH-A** | 1 | payphone / I²C add-ons | mates with XHP-5; the coin board has the same header |
+| **J11** | JST XH 5-pin, vertical, **B5B-XH-A** | 1 | payphone / I²C add-ons | mates with XHP-5; the Coin Return board has the same header |
 | **J1** | DC barrel jack, 5.5 × 2.1 mm | 1 | optional | recommended  |
 | **D12** | P6KE82**A** TVS diode | 1 | optional, recommended | line protection, polarized |
 | **J2** | 1×8 pin header, 2.54 mm | 1 | optional | for the Bluetooth board; pin 1 is 3.3 V |
@@ -165,7 +165,7 @@ Pin 1 matches the silkscreen; it carries **3.3 V**, as on v5.
 The accessory headers go in now too, if you want them:
 
 - **J10**, 7 pins, extra I/O. The holes take either a standard 2.54 mm 1×7 pin header or a 2.5 mm JST XH header (B7B-XH-A): use whichever you like.
-- **J11**, 5 pins, the I²C accessory header for the payphone coin board or any other I²C board. Same choice: a standard 2.54 mm 1×5 pin header or a JST XH (B5B-XH-A).
+- **J11**, 5 pins, the I²C accessory header for the Coin Return board or any other I²C board. Same choice: a standard 2.54 mm 1×5 pin header or a JST XH (B5B-XH-A).
 
 ### Step 5: RJ12 jacks and 470 µF capacitors
 
