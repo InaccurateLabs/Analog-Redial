@@ -5,7 +5,7 @@
 > **v6 is the current board, built and working.** The design and fab files are published
 > ([KiCad project](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v6)).
 > Both phone lines (line 2 through the I²C expander U6), the codec and Wi-Fi work, and it runs the
-> [payphone coin board](hardware-coin-board.md) on J11. **Not checked yet:** the microSD card and
+> [Coin Return board](hardware-coin-board.md) on J11. **Not checked yet:** the microSD card and
 > J10's extra I/O (the latching switches on the Diagnostics tab test each pin). For a v5 or v5.1
 > board, see the [v5 board reference](hardware-smd5.md).
 
@@ -24,7 +24,7 @@ Build instructions: [Build a v6 board](build-v6.md).
 |--------|-----|
 | **U6, a TCA9534A I/O expander** (I²C 0x38) drives line 1's SLIC | Frees GPIO18-21 for the microSD card: two lines and microSD on one board, no J5 |
 | **J10, a 7-pin JST XH header** with the expander's four spare pins (P4-P7) | Extra I/O that works whatever the lines and card are set to (§6) |
-| **J11, a 5-pin JST XH I²C accessory header** | Add-on boards on the shared I²C bus, such as the payphone coin board (§7) |
+| **J11, a 5-pin JST XH I²C accessory header** | Add-on boards on the shared I²C bus, such as the Coin Return board (§7) |
 | **Clone-module footprint fixed** | A 30-pin clone needs no pin removed; only JP2/JP3 to set (§8) |
 | **D1 is an SS34 (3 A)** instead of v5's SS14 (1 A) | Headroom on the DC-jack input |
 | **U7, a WS3222D over-voltage switch**, plus D13 (SMAJ22A) on the DC-jack input | A wrong adapter (9 V, 12 V, up to about 22 V) cuts +5 V off instead of damaging the board |
@@ -71,7 +71,7 @@ One bus (SDA GPIO22, SCL GPIO23 as on v5), pulled up to 3.3 V by **R3** and **R4
 |---------|--------|-------|
 | 0x10 | ES8388 codec | on the board |
 | 0x38 | U6, line 1's expander | on the board |
-| 0x39, 0x48 | payphone coin board (TCA9534A, ADS1115) | on J11's cable |
+| 0x39, 0x48 | Coin Return board (TCA9534A, ADS1115) | on J11's cable |
 
 An accessory on J11 must avoid 0x10 and 0x38. Keep the bus at 100 kHz: J11 can carry a
 cable of up to about 1 m.
@@ -185,11 +185,11 @@ JST XH, 5 pins, 2.5 mm pitch (B5B-XH-A; mates with XHP-5). The holes also take a
 | 4 | +3.3 V |
 | 5 | +5 V |
 
-The payphone coin board's J1 and J6 use the same pin numbers, so its cable is wired pin 1
-to pin 1. Its 3.3 V is the coin board's logic supply; its 5 V powers the coin board's
+The Coin Return board's J1 and J6 use the same pin numbers, so its cable is wired pin 1
+to pin 1. Its 3.3 V is the Coin Return board's logic supply; its 5 V powers the board's
 converter, which draws about 1 A peaks while charging, so use 24 AWG or thicker for 5 V and
-GND. The coin board is built and working on one payphone: see
-[the coin board reference](hardware-coin-board.md).
+GND. The Coin Return board is built and working on one payphone: see
+[the board reference](hardware-coin-board.md).
 
 ## 8. MCU module variants
 

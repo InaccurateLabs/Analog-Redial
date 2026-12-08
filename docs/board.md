@@ -20,19 +20,19 @@ capacitors and diodes). You add the larger through-hole parts with a soldering i
 ## Which board
 
 **v6 is the current board: order or build that one.** It runs two phone lines, the microSD
-card, the payphone coin board and four extra I/O pins all at once, takes the cheaper clone
+card, the Coin Return board and four extra I/O pins all at once, takes the cheaper clone
 module with nothing to cut off, and protects itself from a wrong DC adapter. v5 and v5.1
 boards are already out there and stay fully supported; their guides are below.
 
 | | **v6**, current | **v5** | **v5.1** | **v4** |
 |---|---|---|---|---|
-| Status | **Built and working**: two phone lines, the codec, Wi-Fi and the payphone coin board. The microSD card and the extra I/O (J10) haven't been checked on it yet | **Working**, the longest-tested board; boards are in use | v5 with the clone-module 5V pin fixed, plus silkscreen and fab-file updates. Released, not built | **Proven**, the first board in daily use |
+| Status | **Built and working**: two phone lines, the codec, Wi-Fi and the Coin Return board. The microSD card and the extra I/O (J10) haven't been checked on it yet | **Working**, the longest-tested board; boards are in use | v5 with the clone-module 5V pin fixed, plus silkscreen and fab-file updates. Released, not built | **Proven**, the first board in daily use |
 | Microcontroller | ESP32-C6-DevKitC-1, or a cheaper 30-pin clone (move two solder jumpers) | Same, but a clone needs one pin removed | Same as v6 | ESP32-C6-DevKitC-1 only |
 | Phone lines | 1 or 2 | 1 or 2 | 1 or 2 | 1 or 2 |
 | microSD | With one or two lines | Single-line build only | Single-line build only | Single-line build only |
 | Spare pins | Four on **J10**, whatever else is fitted | Four on **J5**, single line without microSD only | as v5 | as v5 |
 | Expansion header (Bluetooth board) | Yes | Yes | Yes | No |
-| I²C accessory header (payphone coin board) | Yes (**J11**) | No | No | No |
+| I²C accessory header (Coin Return board) | Yes (**J11**) | No | No | No |
 | DC jack protection | Cuts off a wrong adapter (up to about 20 V) | None: a 9 V or 12 V adapter destroys it | None | None |
 | Size | 115 × 54 mm | 115 × 54 mm | 115 × 54 mm | 110 × 54 mm |
 | Reference | [Board reference (v6)](hardware-smd6.md) | [Board reference (v5)](hardware-smd5.md) | same as v5 | [Board reference (v4)](hardware-smd4.md) |

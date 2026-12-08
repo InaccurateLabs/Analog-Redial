@@ -104,7 +104,7 @@ DigiKey prices are for quantity 1, checked September 2026, before shipping
 | | Qty | Component | Notes |
 |---|-----|-----------|-------|
 | | 1 | **J10** JST XH 7-pin vertical header, **B7B-XH-A** | Extra I/O: +5 V, P4-P7, +3.3 V, GND. Mates with an XHP-7 housing and SXH-001T-P0.6 crimps. Fit it to use the pin outputs; pinout in the [v6 reference](hardware-smd6.md#6-j10-extra-io) |
-| | 1 | **J11** JST XH 5-pin vertical header, **B5B-XH-A** | I²C accessory header for the [payphone coin board](hardware-coin-board.md). Mates with XHP-5 |
+| | 1 | **J11** JST XH 5-pin vertical header, **B5B-XH-A** | I²C accessory header for the [Coin Return board](hardware-coin-board.md). Mates with XHP-5 |
 
 Both are common parts. The pads take a JST XH header (2.5 mm pitch) or a plain 2.54 mm pin header (1×7 and 1×5), whichever you prefer; the pin order is the same.
 

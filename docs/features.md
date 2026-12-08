@@ -17,7 +17,7 @@ using these features day to day, see [Set up & use](setup.md).
 | Second line and microSD | both at once | one or the other (J5) | one or the other (J5) |
 | Spare pins | four on **J10** (the expander's P4–P7) | four on **J5** (GPIO18–21), one line without microSD | as v5 |
 | Expansion header | 8-pin **J2**, as v5 | 8-pin **J2**: 3.3 V, a serial port, a control pin and line 0's audio; currently used for the Bluetooth board | none |
-| I²C accessory header | 5-pin **J11** (payphone coin board) | none | none |
+| I²C accessory header | 5-pin **J11** (Coin Return board) | none | none |
 | Pin map | reuses v4's, plus `line_expander.c` | reuses v4's | `board_pins_smd4.h` (v2 uses `board_pins_smd.h` instead) |
 
 Two phone lines as codec **Left / Right** (stereo interleaved in firmware).
