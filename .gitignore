@@ -11,9 +11,6 @@ venv/
 
 # KiCad local / generated
 hardware/kicad/**/.history/
-PayPhone/**/.history/
-PayPhone/**/*.kicad_prl
-PayPhone/**/*.lck
 # Inkscape/Illustrator dated backups next to a drawing
 *.svg.[0-9][0-9][0-9][0-9]_[0-9][0-9]_*.svg
 hardware/kicad/**/*-backups/
@@ -27,8 +24,6 @@ hardware/kicad/**/*.kicad_prl
 # or the old "Analog Redial 5" files left in v6's export folder.
 # v6 is in progress: only its README is published until the design is done.
 hardware/kicad/Analog Redial v6/pcbway_production/
-PayPhone/**/tmp*.rpt
-PayPhone/**/*.kicad_pcb.zip
 hardware/kicad/**/jlcpcb/project.db
 hardware/kicad/**/.DS_Store
 hardware/kicad/**/*.kicad_pcb.zip
@@ -143,7 +138,6 @@ node_modules/
 Bluetooth/BM64/DSPK v2.1.5 Package/
 
 # JLCPCB plugin parts database: local only
-PayPhone/**/jlcpcb/project.db
 
 # Vendor reference material (not for the public repo)
 Bluetooth/BK3266_do_not_use/BK3266.PDF
@@ -153,3 +147,7 @@ Bluetooth/BK3266_do_not_use/ToolKitV5_8_6_C_20180814/
 # V7 board: work in progress, kept out of the repo until it is done
 hardware/kicad/Analog Redial V7/
 firmware/bringup/bt_venv/
+
+# Local only: assistant notes and the private notes folder
+CLAUDE.md
+private/

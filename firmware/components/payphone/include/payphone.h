@@ -26,7 +26,7 @@ extern "C" {
 #endif
 
 /* How the firmware collects / returns coins (Settings -> Payphone).
- * See PayPhone/payphone-types.md for which phones need which method. */
+ * See payphone-types.md in the Coin-Return repo for which phones need which method. */
 typedef enum {
     PAYPHONE_RELAY_NONE  = 0,   /* just log (no coin control hardware) */
     PAYPHONE_RELAY_TONES = 1,   /* green box tones (2200+2600 Hz) down the line */

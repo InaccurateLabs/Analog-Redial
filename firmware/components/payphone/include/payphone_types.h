@@ -13,7 +13,7 @@
  *
  * The table is plain data with no ESP-IDF calls (host-tested by
  * firmware/test/host/test_payphone_types.c). Where the categories come from:
- * PayPhone/README.md#payphone-types and https://telesfor.org/payphones/.
+ * the Coin-Return repo's README.md#payphone-types and https://telesfor.org/payphones/.
  */
 #pragma once
 

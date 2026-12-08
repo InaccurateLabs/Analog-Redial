@@ -10,7 +10,7 @@
  *   Return:   2 bursts (~700 ms each, ~200 ms gap)
  *   Ringback: 3 bursts (~700 ms each, ~200 ms gaps)
  *
- * See PayPhone/payphone-types.md for background.
+ * See payphone-types.md in the Coin-Return repo for background.
  */
 #pragma once
 

@@ -1,5 +1,5 @@
 /*
- * coinboard.h -- the payphone coin board (PayPhone/Payphone_coin_board_v1 in the repo):
+ * coinboard.h -- the payphone coin board (Payphone_coin_board_v1 in the Coin-Return repo):
  * its coin switches as a coin source, and its coin relay for collect and
  * return. Part of the Payphone tab (payphone.h); runs only while that and
  * "Coin board connected" are both on, so a board without one never touches

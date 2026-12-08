@@ -1,5 +1,5 @@
 /*
- * coin_fire.h -- the coin relay's firing sequence (PayPhone/coin-board-
+ * coin_fire.h -- the coin relay's firing sequence (Coin-Return repo: coin-board-
  * schematic.md section 7), as a state machine with no I/O: coinboard.c feeds
  * it the time and the latest ADC readings and writes the three outputs it
  * asks for. No ESP-IDF code, so firmware/test/host/test_coin_fire.c runs it.

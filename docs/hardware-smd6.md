@@ -5,7 +5,7 @@
 > **v6 is the current board, built and working.** The design and fab files are published
 > ([KiCad project](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v6)).
 > Both phone lines (line 2 through the I²C expander U6), the codec and Wi-Fi work, and it runs the
-> [Coin Return board](hardware-coin-board.md) on J11. **Not checked yet:** the microSD card and
+> [Coin Return board](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md) on J11. **Not checked yet:** the microSD card and
 > J10's extra I/O (the latching switches on the Diagnostics tab test each pin). For a v5 or v5.1
 > board, see the [v5 board reference](hardware-smd5.md).
 
@@ -189,7 +189,7 @@ The Coin Return board's J1 and J6 use the same pin numbers, so its cable is wire
 to pin 1. Its 3.3 V is the Coin Return board's logic supply; its 5 V powers the board's
 converter, which draws about 1 A peaks while charging, so use 24 AWG or thicker for 5 V and
 GND. The Coin Return board is built and working on one payphone: see
-[the board reference](hardware-coin-board.md).
+[the board reference](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md).
 
 ## 8. MCU module variants
 

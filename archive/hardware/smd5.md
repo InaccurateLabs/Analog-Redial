@@ -5,8 +5,7 @@
 > (`Bluetooth/BK3266_board_v1/`) for a first look at that module as a BM64
 > alternative.
 
-KiCad project: `hardware/kicad/Analog Redial v5/`. Working notes per
-[`CLAUDE.md`](../../CLAUDE.md)'s public-vs-internal-docs split; the public
+KiCad project: `hardware/kicad/Analog Redial v5/`. Working notes (internal, not part of the public docs); the public
 reference is [`docs/hardware-smd5.md`](../../docs/hardware-smd5.md).
 Everything not listed here is the same as v4 — see
 [`smd4.md`](smd4.md) and

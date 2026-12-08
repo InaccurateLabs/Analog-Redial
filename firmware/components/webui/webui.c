@@ -9885,7 +9885,7 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "one before going on. Start with <b>J14 off</b> and <b>no coin relay</b> connected. "
         "Step 1 works without ticking \"A coin board is connected\"; the rest need it. "
         "<span class=\"warn-text\">From step 4 on the board makes high voltage: read the "
-        "<a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/hardware-coin-board.md"
+        "<a href=\"https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md"
         "#safety-first-high-voltage\" target=\"_blank\" rel=\"noopener\">safety notes</a> first.</span></p>"
         "%s"
         "<label style=\"display:block;margin:10px 0\"><input type=\"checkbox\" id=\"cbbench\"%s> <b>Bench test mode</b>: "
@@ -10092,7 +10092,7 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
         "<label>2. What handles the coins <select name=\"inside\" id=\"ppi\"></select></label>"
         "<p class=\"hint\" id=\"ppiab\"></p>"
         "<label id=\"ppcb\"><input type=\"checkbox\" name=\"cb\" value=\"1\"%s> A coin board is installed "
-        "(<a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/hardware-coin-board.md\" "
+        "(<a href=\"https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md\" "
         "target=\"_blank\" rel=\"noopener\">the coin board</a>)</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Use these settings</button></div></form>",
         b.enabled ? " checked" : "");
@@ -10405,7 +10405,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
             "<div class=\"card\"><h2>Coin board</h2>"
             "<p class=\"warn-text\"><b>Danger, high voltage:</b> the coin board makes up to 119 V DC "
             "and can injure or kill. Only use it if you have experience with high-voltage "
-            "electronics, and read the <a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/"
+            "electronics, and read the <a href=\"https://github.com/InaccurateLabs/Coin-Return/blob/main/"
             "docs/hardware-coin-board.md#safety-first-high-voltage\" target=\"_blank\" "
             "rel=\"noopener\">safety documentation</a> first.</p>"
             "<p class=\"hint\">It reads the phone's coin switches and fires its coin relay to collect or "

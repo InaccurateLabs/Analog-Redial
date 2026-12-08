@@ -192,7 +192,7 @@ Going further: [Troubleshooting](docs/troubleshooting.md) ·
 [Board reference (v6)](docs/hardware-smd6.md) ·
 [Board reference (v5)](docs/hardware-smd5.md) ·
 [Board reference (v4)](docs/hardware-smd4.md) ·
-[Payphone coin board](docs/hardware-coin-board.md) ·
+[Payphone coin board](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md) ·
 [Features & firmware architecture](docs/features.md) ·
 [Firmware developer notes](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/README.md)
 

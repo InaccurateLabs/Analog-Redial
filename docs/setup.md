@@ -284,7 +284,7 @@ style, or a Western Electric single-slot), then what handles its coins:
 
 | What handles the coins | What the board does | Works with Analog Redial's coin features? |
 |---|---|---|
-| Coin switches and coin relay wired to the [Coin Return board](hardware-coin-board.md) | counts the coins, asks for them before a call, and collects or returns them | **yes** (one GTE / Quadrum phone) |
+| Coin switches and coin relay wired to the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md) | counts the coins, asks for them before a call, and collects or returns them | **yes** (one GTE / Quadrum phone) |
 | Its own smart board (Elcotel, Protel and others), working and programmed | nothing: the phone does it all, and the board just gives it a line | **no**: see below |
 | No coin board, used as a phone | works as a phone; listens for coin tones in case the phone sends them (untested) | untested |
 | A coin-line totalizer that sends coin tones | hears the coin tones and asks for coins before a call (untested) | untested |
@@ -326,7 +326,7 @@ Set the two spoken messages' text on the tab, then generate their audio like the
 operator message (the tab shows the command).
 
 **The coin mechanism itself**, meaning the coin switches and the relay that
-collects or returns coins, needs the separate [Coin Return board](hardware-coin-board.md).
+collects or returns coins, needs the separate [Coin Return board](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md).
 It works on a GTE / Quadrum style payphone; other phones haven't been tried yet.
 Its settings are on the same tab (Settings pane, Coin board card), and the
 Bring-up pane walks through a new board, and a phone it hasn't met, step by step.
