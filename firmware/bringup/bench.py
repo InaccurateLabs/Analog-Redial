@@ -1562,7 +1562,24 @@ def board_step(mac: str, area: str) -> None:
         read_selftest(b["port"])    # the Phone checks card on the Test run tab takes it from here
 
 
+def job_query() -> None:
+    """Read the board's MAC and show its saved record: nothing is written to it."""
+    old = state["board"].get("mac")
+    b = detect()
+    if b["mac"] != old:
+        with lock:   # another board: the last board's results don't apply to it
+            state.update(checks=[], human=[], verdict="", stages=[])
+    rec = board_record(b["mac"])
+    if not rec:
+        log(f"  {b['mac']}: no results saved for this board yet")
+    elif rec.get("working"):
+        log(f"  {b['mac']}: already tested and working (last tested {rec.get('last', '?')})")
+    else:
+        log(f"  {b['mac']}: still to test: {', '.join(rec.get('todo', []))}")
+
+
 JOBS = {
+    "query": lambda a: job_query(),
     "all": lambda a: job_all(a.get("board", "auto"), bool(a.get("bt_fitted")), bool(a.get("retest"))),
     "detect": lambda a: detect(),
     "full": lambda a: job_full(a.get("board", "auto")),
@@ -1584,7 +1601,7 @@ JOBS = {
     "rerun": lambda a: rerun(a.get("stage", ""), bool(a.get("bt_fitted"))),
     "boardstep": lambda a: board_step(a.get("mac", ""), a.get("area", "")),
 }
-LABELS = {"all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "flash": "Flash",
+LABELS = {"query": "Query board", "all": "Do everything", "detect": "Detect", "full": "Flash and run all checks", "flash": "Flash",
           "flashwifi": "Flash and join Wi-Fi", "module": "Module pre-test", "checks": "Run checks", "wifi": "Join Wi-Fi",
           "audio": "Upload audio", "bluetooth": "Bluetooth test", "btdiag": "Bluetooth diagnosis",
           "usbdiag": "Board diagnosis", "linetest": "Line test", "human": "Phone check", "humangroup": "Phone checks",
@@ -1609,7 +1626,7 @@ def start_job(name: str, args: dict) -> str | None:
     def body():
         err = None
         try:
-            if name not in ("detect", "checks", "all", "usbdiag", *PLANS) and not state["board"].get("port"):
+            if name not in ("query", "detect", "checks", "all", "usbdiag", *PLANS) and not state["board"].get("port"):
                 detect()
             JOBS[name](args)
             with lock:
