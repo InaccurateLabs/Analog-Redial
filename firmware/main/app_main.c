@@ -176,6 +176,20 @@ void app_main(void)
     ESP_ERROR_CHECK(board_i2c_init());
     board_detect_codec(); /* sanity-check flashed board type vs. codec on the bus */
 
+    /* Update boot (autoupdate.h): the last boot asked for a restart with only Wi-Fi
+     * and the line interface running, so the update download has memory to spare.
+     * The coin board and SLICs are set up as usual so their outputs and lines sit
+     * in a safe idle state; audio, telephony, VoIP and the web server stay off. */
+    if (autoupdate_update_boot_pending()) {
+        ESP_LOGW(TAG, "update boot: starting only the line interface and Wi-Fi");
+        coinboard_init();
+        board_hw_config_autodetect();
+        ag1170_config_t ucfg = AG1170_DEFAULT_CONFIG();
+        if (ag1170_init(&ucfg) != ESP_OK) ESP_LOGW(TAG, "update boot: line interface init failed");
+        if (wifi_init() != ESP_OK) ESP_LOGW(TAG, "update boot: wifi_init failed");
+        autoupdate_update_boot_run();   /* restarts; doesn't return */
+    }
+
     /* 2. Audio engine first (sets the I2S master clocks the codec needs). */
     audio_config_t acfg = AUDIO_DEFAULT_CONFIG(); /* 48 kHz stereo */
     /* A board confirmed as one line skips line 1's buffers (~16 KB). An

@@ -37,6 +37,17 @@ const char *autoupdate_status(void);
 /* True while a check or install is running. */
 bool        autoupdate_busy(void);
 
+/* The update boot. A secure download needs one ~17 KB block of memory, which a
+ * board running everything usually can't spare. Then the check first hands back
+ * the echo cancellers' buffers, and if that isn't enough it restarts the board
+ * (lines idle) into a boot that starts only Wi-Fi and the line interface, checks
+ * and installs from there, and restarts normally. app_main() calls
+ * autoupdate_update_boot_pending() early (it reports a requested update boot
+ * once) and, if true, brings up the line interface and Wi-Fi and calls
+ * autoupdate_update_boot_run(), which never returns. */
+bool        autoupdate_update_boot_pending(void);
+void        autoupdate_update_boot_run(void);
+
 /* Runs a check (and install) as soon as possible, whatever the hour. */
 void        autoupdate_check_now(void);
 

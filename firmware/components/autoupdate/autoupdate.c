@@ -9,10 +9,12 @@
 #include <strings.h>
 
 #include "activity.h"
+#include "aec.h"
 #include "board.h"
 #include "board_config.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -43,13 +45,24 @@ static const char *TAG = "autoupdate";
 volatile uint32_t g_autoupdate_progress;
 
 static autoupdate_cfg_t s_cfg = { .enabled = false, .hour = 2 };
-static char             s_status[224];
+static char             s_status[288];
 static volatile bool    s_busy;
 static volatile bool    s_now;
 static volatile bool    s_slot_taken;
 static TaskHandle_t     s_task;
 static int              s_done_day = -1;     /* tm_year*400 + tm_yday of the last finished night */
 static int              s_tries;
+
+/* The update boot: when the running firmware can't spare one ~17 KB block for
+ * the secure download, the board restarts into a boot that brings up only
+ * Wi-Fi and the line interface (no audio, telephony, VoIP, echo canceller or
+ * web server), checks and installs from there, and restarts normally. The
+ * request survives the software restart in RTC memory; it is taken once, so
+ * it can't loop. */
+#define LEAN_MAGIC 0x55504454u      /* "UPDT" */
+static RTC_NOINIT_ATTR uint32_t s_lean_magic;
+static RTC_NOINIT_ATTR uint32_t s_lean_manual;
+static bool             s_lean;     /* running in the update boot */
 
 /* ---- the spare slot ----------------------------------------------------- */
 
@@ -81,6 +94,9 @@ static void set_status(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
+    if (s_lean)   /* say where the check ran, and with how much memory */
+        snprintf(msg + strlen(msg), sizeof(msg) - strlen(msg), " (in an update boot, %u KB free)",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024));
     time_t now = time(NULL);
     struct tm lt;
     char stamp[24] = "";
@@ -216,6 +232,7 @@ static int fetch_manifest(release_t *rel)
 
 static bool lines_idle(void)
 {
+    if (s_lean) return true;
     int n = board_hw_config_get().num_lines;
     for (int l = 0; l < n; l++) if (telephony_state(l) != TEL_IDLE) return false;
     return true;
@@ -367,6 +384,43 @@ static const char *install(const release_t *rel)
 
 /* ---- one pass ------------------------------------------------------------- */
 
+static bool heap_ok(void)
+{
+    return heap_caps_get_free_size(MALLOC_CAP_8BIT) >= MIN_FREE_HEAP &&
+           heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= MIN_BLOCK;
+}
+
+static void save_done_day(int day)
+{
+    s_done_day = day;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "done", day);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static int today(void)
+{
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    return lt.tm_year * 400 + lt.tm_yday;
+}
+
+static void start_update_boot(bool manual)
+{
+    set_status("not enough free memory with everything running: restarting to check for updates "
+               "with the phone features paused for a minute");
+    if (!manual) save_done_day(today());   /* the normal boot afterwards doesn't run tonight's check again */
+    s_lean_manual = manual;
+    s_lean_magic = LEAN_MAGIC;
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    fflush(stdout);
+    esp_restart();
+}
+
 /* true = this night is finished (done, or nothing more worth trying); false = try again later. */
 static bool run_once(bool manual)
 {
@@ -375,10 +429,21 @@ static bool run_once(bool manual)
     bool is_release = parse_release(app->version, cur);
     if (!wifi_is_connected()) return false;
     if (!lines_idle()) { if (manual) set_status("a phone is in use: try again in a few minutes"); return false; }
-    if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < MIN_FREE_HEAP ||
-        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < MIN_BLOCK) {
-        if (manual) set_status("not enough free memory right now: try again later");
-        return false;
+    bool aec_freed = false;
+    if (!heap_ok()) {
+        if (s_lean) {
+            set_status("not enough free memory even with the phone features paused (%u KB free, largest block %u KB)",
+                       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                       (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+            return true;
+        }
+        /* Like the weather download: hand back the echo cancellers' buffers first. */
+        aec_freed = aec_release_buffers();
+        if (!heap_ok()) {
+            if (aec_freed) aec_restore_buffers();
+            if (!manual && !is_release) return true;   /* a development build isn't replaced anyway */
+            start_update_boot(manual);                  /* restarts; doesn't return */
+        }
     }
     if (!autoupdate_claim_slot()) { if (manual) set_status("an upload is in progress"); return false; }
 
@@ -414,6 +479,7 @@ static bool run_once(bool manual)
         }
     }
     autoupdate_release_slot();
+    if (aec_freed) aec_restore_buffers();
     return finished;
 }
 
@@ -444,24 +510,55 @@ static void autoupdate_task(void *arg)
         s_busy = true;
         bool finished = run_once(false);
         s_busy = false;
-        if (finished || ++s_tries >= MAX_TRIES) s_done_day = day;
+        if (finished || ++s_tries >= MAX_TRIES) save_done_day(day);
         else next_try_us = esp_timer_get_time() + (int64_t)RETRY_S * 1000000;
     }
 }
 
-void autoupdate_init(void)
+static void load_cfg(void)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint8_t en = 0, hour = 2;
+        int32_t done = -1;
         nvs_get_u8(h, "en", &en);
         if (nvs_get_u8(h, "hour", &hour) == ESP_OK && hour > 23) hour = 2;
         s_cfg.enabled = en != 0;
         s_cfg.hour = hour;
+        if (nvs_get_i32(h, "done", &done) == ESP_OK) s_done_day = (int)done;
         size_t sz = sizeof(s_status);
         nvs_get_str(h, "last", s_status, &sz);
         nvs_close(h);
     }
+}
+
+bool autoupdate_update_boot_pending(void)
+{
+    bool pending = s_lean_magic == LEAN_MAGIC && esp_reset_reason() == ESP_RST_SW;
+    s_lean_magic = 0;   /* taken once: whatever happens next, the boot after it is a normal one */
+    return pending;
+}
+
+void autoupdate_update_boot_run(void)
+{
+    s_lean = true;
+    load_cfg();
+    ESP_LOGW(TAG, "update boot (%s check): %u bytes free, largest block %u",
+             s_lean_manual ? "requested" : "nightly",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    for (int i = 0; i < 120 && !wifi_is_connected(); i++) vTaskDelay(pdMS_TO_TICKS(500));
+    for (int i = 0; i < 30 && time(NULL) < 1700000000; i++) vTaskDelay(pdMS_TO_TICKS(500));   /* for the status's time */
+    if (wifi_is_connected()) run_once(true);   /* installs and restarts if there's a newer release */
+    else set_status("the update boot couldn't join Wi-Fi: it will try again next time");
+    vTaskDelay(pdMS_TO_TICKS(500));
+    fflush(stdout);
+    esp_restart();
+}
+
+void autoupdate_init(void)
+{
+    load_cfg();
     xTaskCreate(autoupdate_task, "autoupd", 6144, NULL, tskIDLE_PRIORITY + 1, &s_task);
     if (s_cfg.enabled) ESP_LOGI(TAG, "automatic updates on, at %02d:00 local time", s_cfg.hour);
 }
