@@ -38,14 +38,17 @@ static const char *TAG = "autoupdate";
 #define CHUNK         2048
 #define MANIFEST_MAX  3072
 #define MIN_FREE_HEAP (48 * 1024)
-#define MIN_BLOCK     (20 * 1024)
+/* The TLS receive buffer is the one big allocation: 16 KB of record plus ~0.4 KB of
+ * overhead (CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN). 18 KB leaves room for that; a
+ * board with the web page paused measured 19.5-21 KB. */
+#define MIN_BLOCK     (18 * 1024)
 /* Images may only come from the project's own firmware branch. */
 #define TRUSTED_PREFIX "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/"
 
 volatile uint32_t g_autoupdate_progress;
 
 static autoupdate_cfg_t s_cfg = { .enabled = false, .hour = 2 };
-static char             s_status[288];
+static char             s_status[360];
 static volatile bool    s_busy;
 static volatile bool    s_now;
 static volatile bool    s_slot_taken;
@@ -54,7 +57,8 @@ static int              s_done_day = -1;     /* tm_year*400 + tm_yday of the las
 static int              s_tries;
 
 /* The update boot: when the running firmware can't spare one ~17 KB block for
- * the secure download, the board restarts into a boot that brings up only
+ * the secure download even with the echo cancellers' buffers and the web
+ * server's stack handed back, the board restarts into a boot that brings up only
  * Wi-Fi and the line interface (no audio, telephony, VoIP, echo canceller or
  * web server), checks and installs from there, and restarts normally. The
  * request survives the software restart in RTC memory; it is taken once, so
@@ -62,6 +66,7 @@ static int              s_tries;
 #define LEAN_MAGIC 0x55504454u      /* "UPDT" */
 static RTC_NOINIT_ATTR uint32_t s_lean_magic;
 static RTC_NOINIT_ATTR uint32_t s_lean_manual;
+static RTC_NOINIT_ATTR uint32_t s_lean_block;   /* largest block (bytes) the normal boot had, all it could free */
 static bool             s_lean;     /* running in the update boot */
 
 /* ---- the spare slot ----------------------------------------------------- */
@@ -95,8 +100,10 @@ static void set_status(const char *fmt, ...)
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
     if (s_lean)   /* say where the check ran, and with how much memory */
-        snprintf(msg + strlen(msg), sizeof(msg) - strlen(msg), " (in an update boot, %u KB free)",
-                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024));
+        snprintf(msg + strlen(msg), sizeof(msg) - strlen(msg),
+                 " (in an update boot, %u KB free; the normal boot's largest block was %u.%u KB)",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                 (unsigned)(s_lean_block / 1024), (unsigned)(s_lean_block % 1024 * 10 / 1024));
     time_t now = time(NULL);
     struct tm lt;
     char stamp[24] = "";
@@ -384,6 +391,26 @@ static const char *install(const release_t *rel)
 
 /* ---- one pass ------------------------------------------------------------- */
 
+static bool (*s_web_pause)(void);
+static bool (*s_web_resume)(void);
+
+void autoupdate_set_web_hooks(bool (*pause)(void), bool (*resume)(void))
+{
+    s_web_pause = pause;
+    s_web_resume = resume;
+}
+
+/* Start the web server again after a check. If its 32 KB stack no longer fits
+ * (something took part of the space meanwhile), restart: the lines are idle. */
+static void web_resume_or_restart(void)
+{
+    if (s_web_resume && s_web_resume()) return;
+    set_status("the web page couldn't start again after the check: restarting");
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    fflush(stdout);
+    esp_restart();
+}
+
 static bool heap_ok(void)
 {
     return heap_caps_get_free_size(MALLOC_CAP_8BIT) >= MIN_FREE_HEAP &&
@@ -411,10 +438,13 @@ static int today(void)
 
 static void start_update_boot(bool manual)
 {
-    set_status("not enough free memory with everything running: restarting to check for updates "
-               "with the phone features paused for a minute");
+    set_status("not enough free memory with everything running (%u KB free, largest block %u KB): "
+               "restarting to check for updates with the phone features paused for a minute",
+               (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+               (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
     if (!manual) save_done_day(today());   /* the normal boot afterwards doesn't run tonight's check again */
     s_lean_manual = manual;
+    s_lean_block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
     s_lean_magic = LEAN_MAGIC;
     vTaskDelay(pdMS_TO_TICKS(1500));
     fflush(stdout);
@@ -429,7 +459,7 @@ static bool run_once(bool manual)
     bool is_release = parse_release(app->version, cur);
     if (!wifi_is_connected()) return false;
     if (!lines_idle()) { if (manual) set_status("a phone is in use: try again in a few minutes"); return false; }
-    bool aec_freed = false;
+    bool aec_freed = false, web_paused = false;
     if (!heap_ok()) {
         if (s_lean) {
             set_status("not enough free memory even with the phone features paused (%u KB free, largest block %u KB)",
@@ -439,13 +469,27 @@ static bool run_once(bool manual)
         }
         /* Like the weather download: hand back the echo cancellers' buffers first. */
         aec_freed = aec_release_buffers();
+        if (!heap_ok() && s_web_pause) {
+            /* Then stop the web page for the check: its task stack is the one big free block. */
+            if (manual) vTaskDelay(pdMS_TO_TICKS(3000));   /* let the page that asked load first */
+            web_paused = s_web_pause();
+            ESP_LOGI(TAG, "web page paused for the check: %u KB free, largest block %u KB",
+                     (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                     (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+        }
         if (!heap_ok()) {
+            if (manual || is_release) start_update_boot(manual);   /* last resort: restarts; doesn't return */
+            if (web_paused) web_resume_or_restart();   /* a development build isn't replaced anyway */
             if (aec_freed) aec_restore_buffers();
-            if (!manual && !is_release) return true;   /* a development build isn't replaced anyway */
-            start_update_boot(manual);                  /* restarts; doesn't return */
+            return true;
         }
     }
-    if (!autoupdate_claim_slot()) { if (manual) set_status("an upload is in progress"); return false; }
+    if (!autoupdate_claim_slot()) {
+        if (web_paused) web_resume_or_restart();
+        if (aec_freed) aec_restore_buffers();
+        if (manual) set_status("an upload is in progress");
+        return false;
+    }
 
     bool finished = true;
     release_t rel;
@@ -479,6 +523,7 @@ static bool run_once(bool manual)
         }
     }
     autoupdate_release_slot();
+    if (web_paused) web_resume_or_restart();
     if (aec_freed) aec_restore_buffers();
     return finished;
 }

@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -18,6 +19,12 @@ extern "C" {
 #endif
 
 esp_err_t webui_start(void);
+
+/* Stop / start the web server again (for the nightly update's download, which
+ * needs the server's big task stack as one free block). webui_pause() returns
+ * false if it wasn't running; webui_resume() false if it couldn't start. */
+bool webui_pause(void);
+bool webui_resume(void);
 
 /* Test only, from the serial console (`webhang`): blocks the web server's
  * task forever, the way the 2026-10-11 freezes looked, so the web server

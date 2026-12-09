@@ -5455,7 +5455,8 @@ static int append_autoupdate_form(char *buf, size_t cap, int off)
         "</select></label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button>"
         "<button type=\"submit\" name=\"now\" value=\"1\" formnovalidate "
-        "title=\"Check GitHub now and, if a newer release is out for this board, install it and restart\">"
+        "title=\"Check GitHub now and, if a newer release is out for this board, install it and restart. "
+        "This page may not answer for a minute while it checks\">"
         "Check and update now</button></div></form>");
     if (autoupdate_busy()) {
         off = appendf(buf, cap, off,
@@ -13976,6 +13977,8 @@ static esp_err_t post_guard(httpd_req_t *req)
 #define WD_MARK      0x57444F47u   /* "WDOG" */
 
 static httpd_handle_t        s_server;
+static volatile bool         s_paused;      /* webui_pause(): stopped on purpose, not stuck */
+static bool                  s_started_once;
 static volatile int64_t      s_wd_alive_us;
 static RTC_NOINIT_ATTR uint32_t s_wd_mark;
 
@@ -13992,6 +13995,7 @@ static void webui_watchdog_task(void *arg)
     int misses = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(WD_PERIOD_MS));
+        if (s_paused || !s_server) { misses = 0; continue; }
         int64_t asked = esp_timer_get_time();
         httpd_queue_work(s_server, wd_alive_work, NULL);
         vTaskDelay(pdMS_TO_TICKS(WD_WAIT_MS));
@@ -14023,6 +14027,28 @@ static void debug_hang_work(void *arg)
 void webui_debug_hang(void)
 {
     if (s_server) httpd_queue_work(s_server, debug_hang_work, NULL);
+}
+
+/* The web server's task stack (32 KB with MP3 support) is the one big unbroken
+ * block on a running board. The nightly update stops the server to borrow it
+ * for the secure download (autoupdate.c), then starts it again. */
+bool webui_pause(void)
+{
+    if (!s_server) return false;
+    s_paused = true;
+    httpd_handle_t hd = s_server;
+    s_server = NULL;
+    if (httpd_stop(hd) != ESP_OK) ESP_LOGW(TAG, "pause: httpd_stop failed");
+    vTaskDelay(pdMS_TO_TICKS(300));   /* the stopped task's stack is freed by the idle task */
+    ESP_LOGI(TAG, "web server paused");
+    return true;
+}
+
+bool webui_resume(void)
+{
+    esp_err_t err = s_server ? ESP_OK : webui_start();
+    s_paused = false;
+    return err == ESP_OK;
 }
 
 esp_err_t webui_start(void)
@@ -14124,12 +14150,16 @@ esp_err_t webui_start(void)
         return err;
     }
     s_server = server;
-    if (s_wd_mark == WD_MARK && esp_reset_reason() == ESP_RST_SW) {
-        ESP_LOGW(TAG, "restarted by the web server watchdog: it had stopped answering");
-        activity_log("Restarted: the web server stopped answering for over a minute");
+    if (!s_started_once) {   /* webui_resume() runs this again: the one-time parts only the first time */
+        s_started_once = true;
+        if (s_wd_mark == WD_MARK && esp_reset_reason() == ESP_RST_SW) {
+            ESP_LOGW(TAG, "restarted by the web server watchdog: it had stopped answering");
+            activity_log("Restarted: the web server stopped answering for over a minute");
+        }
+        s_wd_mark = 0;
+        xTaskCreate(webui_watchdog_task, "webui_wd", 2560, NULL, tskIDLE_PRIORITY + 2, NULL);
+        autoupdate_set_web_hooks(webui_pause, webui_resume);
     }
-    s_wd_mark = 0;
-    xTaskCreate(webui_watchdog_task, "webui_wd", 2560, NULL, tskIDLE_PRIORITY + 2, NULL);
 
     static httpd_uri_t routes[] = {   /* not const: POST routes get wrapped below */
         { .uri = "/",                .method = HTTP_GET, .handler = index_handler },

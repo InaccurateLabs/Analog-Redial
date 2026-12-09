@@ -39,7 +39,9 @@ bool        autoupdate_busy(void);
 
 /* The update boot. A secure download needs one ~17 KB block of memory, which a
  * board running everything usually can't spare. Then the check first hands back
- * the echo cancellers' buffers, and if that isn't enough it restarts the board
+ * the echo cancellers' buffers, then pauses the web server (its 16 KB task stack
+ * is the biggest block it can free; autoupdate_set_web_hooks()) and starts it
+ * again afterwards. Only if that still isn't enough does it restart the board
  * (lines idle) into a boot that starts only Wi-Fi and the line interface, checks
  * and installs from there, and restarts normally. app_main() calls
  * autoupdate_update_boot_pending() early (it reports a requested update boot
@@ -50,6 +52,10 @@ void        autoupdate_update_boot_run(void);
 
 /* Runs a check (and install) as soon as possible, whatever the hour. */
 void        autoupdate_check_now(void);
+
+/* The web UI hands over how to stop and restart its server: when memory is
+ * short, a check pauses it to use the server's task stack for the download. */
+void        autoupdate_set_web_hooks(bool (*pause)(void), bool (*resume)(void));
 
 /* The spare firmware slot has one writer at a time: the automatic update or
  * a web upload. Claim before esp_ota_begin(), release when done or failed. */
