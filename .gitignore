@@ -31,12 +31,9 @@ hardware/kicad/Analog Redial v6/jlcpcb/production_files/*Redial 5*
 hardware/kicad/**/fabrication-toolkit-files/
 hardware/kicad/**/*.lck
 hardware/kicad/**/tmp*.rpt
-# Machine-local plugin state -- absolute paths baked in, not portable across
-# machines (confirmed live: a leftover fp-lib-table from outside the repo
-# broke library resolution on a fresh checkout). Re-added locally by the
-# JLCPCB import plugin/KiCad itself as needed.
-hardware/kicad/**/fp-lib-table
-hardware/kicad/**/sym-lib-table
+# Machine-local plugin state -- re-added locally by the JLCPCB import plugin
+# as needed. The project-local fp-lib-table and sym-lib-table files are now
+# tracked (they use portable ${KIPRJMOD} relative paths to the libs/ submodule).
 hardware/kicad/**/JLCImport.*
 # Regenerable 3D exports -- large binaries, re-exported often; source is the
 # .kicad_pcb/.kicad_sch, not these. Re-export locally when you need one.
