@@ -1,0 +1,48 @@
+{
+  "version": "v1.4.1",
+  "released": "2026-12-08",
+  "notes": "Updates now come from the project's new home, github.com/InaccurateLabs/Analog-Redial. Payphones: a third choice for coins when the handset goes down without an answered call. Touch-tone detection fix for the bring-up bench.",
+  "base": "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/",
+  "images": {
+    "smd4/16MB": {
+      "file": "v1.4.1/smd4-16MB.bin",
+      "size": 2240496,
+      "sha256": "07c615f8daff732a9e947b68da6b6e654900c19fbcc926aa7b76ceec16d89b1d"
+    },
+    "smd5/16MB": {
+      "file": "v1.4.1/smd5-16MB.bin",
+      "size": 2240064,
+      "sha256": "b69c97e7fc61c138414bf52dc5b4d1968bc1f7dd0a9810a2c9264e4f70743592"
+    },
+    "smd6/16MB": {
+      "file": "v1.4.1/smd6-16MB.bin",
+      "size": 2245984,
+      "sha256": "e4f6cf174d4be524903bb15b19fcc90eecd71af79decabdfe2626d8c7af02225"
+    },
+    "smd2/16MB": {
+      "file": "v1.4.1/smd2-16MB.bin",
+      "size": 2219344,
+      "sha256": "5b1ec2e7939e7a027b16d7dba3bd4cde25b265787e2c13bd334a526461afee69"
+    },
+    "smd4/8MB": {
+      "file": "v1.4.1/smd4-8MB.bin",
+      "size": 2240480,
+      "sha256": "2af7bb56e5bce601788dc4865fcd4ac9a05a5453ecbac36e082a722ceec53b49"
+    },
+    "smd5/8MB": {
+      "file": "v1.4.1/smd5-8MB.bin",
+      "size": 2240064,
+      "sha256": "a04ba6bbd9fed51157dd435eda9bc6eec193c7fc1da6e868c911bb16ea33edc1"
+    },
+    "smd6/8MB": {
+      "file": "v1.4.1/smd6-8MB.bin",
+      "size": 2245984,
+      "sha256": "630549eaddad2ba0f6032355e42dc19d7384d0192a2938cd1f8fa59df1949bc3"
+    },
+    "smd2/8MB": {
+      "file": "v1.4.1/smd2-8MB.bin",
+      "size": 2219344,
+      "sha256": "d010d472cdf1871456b73bbd7ee518ab815289417d8d0069328c6289b4d70dae"
+    }
+  }
+}
