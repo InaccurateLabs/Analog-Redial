@@ -258,7 +258,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": "7"
+      "sch_revision": "6.2"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -615,6 +615,14 @@
         "pattern": "/Line1Ring"
       },
       {
+        "netclass": "PhoneLine",
+        "pattern": "/Line1Bell"
+      },
+      {
+        "netclass": "PhoneLine",
+        "pattern": "/Line2Bell"
+      },
+      {
         "netclass": "Power",
         "pattern": "+5V"
       },
@@ -889,7 +897,7 @@
         "uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
       }
     ],
-    "used_designators": "",
+    "used_designators": "C29-30",
     "variants": []
   },
   "sheets": [
