@@ -153,7 +153,6 @@ Or run one subsystem at a time while debugging a specific block:
 | `test_mcu.py` | Board boots, console REPL responds, reports board type |
 | `test_codec.py` | I2C scan finds the codec, `codec_init` succeeds, register dump looks sane |
 | `test_v6.py` | v6 only (SKIPs on other boards): runs `v6check` — codec and U6 expander answer, U6 takes its settings, line 1's SLIC fitted or not as Settings → Hardware says, a coin board on J11 answers; optionally J10's P4-P7 walking test (each pin driven and read back) |
-| `bench.py` | The bring-up bench: a web page on this computer (`http://localhost:8765`) with buttons to flash a new board and run every check, upload audio, run the Bluetooth test, step through the phone checks, and reset a board for shipping. **Query board** (top of the Test run tab) reads the board's MAC and shows what has already passed on it, writing nothing to the board; **Module pre-test** is next to it, for a bare module. **Do everything** clears the last board's results and log first, runs the automatic part with the test fixture's line on the board's line 0 through the line-test adapter (the line test, then Bluetooth pairing and audio with the fixture as the far end; with no fixture, Bluetooth pairing only), then restarts the board normally on the bench Wi-Fi, paired with this Mac, so its web UI works for debugging. Then swap the adapter for a real phone for the **real-phone tests** on the Test run tab (audio level, ringer, hook, dial tone; Bluetooth audio there too if it didn't run with the fixture), and press **Reset for shipping**, which only ever runs when you press it; the **Boards** tab lists every board with results saved here (by its ESP32 MAC, with its Bluetooth module's address and a label you can give it) and what has passed or is still to test: click a result to run that test again on the board on USB, or to mark it not needed on that board; below it, the Bluetooth modules by their own address, which boards each was tested on, and whether it's good (a module moved to another board is still tested there); Do everything on a board that has passed everything stops at once (tick **Test again** to re-run it all), and on a partly tested one it doesn't erase or flash it again when the flash, board checks and audio upload passed before, and skips a Bluetooth test that passed with the same module and a line test that passed; the Bluetooth and line-test steps have a **Run again** button, for after re-seating a module (unplug USB first: running it again restarts the board, then tests only that step); its **Test run** tab lists the steps, shows the one running and each step's checks (the board's details, single steps and settings are on **Board & tools**, the full output on **Log**). Start it from Terminal in an ESP-IDF shell (`python firmware/bringup/bench.py`); the test Wi-Fi is kept in `~/.analog_redial_bench.json`, results in `private/bench_results/` |
 | `bt_test.py` | A board with a BT401, this Mac as the phone: pairs, then checks audio both ways (Mac → line 0 at 1 kHz, line 0 → Mac at 700 Hz) and unpairs. Needs a phone off-hook on line 0, `brew install blueutil`, and its own venv (`python3 -m venv bt_venv && bt_venv/bin/pip install sounddevice numpy pyserial`; run with `bt_venv/bin/python bt_test.py`) |
 | `test_audio.py` | Tone generation, ADC capture level, digital loopback (mic -> earpiece) |
 | `test_slic.py` | SLIC power-up, hook-switch detection, ringing |
@@ -240,35 +239,3 @@ For an audio pass-through test use `loopback` (a DSP/I2S loopback).
 `echopulse <line> <on|off> [period_ms]` — periodic timestamped test tone
 for characterizing hybrid/line echo on real hardware (oscilloscope or ear,
 not a log-timestamp exercise). See [`../../archive/ECHO_DEBUGGING.md`](../../archive/ECHO_DEBUGGING.md).
-
-## Line-test adapter (bench.py's Line test)
-
-The bench's **Line test** uses a second board, the *test fixture* (its MAC and test line set
-under Bench settings), as the phone on one line of the board under test: off-hook, audio both
-ways (1 kHz board → fixture, 700 Hz fixture → board, each at least 15 dB above silence) and
-touch-tone digits (`159#` sent by the fixture, heard by the board's detector). **Do everything**
-runs it on line 0 when the fixture is on USB.
-
-Two line ports can't be cabled straight together: both are the exchange side, so neither draws
-loop current (nobody goes off-hook), and a ring from either would put about 70 V into the other.
-The adapter between them:
-
-| Part | Where | Why |
-|---|---|---|
-| 330 Ω, 1 W | across tip and ring, board-under-test side | its loop current: the board sees off-hook |
-| 330 Ω, 1 W | across tip and ring, fixture side | the same for the fixture's line |
-| 1 µF film, 250 V, ×2 | tip to tip, ring to ring | passes audio, blocks the two lines' DC |
-| RJ11 jack or cable, ×2 | one per side | |
-| SPST switch (optional) | in series with the board-side resistor | on-hook/off-hook by hand |
-
-The test puts both boards in test mode while it runs, so neither plays dial tone or rings. Don't
-ring either line with the adapter plugged in: the ring goes into the resistors.
-
-The **Bluetooth test** needs line 0 off-hook too: with the adapter plugged in, the fixture plays
-the far-end phone; with a real phone on line 0 instead, lift its handset first (an on-hook line 0
-is reported as such, not as an audio fault).
-
-**Planned (v7 schematic note):** the adapter as optional, unfitted pads on the board, with the
-board-side 330 Ω switched by an optoMOSFET rated 400 V (AQV214 or TLP4227G) driven from a J10 pin.
-Fitted on one fixture board, it lifts and hangs up the "handset" by itself, so the bench can test
-hook detection, ringing and Bluetooth audio with no real phone.
