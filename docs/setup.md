@@ -77,6 +77,10 @@ defaults:
 | **555** + 4 digits | A VoIP call to that extension on your SIP server ([VoIP setup](voip-setup.md)) |
 | **821** / **822** | Digit readback off / on: each digit you dial is spoken back to you |
 | **899** | Record this line's answering-machine greeting |
+| **811** | Ring back: hang up, and two seconds later the phone rings (up to four times). For testing the bell, or calling someone to the phone |
+| **888** | Wi-Fi setup: the board restarts as its own Wi-Fi network, the same as holding BOOT for 3 seconds ([§8](#8-the-boot-button-rescue-and-reset)). Refused while the other line is in use |
+| A phrase list's code | The list's next phrase (Settings → Games): in order, or at random |
+| The scavenger hunt's numbers | While a hunt is on, 0 and each clue's number play its clues (Settings → Games, [Scavenger hunt](scavenger-hunt.md)) |
 
 Add your own codes with your own audio in Settings → Dial Codes. The built-in codes above can be given other codes there too (Built-in codes card); clear a box to put the original back.
 
@@ -133,8 +137,9 @@ Click any picture for the full page.
     <td><a href="UI_screenshots/settings-phone.png"><img src="UI_screenshots/thumbs/settings-phone.png" alt="Phone settings"></a></td>
     <td valign="top"><b>Settings → Phone.</b> The answering machine
     per line, your country's dial tone, the off-hook alert, echo
-    cancellation, digit readback, voice effects, intercom mode and earpiece
-    volume.</td>
+    cancellation, digit readback, voice effects, intercom mode, earpiece
+    volume, and an optional busy tone instead of dial tone while the board is
+    off Wi-Fi.</td>
   </tr>
   <tr>
     <td><a href="UI_screenshots/settings-dialcodes.png"><img src="UI_screenshots/thumbs/settings-dialcodes.png" alt="Dial codes and prompts"></a></td>
@@ -177,6 +182,15 @@ Click any picture for the full page.
     line at a time), copy its link into an OBS Media Source.</td>
   </tr>
 </table>
+
+**Settings → Games** holds four **phrase lists** and the **scavenger hunt**.
+A phrase list is a name, a dial code and a box of phrases, one per line:
+dialling the code plays the next phrase, in order (looping back to the start)
+or at random (each once before any repeats). Use it for charades, fortunes or
+compliments. The [scavenger hunt](scavenger-hunt.md) is a chain of spoken clues,
+each reached by dialling an answer or by another phone ringing. The board has
+your VoIP provisioner speak every phrase and clue, so both need its
+text-to-speech ([VoIP setup](voip-setup.md)).
 
 Optional features (VoIP, Bluetooth, Home Assistant, Payphone) always have their tab, so
 you can read how they work first. A bar at the top says whether the feature
@@ -244,7 +258,8 @@ With the board **running**, hold the **BOOT** button on the DevKit:
 | **3 seconds, then let go** | **Rescue mode.** The board brings up its own Wi-Fi network (named after the board) for one session, keeping your saved networks. Join it and browse to **192.168.4.1** for the full web interface, which doesn't ask for the web password there, so you can remove a forgotten one (Settings → General). Use this when it can't reach the network in front of it |
 | **10 seconds** | **Forget Wi-Fi.** Erases saved networks and the web password, and restarts in setup mode ([§1](#1-get-it-on-your-wi-fi)) |
 
-The light changes at the 3-second mark so you know when to let go. Holding
+The light changes at the 3-second mark so you know when to let go. Dialling
+**888** on a phone does the same as rescue mode, without opening the case. Holding
 BOOT **while plugging in** does something different: it puts the chip in
 USB flashing mode.
 

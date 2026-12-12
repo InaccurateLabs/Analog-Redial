@@ -1,4 +1,7 @@
 #include "weather.h"
+#include "phrases.h"
+#include "hunt.h"
+#include "wifi.h"
 #include "telephony.h"
 #include "dialplan.h"
 #include "ag1170.h"
@@ -222,6 +225,20 @@ typedef struct {
     int64_t              coin_tail_until_us;
     int8_t               coin_q[COIN_Q_MAX];
     int                  coin_q_n;
+    /* Ring-back (telephony_ring_clip(): the 811 code, scavenger hunt clues):
+     * rings once cbk_due_us passes with the line idle and on-hook, cbk_rounds
+     * more times; whoever answers hears cbk_clip. cbk_wait_onhook: the
+     * handset was up when it was asked for, so the delay starts at hang-up. */
+    int64_t              cbk_due_us;
+    int64_t              cbk_delay_us;
+    int64_t              cbk_next_us;
+    bool                 cbk_wait_onhook;
+    bool                 cbk_ringing;
+    bool                 cbk_announce;
+    uint8_t              cbk_rounds;
+    uint8_t              cbk_max_rounds;
+    char                 cbk_clip[STORAGE_MAX_NAME];
+    bool                 wifi_setup;       /* 888 was dialled: restart into Wi-Fi setup when its message ends */
 } line_t;
 
 static line_t        s_line[NLINES];
@@ -456,8 +473,12 @@ static void enter_idle(int line)
      * to run `aec off <line>` when done instead.) */
 }
 
+static void wifi_setup_go(int line);
+
 static void enter_dialtone(int line)
 {
+    /* 888's message (or tone) is over: restart into Wi-Fi setup. */
+    if (s_line[line].wifi_setup) wifi_setup_go(line);
     /* A readback digit finishing now would silence the dial tone below. */
     if (s_line[line].rb_clip) { player_stop_and_wait(line, 150); s_line[line].rb_clip = false; }
     ESP_LOGD(TAG, "line %d: %s -> DIALTONE", line, telephony_state_name(s_line[line].state));
@@ -1836,6 +1857,106 @@ static void timer_tick(int line, int64_t now)
     /* Any other state (dialling, on a call, ...): try again next tick. */
 }
 
+/* ---- ring-back (811, scavenger hunt) ---------------------------------- */
+
+#define CBK_RING_PAUSE_US  (15LL * 1000000)
+
+static portMUX_TYPE s_cbk_lock = portMUX_INITIALIZER_UNLOCKED;
+static struct { bool set; char clip[STORAGE_MAX_NAME]; int delay_s; } s_cbk_req[NLINES];
+
+static void cbk_schedule(int line, const char *clip, int delay_s, int rounds)
+{
+    line_t *L = &s_line[line];
+    snprintf(L->cbk_clip, sizeof(L->cbk_clip), "%s", clip ? clip : "");
+    L->cbk_delay_us = (int64_t)delay_s * 1000000;
+    L->cbk_ringing = false;
+    L->cbk_announce = false;
+    L->cbk_max_rounds = (uint8_t)rounds;
+    if (line_offhook(line)) {
+        L->cbk_wait_onhook = true;
+        L->cbk_due_us = 0;
+    } else {
+        L->cbk_wait_onhook = false;
+        L->cbk_due_us = esp_timer_get_time() + L->cbk_delay_us;
+    }
+}
+
+void telephony_ring_clip(int line, const char *clip, int delay_s)
+{
+    if (line < 0 || line >= NLINES) return;
+    portENTER_CRITICAL(&s_cbk_lock);
+    s_cbk_req[line].set = true;
+    snprintf(s_cbk_req[line].clip, sizeof(s_cbk_req[line].clip), "%s", clip ? clip : "");
+    s_cbk_req[line].delay_s = delay_s;
+    portEXIT_CRITICAL(&s_cbk_lock);
+}
+
+static void cbk_tick(int line, int64_t now)
+{
+    line_t *L = &s_line[line];
+    bool req = false;
+    char clip[STORAGE_MAX_NAME];
+    int delay = 0;
+    portENTER_CRITICAL(&s_cbk_lock);
+    if (s_cbk_req[line].set) {
+        req = true;
+        s_cbk_req[line].set = false;
+        memcpy(clip, s_cbk_req[line].clip, sizeof(clip));
+        delay = s_cbk_req[line].delay_s;
+    }
+    portEXIT_CRITICAL(&s_cbk_lock);
+    if (req) cbk_schedule(line, clip, delay, 6);
+
+    if (L->cbk_announce && L->state == TEL_DIALTONE) {
+        L->cbk_announce = false;
+        audio_tx_silence(line);
+        if (play_clip_any_ext(line, L->cbk_clip) == ESP_OK) {
+            L->state = TEL_PLAYING;
+            activity_log("Line %d: answered the ring: played %s", line, L->cbk_clip);
+        } else {
+            play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+        }
+        return;
+    }
+    if (!L->cbk_due_us || now < L->cbk_due_us) return;
+    if (L->state == TEL_IDLE && !line_offhook(line)) {
+        if (!L->cbk_ringing) {
+            L->cbk_ringing = true;
+            L->cbk_rounds = L->cbk_max_rounds;
+            L->cbk_next_us = now;
+            activity_log("Line %d: ringing back", line);
+        }
+        if (now >= L->cbk_next_us) {
+            if (L->cbk_rounds == 0) {
+                L->cbk_due_us = 0;
+                L->cbk_ringing = false;
+                activity_log("Line %d: ring-back not answered", line);
+            } else {
+                board_ring_pattern_t p = board_ring_pattern_get(BOARD_RING_TIMER);
+                telephony_bell_pattern(line, p, false);
+                L->cbk_next_us = now + (int64_t)telephony_ring_pattern_ms(p) * 1000 + CBK_RING_PAUSE_US;
+                L->cbk_rounds--;
+            }
+        }
+    } else if (L->state == TEL_DIALTONE && !L->cbk_ringing) {
+        /* Someone already has the handset up and idle: no need to ring. */
+        L->cbk_due_us = 0;
+        L->cbk_announce = L->cbk_clip[0] != '\0';
+    }
+    /* Any other state: try again next tick. */
+}
+
+/* ---- Wi-Fi setup (888) ---- */
+
+static void wifi_setup_go(int line)
+{
+    s_line[line].wifi_setup = false;
+    activity_log("Line %d: dialled Wi-Fi setup: restarting as the setup network", line);
+    wifi_request_setup_ap();
+    vTaskDelay(pdMS_TO_TICKS(300));   /* let NVS and the log flush */
+    esp_restart();
+}
+
 static void handle_action(int line, const dialplan_action_t *a)
 {
     /* Every code, before it runs: Home Assistant automations key on the
@@ -2068,11 +2189,70 @@ static void handle_action(int line, const dialplan_action_t *a)
             break;
         }
 
-        case ACT_WRONG_NUMBER:
+        case ACT_CALLBACK:
+            cbk_schedule(line, "", 2, 4);
+            activity_log("Line %d: ring back: hang up and the phone rings", line);
+            play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            break;
+
+        case ACT_WIFI_SETUP: {
+            /* Restarting cuts every line: not while the other one is in use. */
+            int other = 1 - line;
+            if (other < NLINES_ACTIVE && s_line[other].state != TEL_IDLE) {
+                activity_log("Line %d: Wi-Fi setup refused: the other line is in use", line);
+                play_persistent(line, TONE_REORDER, TEL_REORDER);
+                break;
+            }
+            s_line[line].wifi_setup = true;
+            audio_tx_silence(line);
+            if (player_play(line, WIFI_SETUP_CLIP, clip_done_cb, NULL) == ESP_OK) {
+                s_line[line].state = TEL_PLAYING;
+            } else {
+                play_transient(line, TONE_CONFIRM, 1200, TEL_DIALTONE, TEL_DIALTONE);
+            }
+            break;
+        }
+
+        case ACT_PHRASE: {
+            char clip[STORAGE_MAX_NAME];
+            if (phrases_next(a->arg, clip, sizeof(clip)) && play_clip_any_ext(line, clip) == ESP_OK) {
+                s_line[line].state = TEL_PLAYING;
+                activity_log("Line %d: phrase list %d: %s", line, a->arg + 1, clip);
+            } else {
+                activity_log("Line %d: phrase list %d has no phrases with audio yet", line, a->arg + 1);
+                play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            }
+            break;
+        }
+
+        case ACT_HUNT: {
+            hunt_play_t hp;
+            hunt_dialed(a->arg, &hp);
+            char wclip[STORAGE_MAX_NAME];
+            if (!hp.clip[0]) {   /* too early (clues in order): the "try again" message or a wrong number */
+                if (hunt_wrong_clip(wclip, sizeof(wclip)) && play_clip_any_ext(line, wclip) == ESP_OK)
+                    s_line[line].state = TEL_PLAYING;
+                else
+                    start_wrong_number(line);
+                break;
+            }
+            if (play_clip_any_ext(line, hp.clip) == ESP_OK) s_line[line].state = TEL_PLAYING;
+            else play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            if (hp.ring[0]) hunt_ring(hp.ring, hp.ring_clue);
+            break;
+        }
+
+        case ACT_WRONG_NUMBER: {
             ESP_LOGI(TAG, "line %d: wrong number '%s'", line, s_line[line].coll.buf);
             activity_log("Line %d: wrong number '%s'", line, s_line[line].coll.buf);
+            char wclip[STORAGE_MAX_NAME];
+            if (hunt_wrong_clip(wclip, sizeof(wclip)) && play_clip_any_ext(line, wclip) == ESP_OK) {
+                s_line[line].state = TEL_PLAYING;   /* the scavenger hunt's "try again" */
+                break;
+            }
             start_wrong_number(line);
             break;
+        }
     }
     dialplan_collector_reset(&s_line[line].coll);
     s_line[line].dialing = false;
@@ -2151,6 +2331,13 @@ static void on_offhook(int line)
         s_line[line].timer_rounds = 0;
         s_line[line].timer_ringing = false;
         s_line[line].timer_announce = true;
+        s_line[line].ring_pickup = true;
+    }
+    if (s_line[line].cbk_ringing) {
+        /* Picked up the ring-back: its clip (if any) once on dial tone. */
+        s_line[line].cbk_ringing = false;
+        s_line[line].cbk_due_us = 0;
+        s_line[line].cbk_announce = s_line[line].cbk_clip[0] != '\0';
         s_line[line].ring_pickup = true;
     }
     if (s_line[line].alarm_at && clock_is_set() && time(NULL) >= s_line[line].alarm_at) {
@@ -2245,7 +2432,12 @@ static void on_offhook(int line)
     }
     /* payphone: a coin first, except when the phone rang for a timer/alarm */
     if (coin_needed(line) && !s_line[line].ring_pickup) enter_coin_wait(line);
-    else enter_dialtone(line);
+    else {
+        enter_dialtone(line);
+        /* Optional: busy tone instead of dial tone while off Wi-Fi (dialling still works). */
+        if (!s_line[line].ring_pickup && board_nowifi_tone_get() && !wifi_is_connected())
+            audio_tx_tone(line, TONE_BUSY);
+    }
 }
 
 static void on_onhook(int line)
@@ -2260,6 +2452,14 @@ static void on_onhook(int line)
     /* Hanging up right after the minutes counts as "done": a single digit
      * would otherwise wait out its 3 seconds and be lost. */
     if (s_line[line].state == TEL_TIMER_ENTRY) timer_hung_up(line);
+    /* Hung up during 888's message: it was dialled, so go ahead. */
+    if (s_line[line].wifi_setup) { player_stop(line); wifi_setup_go(line); }
+    /* A ring-back asked for while the handset was up starts counting now. */
+    if (s_line[line].cbk_wait_onhook) {
+        s_line[line].cbk_wait_onhook = false;
+        int64_t d = s_line[line].cbk_delay_us < 2000000 ? 2000000 : s_line[line].cbk_delay_us;
+        s_line[line].cbk_due_us = esp_timer_get_time() + d;
+    }
     end_call(line);
 }
 
@@ -2542,6 +2742,7 @@ static void fsm_task(void *arg)
             s_line[line].tick_state = ts;
             timer_tick(line, now);
             alarm_tick(line, now);
+            cbk_tick(line, now);
             /* inter-digit timeout */
             if (s_line[line].dialing &&
                 (now - s_line[line].last_digit_us) / 1000 >= dialplan_interdigit_ms()) {

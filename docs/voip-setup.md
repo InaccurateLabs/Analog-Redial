@@ -152,3 +152,8 @@ without needing a second physical board:
 - [`firmware/components/voip/voip.c`](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/components/voip/voip.c):
   the embedded SIP client, if you're debugging registration or call
   problems.
+
+## Talk to an AI model
+
+With VoIP working, a local language model can answer a phone number on your
+Asterisk server: [Talk to a local AI model (Ollama)](ollama-voice.md).

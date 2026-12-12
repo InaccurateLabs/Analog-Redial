@@ -37,6 +37,10 @@ typedef enum {
     ACT_ALARM,          /* dial 256 (ALM): ask for a 24-hour time, then ring at that time */
     ACT_WEATHER,        /* dial 1212: read the weather forecast (weather.h) */
     ACT_MESSAGES,       /* dial 674 (MSG): play the answering machine's messages; 1 again, 3 deletes, 5 next */
+    ACT_CALLBACK,       /* dial 811: hang up and the phone rings straight back */
+    ACT_WIFI_SETUP,     /* dial 888: restart into the Wi-Fi setup network, like holding BOOT */
+    ACT_PHRASE,         /* arg = phrase list (phrases.h): plays its next phrase */
+    ACT_HUNT,           /* arg = scavenger-hunt clue index (hunt.h) */
 } dialplan_action_kind_t;
 
 typedef enum {
@@ -261,6 +265,28 @@ esp_err_t dialplan_clip_get_filename(const char *code, char *out, size_t out_len
 esp_err_t dialplan_clip_remove(const char *code);
 /* Fills `out`, returns the number of entries written (<= max). */
 size_t    dialplan_list_clip_entries(dialplan_clip_entry_t *out, size_t max);
+
+/* ---- Codes owned by other components (phrase lists, the scavenger hunt) ----
+ * Each owner hands over its whole list whenever it changes; an empty list
+ * removes its codes. They share the code space with everything else (same
+ * prefix rules), and are matched before the built-in table, so the hunt's
+ * start clue can take over 0 (the operator) while the hunt is on. */
+#define DIALPLAN_OWNER_PHRASES 0
+#define DIALPLAN_OWNER_HUNT    1
+#define DIALPLAN_OWNERS        2
+#define DIALPLAN_EXTRA_MAX     48
+
+typedef struct {
+    char                   code[12];
+    dialplan_action_kind_t kind;
+    int                    arg;
+} dialplan_extra_t;
+
+void dialplan_set_extras(int owner, const dialplan_extra_t *list, size_t n);
+/* Why `code` can't be one of `owner`'s codes, or NULL if it can. Doesn't
+ * compare against the owner's own codes: the owner checks its list itself.
+ * The hunt may use "0". */
+const char *dialplan_code_problem(const char *code, int owner);
 
 /* ---- Pin dial codes (Settings -> Dial Codes -> Pin outputs) ----
  * A code that drives one of a one-line board's spare GPIOs high for a few

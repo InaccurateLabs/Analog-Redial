@@ -243,6 +243,11 @@ typedef struct {
 
 /* Defaults to enabled / 120 s until board_offhook_alert_set() says otherwise. */
 board_offhook_alert_t board_offhook_alert_get(void);
+
+/* Busy tone instead of dial tone while the board isn't on Wi-Fi (off by
+ * default: a board can be used without Wi-Fi). Dialling still works. */
+bool      board_nowifi_tone_get(void);
+esp_err_t board_nowifi_tone_set(bool on);
 /* ESP_ERR_INVALID_ARG outside BOARD_OFFHOOK_ALERT_MIN_S..MAX_S. Takes effect
  * on the next dial tone -- no reboot (the FSM reads this when it starts the
  * dwell timer). */

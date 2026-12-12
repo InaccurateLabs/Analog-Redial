@@ -704,6 +704,27 @@ esp_err_t board_offhook_alert_set(board_offhook_alert_t cfg)
     return err;
 }
 
+bool board_nowifi_tone_get(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
+    nvs_get_u8(h, "nowifi_tone", &v);
+    nvs_close(h);
+    return v != 0;
+}
+
+esp_err_t board_nowifi_tone_set(bool on)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(BOARD_NAME_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, "nowifi_tone", on ? 1 : 0);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
 board_intercom_t board_intercom_get(void)
 {
     board_intercom_t cfg = { .enabled = false, .seconds = 4 };

@@ -109,6 +109,14 @@ static const entry_t TABLE[] = {
      * actual mistake this was renumbered to avoid. */
     { "899", ACT_RECORD_GREETING, 0, 0,
       "Record this line's answering-machine greeting", true },
+    /* Hang up and the phone rings back a moment later: tests the bell, or
+     * calls someone to a phone. */
+    { "811", ACT_CALLBACK, 0, 0,
+      "Ring back: hang up and the phone rings straight away", true },
+    /* The same as holding BOOT for 3 seconds: the board restarts as its own
+     * Wi-Fi network for setup. Saved networks are kept. */
+    { "888", ACT_WIFI_SETUP, 0, 0,
+      "Wi-Fi setup: restart as the setup network (like holding BOOT)", true },
 };
 #define TABLE_N (sizeof(TABLE) / sizeof(TABLE[0]))
 
@@ -625,11 +633,71 @@ static dialplan_action_t fire_home(const char *buf)
     return a;
 }
 
+/* ---- codes owned by other components (phrase lists, the hunt) ---- */
+typedef struct { dialplan_extra_t e; uint8_t owner; } extra_slot_t;
+static portMUX_TYPE  s_extra_lock = portMUX_INITIALIZER_UNLOCKED;
+static extra_slot_t  s_extra[DIALPLAN_EXTRA_MAX];
+static size_t        s_extra_n;
+
+void dialplan_set_extras(int owner, const dialplan_extra_t *list, size_t n)
+{
+    portENTER_CRITICAL(&s_extra_lock);
+    size_t k = 0;
+    for (size_t i = 0; i < s_extra_n; i++)       /* keep the other owners' codes */
+        if (s_extra[i].owner != owner) s_extra[k++] = s_extra[i];
+    for (size_t i = 0; i < n && k < DIALPLAN_EXTRA_MAX; i++) {
+        if (!list[i].code[0]) continue;
+        s_extra[k].e = list[i];
+        s_extra[k].owner = (uint8_t)owner;
+        k++;
+    }
+    s_extra_n = k;
+    portEXIT_CRITICAL(&s_extra_lock);
+}
+
+/* 1 = exact match (copied to *out), 2 = a longer code starts with buf. */
+static int extra_match(const char *buf, dialplan_extra_t *out)
+{
+    int r = 0;
+    size_t bl = strlen(buf);
+    portENTER_CRITICAL(&s_extra_lock);
+    for (size_t i = 0; i < s_extra_n; i++) {
+        const char *c = s_extra[i].e.code;
+        if (strcmp(c, buf) == 0) { if (out) *out = s_extra[i].e; r |= 1; }
+        else if (strlen(c) > bl && strncmp(c, buf, bl) == 0) r |= 2;
+    }
+    portEXIT_CRITICAL(&s_extra_lock);
+    return r;
+}
+
+/* True if `code` equals or shares a prefix with a code another owner holds
+ * (owner < 0: any owner). */
+static bool extra_conflicts(const char *code, int owner)
+{
+    bool hit = false;
+    size_t cl = strlen(code);
+    portENTER_CRITICAL(&s_extra_lock);
+    for (size_t i = 0; i < s_extra_n && !hit; i++) {
+        if (owner >= 0 && s_extra[i].owner == owner) continue;
+        size_t el = strlen(s_extra[i].e.code);
+        if (strncmp(s_extra[i].e.code, code, cl < el ? cl : el) == 0) hit = true;
+    }
+    portEXIT_CRITICAL(&s_extra_lock);
+    return hit;
+}
+
+static dialplan_action_t fire_extra(const dialplan_extra_t *x)
+{
+    dialplan_action_t a = { .kind = x->kind, .arg = x->arg };
+    return a;
+}
+
 /* Does any code, or any code's start, equal `buf`? */
 static bool is_code_or_prefix(const char *buf)
 {
     return exact_match(buf) || clip_exact_match(buf) || pin_exact_match(buf) ||
-           has_longer_prefix(buf) || clip_has_longer_prefix(buf) || pin_has_longer_prefix(buf);
+           has_longer_prefix(buf) || clip_has_longer_prefix(buf) || pin_has_longer_prefix(buf) ||
+           extra_match(buf, NULL);
 }
 
 bool dialplan_key_usable(const dialplan_collector_t *c, char key)
@@ -691,8 +759,16 @@ dialplan_action_t dialplan_feed(dialplan_collector_t *c, int line, char digit)
     }
 
     int home = home_match(c->buf);
+    dialplan_extra_t xe;
+    int extra = extra_match(c->buf, &xe);
     bool longer = has_longer_prefix(c->buf) || clip_has_longer_prefix(c->buf) ||
-                  pin_has_longer_prefix(c->buf) || (home & 2);
+                  pin_has_longer_prefix(c->buf) || (home & 2) || (extra & 2);
+
+    /* Before the built-in table: the hunt's start clue may take over 0. */
+    if (extra & 1) {
+        if (longer) return make(ACT_NONE, 0, 0);
+        return fire_extra(&xe);
+    }
 
     const entry_t *e = exact_match(c->buf);
     if (e) {
@@ -747,6 +823,10 @@ dialplan_action_t dialplan_timeout(dialplan_collector_t *c, int line)
 
     /* Ambiguous shorter code (e.g. "0" while a longer code shared its prefix):
      * the timeout resolves it in favor of the shorter exact match. */
+    dialplan_extra_t xe;
+    int extra = extra_match(c->buf, &xe);
+    if (extra & 1) return fire_extra(&xe);
+
     const entry_t *e = exact_match(c->buf);
     if (e) return fire(e, line);
 
@@ -762,7 +842,7 @@ dialplan_action_t dialplan_timeout(dialplan_collector_t *c, int line)
     /* Still a viable prefix of a longer code (slow rotary inter-digit):
      * keep waiting rather than declaring a wrong number. */
     if (has_longer_prefix(c->buf) || clip_has_longer_prefix(c->buf) ||
-        pin_has_longer_prefix(c->buf) || (home & 2)) {
+        pin_has_longer_prefix(c->buf) || (home & 2) || (extra & 2)) {
         return make(ACT_NONE, 0, 0);
     }
 
@@ -776,8 +856,10 @@ static dialplan_group_t group_for(dialplan_action_kind_t k)
     case ACT_PI_DIGITS:
     case ACT_TIMER:
     case ACT_ALARM:
-    case ACT_WEATHER:         return DIALPLAN_GROUP_CLIPS;
-    case ACT_SET_MODE:        return DIALPLAN_GROUP_SETTINGS;
+    case ACT_WEATHER:
+    case ACT_CALLBACK:        return DIALPLAN_GROUP_CLIPS;
+    case ACT_SET_MODE:
+    case ACT_WIFI_SETUP:      return DIALPLAN_GROUP_SETTINGS;
     default:                  return DIALPLAN_GROUP_MESSAGES;   /* operator, record, greeting */
     }
 }
@@ -884,6 +966,7 @@ static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, 
         size_t minlen = (clen < plen) ? clen : plen;
         if (strncmp(s_pin_actions[i].code, code, minlen) == 0) return true;
     }
+    if (extra_conflicts(code, -1)) return true;
     bool own = false;
     portENTER_CRITICAL(&s_home_lock);
     for (int i = 0; i < 2; i++) {
@@ -892,6 +975,42 @@ static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, 
     }
     portEXIT_CRITICAL(&s_home_lock);
     return own;
+}
+
+const char *dialplan_code_problem(const char *code, int owner)
+{
+    size_t clen = strlen(code);
+    bool hunt_zero = owner == DIALPLAN_OWNER_HUNT && strcmp(code, "0") == 0;
+    if (!hunt_zero) {
+        if (clen < 2 || clen > DIALPLAN_CODE_MAX_DIGITS) return "Use 2 to 10 digits";
+        for (size_t i = 0; i < clen; i++) if (code[i] < '0' || code[i] > '9') return "Digits only";
+    }
+    if (strncmp(code, "555", clen < 3 ? clen : 3) == 0) return "Can't start with 555 (VoIP server calls use it)";
+    if (code[0] == DIALPLAN_BT_PREFIX) return "Can't start with 9 (kept for Bluetooth dial-out)";
+    for (size_t i = 0; i < TABLE_N; i++) {
+        if (hunt_zero && TABLE[i].kind == ACT_OPERATOR_HELP) continue;
+        size_t tl = strlen(fcode(i));
+        if (strncmp(fcode(i), code, clen < tl ? clen : tl) == 0) return "Clashes with a built-in dial code";
+    }
+    for (int i = 0; i < DIALPLAN_MAX_CLIP_ENTRIES; i++) {
+        size_t ul = strlen(s_clips[i].code);
+        if (ul && strncmp(s_clips[i].code, code, clen < ul ? clen : ul) == 0) return "Clashes with a dial code on the Dial Codes tab";
+    }
+    for (int i = 0; i < DIALPLAN_MAX_PIN_ACTIONS; i++) {
+        size_t pl = strlen(s_pin_actions[i].code);
+        if (pl && strncmp(s_pin_actions[i].code, code, clen < pl ? clen : pl) == 0) return "Clashes with a pin or Home Assistant code";
+    }
+    if (extra_conflicts(code, owner))
+        return owner == DIALPLAN_OWNER_HUNT ? "Clashes with a phrase list's code" : "Clashes with a scavenger hunt answer";
+    portENTER_CRITICAL(&s_home_lock);
+    bool own = false;
+    for (int i = 0; i < 2; i++) {
+        size_t hl = strlen(s_home_own[i]);
+        if (hl && strncmp(s_home_own[i], code, clen < hl ? clen : hl) == 0) own = true;
+    }
+    portEXIT_CRITICAL(&s_home_lock);
+    if (own) return "Clashes with this phone's board-to-board number";
+    return NULL;
 }
 
 #define HOME_CLASH_MSG "Clashes with one of this phone's dial codes: change that code first, in Settings -> Dial Codes"
@@ -923,6 +1042,8 @@ const char *dialplan_home_number_problem(const char *number)
         size_t pl = strlen(s_pin_actions[i].code);
         if (pl && strncmp(s_pin_actions[i].code, number, (n < pl) ? n : pl) == 0) return HOME_CLASH_MSG;
     }
+    if (extra_conflicts(number, -1))
+        return "Clashes with a phrase list's code or a scavenger hunt answer (Settings -> Games)";
     return NULL;
 }
 

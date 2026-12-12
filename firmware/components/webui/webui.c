@@ -1911,6 +1911,7 @@ static const settings_tab_t SETTINGS_TABS[] = {
     { "general",    "General",              "settings.tab.general" },
     { "phone",      "Phone",                "settings.tab.phone" },
     { "dialcodes",  "Dial Codes",           "settings.tab.dialcodes" },
+    { "games",      "Games",                "settings.tab.games" },
     { "voip",       "VOIP",                 "settings.tab.voip" },
     { "bluetooth",  "Bluetooth",            "settings.tab.bluetooth" },
     { "home",       "HA",                   "settings.tab.home" },
@@ -2448,6 +2449,8 @@ static int regen_build(regen_item_t *it, int max)
     regen_add(it, &n, max, ALARM_DONE_NAME, "This is your alarm.", false);
     regen_add(it, &n, max, AM_DEFAULT_GREETING_NAME, "Leave a message after the beep.", false);
     regen_add(it, &n, max, WRONG_NUMBER_CLIP, WRONG_NUMBER_DEFAULT_TEXT, false);
+    regen_add(it, &n, max, WIFI_SETUP_CLIP, "Wi-Fi setup. The phone is restarting as its own Wi-Fi network. "
+              "Join it from a phone or computer, then open 192 dot 168 dot 4 dot 1 in a browser.", false);
 
     char lang[8];
     board_language_get(lang, sizeof(lang));
@@ -2515,8 +2518,8 @@ static void regen_task(void *arg)
 static esp_err_t tts_regen_handler(httpd_req_t *req)
 {
     if (!s_regen_running) {
-        regen_item_t *it = calloc(32, sizeof(regen_item_t));
-        int n = it ? regen_build(it, 32) : 0;
+        regen_item_t *it = calloc(40, sizeof(regen_item_t));
+        int n = it ? regen_build(it, 40) : 0;
         s_regen_total = n;
         s_regen_done = s_regen_made = s_regen_skipped = s_regen_failed = 0;
         s_regen_err[0] = '\0';
@@ -2888,6 +2891,19 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
                      "to switch off or on in the moment: dialling any digit before the wait "
                      "ends gives the usual dial plan. Applies from the next dial tone."));
         off = appendf(buf, cap, off, "</div>");
+    }
+
+    {
+        bool nw = board_nowifi_tone_get();
+        off = appendf(buf, cap, off,
+            "<div class=\"card\"><h2>No Wi-Fi tone</h2>"
+            "<form method=\"POST\" action=\"/nowifi_tone\" class=\"settings-form\">"
+            "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s> Busy tone instead of dial tone "
+            "while the board isn't on Wi-Fi</label>"
+            "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
+            "<p class=\"hint\">Tells you at a glance that calls between boards and VoIP won't work. Dialling still "
+            "works (dial 888 to reach Wi-Fi setup). Off by default, since a board works without Wi-Fi.</p></div>",
+            nw ? " checked" : "");
     }
 
     dialplan_modes_t *m = dialplan_modes();
@@ -7996,6 +8012,8 @@ static int append_storage_section(char *buf, size_t cap, int off)
 static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub);   /* with its handlers, below */
 static int append_coin_capture_card(char *buf, size_t cap, int off);
 
+#include "webui_games.inc"
+
 static esp_err_t settings_page_handler(httpd_req_t *req)
 {
     s_viewer_signed_in = request_signed_in(req);
@@ -8093,6 +8111,7 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
         off = append_spare_outputs_card(buf, cap, off, true);
         off = append_pin_actions_card(buf, cap, off);
     }
+    else if (strcmp(tab, "games") == 0) off = append_games_tab(buf, cap, off);
     else if (strcmp(tab, "home") == 0) {
         off = append_feature_bar(buf, cap, off, "Home Assistant", ha_feature_on(), "/ha_enable",
             "Tells Home Assistant about pickups, hang-ups, dial codes and rings, over MQTT "
@@ -13945,7 +13964,9 @@ static esp_err_t post_guard(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "cross-site request refused");
         return ESP_OK;
     }
-    if (strcmp(req->uri, "/login") != 0 && !request_signed_in(req)) {
+    /* /hunt_ring comes from another board, which has no session: trust is the
+     * local network, as for board-to-board calls. */
+    if (strcmp(req->uri, "/login") != 0 && strcmp(req->uri, "/hunt_ring") != 0 && !request_signed_in(req)) {
         char tok[WEBAUTH_TOKEN_LEN + 8];
         size_t tl = sizeof(tok);
         bool has_cookie = httpd_req_get_cookie_val(req, SESSION_COOKIE, tok, &tl) == ESP_OK;
@@ -14099,7 +14120,7 @@ esp_err_t webui_start(void)
      * ESP_ERR_HTTPD_HANDLERS_FULL). Leaving real headroom this time instead
      * of matching the count exactly. (Blown through again at 96 with 97
      * routes, losing the catch-all route -- each slot is only a few bytes.) */
-    config.max_uri_handlers = 140;
+    config.max_uri_handlers = 160;
     /* Default httpd task stack is 4 KB. Our page handlers stack a few
      * storage_entry_t[32]/dialplan_entry_info_t[40] arrays and then descend
      * into SPIFFS readdir -> esp_flash_read, which is itself stack-hungry;
@@ -14232,6 +14253,11 @@ esp_err_t webui_start(void)
         { .uri = "/operator_upload",        .method = HTTP_POST, .handler = operator_upload_handler },
         { .uri = "/prompt_text_set",        .method = HTTP_POST, .handler = prompt_text_set_handler },
         { .uri = "/prompt_tts",             .method = HTTP_POST, .handler = prompt_tts_handler },
+        { .uri = "/phrases",                .method = HTTP_POST, .handler = phrases_handler },
+        { .uri = "/hunt",                   .method = HTTP_POST, .handler = hunt_handler },
+        { .uri = "/hunt_ring",              .method = HTTP_POST, .handler = hunt_ring_handler },
+        { .uri = "/hunt_audio",             .method = HTTP_GET,  .handler = hunt_audio_handler },
+        { .uri = "/nowifi_tone",            .method = HTTP_POST, .handler = nowifi_tone_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },

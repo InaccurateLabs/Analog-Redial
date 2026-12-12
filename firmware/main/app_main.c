@@ -15,6 +15,8 @@
 #include "voice_fx.h"
 #include "aec.h"
 #include "prompts.h"
+#include "phrases.h"
+#include "hunt.h"
 #include "payphone.h"
 #include "coinboard.h"
 #include "ag1170.h"
@@ -282,6 +284,9 @@ void app_main(void)
         telephony_check_clip_files();
     }
     prompts_init();   /* after storage: the prompt texts are a file there */
+    phrases_init();   /* after storage and the dial plan (telephony_start): texts in files, codes in the dial plan */
+    hunt_init();
+    hunt_set_ring_handler(telephony_ring_clip);
     if (board_hw_config_get().has_microsd) {
         /* microSD configured (line 2 traded for the SD card, board.h): mount
          * it here so the boot log shows whether the card actually came up.

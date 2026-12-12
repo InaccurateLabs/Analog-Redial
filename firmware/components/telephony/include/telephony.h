@@ -181,6 +181,15 @@ esp_err_t telephony_bell(int line, int secs, bool respect_quiet);
 /* Rings a pattern once (count bursts of on_ms, off_ms apart), refused as
  * telephony_bell() is. How long it rings in ms: telephony_ring_pattern_ms(). */
 esp_err_t telephony_bell_pattern(int line, board_ring_pattern_t p, bool respect_quiet);
+
+/* Rings `line` after delay_s (counted from when its handset is next down, if
+ * it's up now) for a few rounds, and plays `clip` ("" = nothing, just dial
+ * tone) to whoever answers. The ring-back code (811) and the scavenger hunt
+ * use it. Safe from any task. */
+void telephony_ring_clip(int line, const char *clip, int delay_s);
+
+/* The spoken message 888 plays before restarting into Wi-Fi setup. */
+#define WIFI_SETUP_CLIP "wifi_setup.wav"
 uint32_t  telephony_ring_pattern_ms(board_ring_pattern_t p);
 
 /* Ring frequency test, for finding a party-line ringer's tuning. hz 0 steps
