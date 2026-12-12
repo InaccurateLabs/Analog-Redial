@@ -132,6 +132,72 @@ asterisk -rx "pjsip show endpoint <number>"
 
 "Unable to find object" means that number is genuinely free.
 
+## Letting the server handle dialing (pass-through)
+
+By default the board plays dial tone and matches every number itself; only
+555 + an extension goes to the SIP server. A line can instead hand the whole
+dial plan to Asterisk: **Settings → VOIP → Dialing mode → Who handles dialed
+numbers: The server**. Lifting the handset then calls a fixed "dial tone"
+extension on the server, and every digit after that goes there as an RFC 4733
+telephone-event, from a rotary dial or touch-tone alike. Asterisk plays dial
+tone and places the call, so any number your dial plan knows works, trunks
+included.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Who handles dialed numbers | This phone | Per line. The server needs VoIP on and a number for the line; payphone mode keeps dialing on the phone |
+| Dial tone extension | `dialtone` | Per line. The extension the board calls on off-hook |
+| Local codes prefix | none | Per line. Dial it first to reach the board's own dial codes (`**` on touch-tone; a rotary needs digits, and `11` works in North America) |
+| Use local dialing when the server is unreachable | On | Board-wide. Off plays reorder instead |
+
+The changes apply the next time the handset is lifted, with no reboot. The
+card also shows how the last server dial-tone call went.
+
+**On the server.** With the [provisioner](../server/voip-provisioner/README.md),
+run it with `--passthrough` (or set `"passthrough": true` in its config). By
+hand, add this to the context your phones are in (`rotary` here):
+
+```ini
+[rotary]
+; Hotline the board calls on off-hook
+exten => dialtone,1,Answer()
+ same => n,Set(__REDIAL_PT=1)
+ same => n,Set(TIMEOUT(response)=20)   ; wait for the first digit
+ same => n,Set(TIMEOUT(digit)=5)       ; between digits; rotary-friendly
+ same => n,DISA(no-password,rotary-out)
+ same => n,Hangup()
+
+[rotary-out]
+include => rotary
+; Optional: trunk patterns go here. Read the toll-fraud note first.
+
+[redial-status]
+exten => BUSY,1,Playtones(busy)
+ same => n,Wait(30)
+ same => n,Hangup()
+exten => ANSWER,1,Hangup()
+exten => _[A-Z].,1,Playtones(congestion)   ; NOANSWER, CHANUNAVAIL, CONGESTION
+ same => n,Wait(30)
+ same => n,Hangup()
+```
+
+and, before the `Hangup()` of each phone's own extension,
+`same => n,GotoIf($["${REDIAL_PT}"="1"]?redial-status,${DIALSTATUS},1)`, so
+a pass-through caller hears busy or congestion. `Answer()` is required: the
+board ignores 1xx responses and has no early media. The endpoints need
+`dtmf_mode=rfc4733` (Asterisk's default).
+
+**Toll fraud.** `rotary-out` includes only the phone context. A trunk pattern
+added there can be dialed from any pass-through phone, so limit it to the
+destinations you mean to allow.
+
+**When things go wrong.** If the line isn't registered, or the server doesn't
+answer within 3 s, the board plays its own dial tone and replays the digits
+dialed so far into its own dial plan (or plays reorder, with fallback off).
+When the far end hangs up, the line plays reorder until on-hook, then the
+usual off-hook alert. Emergency numbers work only if your Asterisk dial plan
+routes them.
+
 ## Testing with a softphone
 
 A SIP softphone (e.g. Linphone) is a handy second "phone" for testing

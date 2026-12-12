@@ -60,6 +60,17 @@ void      rtp_jitter_buffer_hint_dismiss(void);
 /* Tear down the session on `line` (call ended). Safe if not running. */
 void rtp_stop(int line);
 
+/* The telephone-event payload type the far end's SDP offered (sdp_event_pt()),
+ * or -1 for none. Set before rtp_start(); it stays until set again. With -1,
+ * rtp_send_event() digits go in-band as a DTMF burst in the audio instead. */
+void rtp_set_event_pt(int line, int pt);
+
+/* Queues one RFC 4733 event (0-15; digits are 0-9, 10 = *, 11 = #) for the
+ * tx task, which sends it as five 20 ms event packets (100 ms), three end
+ * packets, then 60 ms of audio before the next one. Up to 16 wait their turn.
+ * ESP_ERR_INVALID_STATE with no session up, ESP_ERR_NO_MEM when full. */
+esp_err_t rtp_send_event(int line, uint8_t event);
+
 
 #ifdef __cplusplus
 }
