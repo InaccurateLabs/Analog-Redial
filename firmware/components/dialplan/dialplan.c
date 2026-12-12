@@ -1049,10 +1049,28 @@ static bool code_conflicts_except(const char *code, int except_idx)
 }
 
 static bool code_conflicts_core(const char *code, int except_idx, int except_pin, int except_fixed);
+
+/* What the last conflict check ran into, for dialplan_conflict_text(). */
+static char s_clash[112];
+static bool clash(const char *fmt, const char *a, const char *b)
+{
+    snprintf(s_clash, sizeof(s_clash), fmt, a, b);
+    return true;
+}
+/* A code's name for a message: its description, or its file. */
+static const char *clip_label(const dialplan_clip_entry_t *c)
+{
+    return c->desc[0] ? c->desc : c->filename;
+}
+
+const char *dialplan_conflict_text(void) { return s_clash; }
+
 static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, int except_fixed)
 {
     size_t clen = strlen(code), pl = strlen(s_sip_prefix);
-    if (pl && strncmp(code, s_sip_prefix, clen < pl ? clen : pl) == 0) return true;
+    s_clash[0] = '\0';
+    if (pl && strncmp(code, s_sip_prefix, clen < pl ? clen : pl) == 0)
+        return clash("the SIP prefix %s%s (Settings -> VOIP -> Dialing mode)", s_sip_prefix, "");
     return code_conflicts_core(code, except_idx, except_pin, except_fixed);
 }
 
@@ -1060,35 +1078,47 @@ static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, 
 static bool code_conflicts_core(const char *code, int except_idx, int except_pin, int except_fixed)
 {
     size_t clen = strlen(code);
-    if (code[0] == DIALPLAN_BT_PREFIX) return true;   /* reserved for Bluetooth dial-out */
+    s_clash[0] = '\0';
+    if (code[0] == DIALPLAN_BT_PREFIX)   /* reserved for Bluetooth dial-out */
+        return clash("9, which is kept for Bluetooth dial-out%s%s", "", "");
 
     for (size_t i = 0; i < TABLE_N; i++) {
         if ((int)i == except_fixed) continue;
         size_t tlen = strlen(fcode(i));
         size_t minlen = (clen < tlen) ? clen : tlen;
-        if (strncmp(fcode(i), code, minlen) == 0) return true;
+        if (strncmp(fcode(i), code, minlen) == 0)
+            return clash("dial code %s (%s)", fcode(i), TABLE[i].desc);
     }
     for (int i = 0; i < DIALPLAN_MAX_CLIP_ENTRIES; i++) {
         if (i == except_idx || !s_clips[i].code[0]) continue;
         size_t ulen = strlen(s_clips[i].code);
         size_t minlen = (clen < ulen) ? clen : ulen;
-        if (strncmp(s_clips[i].code, code, minlen) == 0) return true;
+        if (strncmp(s_clips[i].code, code, minlen) == 0)
+            return clash("dial code %s (%s)", s_clips[i].code, clip_label(&s_clips[i]));
     }
     for (int i = 0; i < DIALPLAN_MAX_PIN_ACTIONS; i++) {
         if (i == except_pin || !s_pin_actions[i].code[0]) continue;
         size_t plen = strlen(s_pin_actions[i].code);
         size_t minlen = (clen < plen) ? clen : plen;
-        if (strncmp(s_pin_actions[i].code, code, minlen) == 0) return true;
+        if (strncmp(s_pin_actions[i].code, code, minlen) == 0)
+            return clash("dial code %s (%s)", s_pin_actions[i].code,
+                         s_pin_actions[i].desc[0] ? s_pin_actions[i].desc : "pin output");
     }
-    if (extra_conflicts(code, -1)) return true;
-    bool own = false;
+    {
+        char oc[16];
+        if (extra_conflicts_which(code, -1, false, oc, sizeof(oc)))
+            return clash("dial code %s%s", oc, "");
+    }
+    char own[DIALPLAN_HOME_NUM_MAX] = "";
     portENTER_CRITICAL(&s_home_lock);
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2 && !own[0]; i++) {
         size_t hl = strlen(s_home_own[i]);
-        if (hl && strncmp(s_home_own[i], code, (clen < hl) ? clen : hl) == 0) own = true;
+        if (hl && strncmp(s_home_own[i], code, (clen < hl) ? clen : hl) == 0)
+            memcpy(own, s_home_own[i], hl + 1);
     }
     portEXIT_CRITICAL(&s_home_lock);
-    return own;
+    if (own[0]) return clash("this board's own number %s (board-to-board calls, Settings -> VOIP)%s", own, "");
+    return false;
 }
 
 /* The reason text names the complete code it clashes with, so it can be fixed. The buffer is reused:
@@ -1148,7 +1178,14 @@ const char *dialplan_code_problem(const char *code, int owner)
     return NULL;
 }
 
-#define HOME_CLASH_MSG "Clashes with one of this phone's dial codes: change that code first, in Settings -> Dial Codes"
+/* A home number's clash with one of this phone's codes, named. */
+static const char *home_clash(const char *code, const char *what)
+{
+    static char msg[144];
+    snprintf(msg, sizeof(msg), "Clashes with dial code %s (%s): change that code first, in Settings -> Dial Codes",
+             code, what);
+    return msg;
+}
 
 const char *dialplan_home_number_problem(const char *number)
 {
@@ -1174,15 +1211,17 @@ const char *dialplan_home_number_problem(const char *number)
     for (size_t i = 0; i < TABLE_N; i++) {
         if (!entry_available(&TABLE[i])) continue;
         size_t tl = strlen(fcode(i));
-        if (strncmp(fcode(i), number, (n < tl) ? n : tl) == 0) return HOME_CLASH_MSG;
+        if (strncmp(fcode(i), number, (n < tl) ? n : tl) == 0) return home_clash(fcode(i), TABLE[i].desc);
     }
     for (int i = 0; i < DIALPLAN_MAX_CLIP_ENTRIES; i++) {
         size_t ul = strlen(s_clips[i].code);
-        if (ul && strncmp(s_clips[i].code, number, (n < ul) ? n : ul) == 0) return HOME_CLASH_MSG;
+        if (ul && strncmp(s_clips[i].code, number, (n < ul) ? n : ul) == 0)
+            return home_clash(s_clips[i].code, clip_label(&s_clips[i]));
     }
     for (int i = 0; i < DIALPLAN_MAX_PIN_ACTIONS; i++) {
         size_t pl = strlen(s_pin_actions[i].code);
-        if (pl && strncmp(s_pin_actions[i].code, number, (n < pl) ? n : pl) == 0) return HOME_CLASH_MSG;
+        if (pl && strncmp(s_pin_actions[i].code, number, (n < pl) ? n : pl) == 0)
+            return home_clash(s_pin_actions[i].code, s_pin_actions[i].desc[0] ? s_pin_actions[i].desc : "pin output");
     }
     if (extra_conflicts(number, -1))
         return "Clashes with a phrase list's code or a scavenger hunt answer (Settings -> Games)";
@@ -1429,8 +1468,15 @@ const char *dialplan_sip_prefix_problem(const char *prefix)
     if (prefix[0] == DIALPLAN_BT_PREFIX && board_hw_config_get().has_bt_module)
         return "Can't start with 9 on a board with Bluetooth (it dials out with 9)";
     if (prefix[0] == '0') return "Can't start with 0 (that's the operator)";
-    if (code_conflicts_core(prefix, -1, -1, -1))
-        return "Shares its start with one of this phone's dial codes: change that code, or pick another prefix";
+    if (n == 1 && prefix[0] >= '6' && prefix[0] <= '9')
+        return "6 to 9 alone are kept for the system (board numbers, settings codes, Bluetooth): "
+               "use 1 to 5, or more digits";
+    if (code_conflicts_core(prefix, -1, -1, -1)) {
+        static char msg[200];
+        snprintf(msg, sizeof(msg), "Blocked by %s: change it in Settings -> Dial Codes, or pick another prefix",
+                 s_clash);
+        return msg;
+    }
     return NULL;
 }
 

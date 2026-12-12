@@ -171,11 +171,20 @@ uint32_t dialplan_wait_ms(const dialplan_collector_t *c);
 #define DIALPLAN_SIP_DIGITS_MAX     12
 const char *dialplan_sip_prefix(void);
 uint8_t     dialplan_sip_digits(void);
-/* Why `prefix` can't be the SIP prefix, in words, or NULL if it can. */
+/* Why `prefix` can't be the SIP prefix, in words, or NULL if it can. A
+ * one-digit prefix can't be 0 (operator) or 6-9 (kept for the system:
+ * board-to-board numbers, settings codes, Bluetooth dial-out). */
 const char *dialplan_sip_prefix_problem(const char *prefix);
+
 /* ESP_ERR_INVALID_ARG for a prefix dialplan_sip_prefix_problem() refuses or
  * digits over DIALPLAN_SIP_DIGITS_MAX. */
 esp_err_t   dialplan_sip_set(const char *prefix, int digits);
+
+/* After a code was refused as a conflict (ESP_ERR_INVALID_STATE from the
+ * dialplan_*_set and _check calls): what it ran into, e.g. "dial code 1212
+ * (Weather report)". "" when the last check found nothing. Web server task
+ * only: the next check overwrites it. */
+const char *dialplan_conflict_text(void);
 
 /* ---- Introspection (web UI / bring-up) ----
  * Reflects the same table dialplan_feed()/dialplan_timeout() actually match

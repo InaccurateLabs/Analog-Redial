@@ -49,7 +49,10 @@ By default a number that starts with the **SIP prefix**, `555`, goes to the
 server without it: `555` + a 4-digit extension, 7 digits in all, dialed the
 instant the 7th digit lands (`5551005` calls extension `1005`). Both are set
 under **Settings → VOIP → Dialing mode**: the prefix can be 1-7 of 0-9 and `*`
-(it can't share its start with one of the board's dial codes), and with
+(it can't share its start with one of the board's dial codes, and the refusal
+names the code in the way; a one-digit prefix must be 1-5, since 0 is the
+operator and 6-9 are kept for board-to-board numbers, settings codes and
+Bluetooth dial-out), and with
 **Digits after the SIP prefix** at 0 a number of any length goes after the
 pause or `#`. Pick a numbering scheme for your own extensions (e.g.
 `1000`, `1001`, `1002`, ...) and keep a note of which numbers are in use on
