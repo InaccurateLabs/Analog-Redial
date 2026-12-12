@@ -170,7 +170,7 @@ static const char *code_clash_text(void)
 {
     static char msg[160];
     const char *what = dialplan_conflict_text();
-    if (what[0]) snprintf(msg, sizeof(msg), "that code clashes with %s", what);
+    if (what[0]) snprintf(msg, sizeof(msg), "%c%s uses it", toupper((unsigned char)what[0]), what + 1);
     else strlcpy(msg, "that code conflicts with an existing one", sizeof(msg));
     return msg;
 }
