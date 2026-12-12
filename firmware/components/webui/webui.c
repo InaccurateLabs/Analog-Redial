@@ -4264,10 +4264,14 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
     }
     off = appendf(buf, cap, off, "<tr class=\"grp\"><td colspan=\"%d\">%s</td></tr>",
                   ncol, i18n_str("dialcodes.group_builtin", "Built-in"));
+    /* A built-in this board can't use right now still holds its code (so a new
+     * code or the SIP prefix can't take it), so it can always be edited. */
     for (size_t i = 0; i < nfx && (size_t)off < cap; i++) {
         const char *note = "";
         bool usable = fx[i].available;
-        if (!fx[i].available && lines < 2) note = "calls this board's other phone: needs a two-line board";
+        bool weather = !strcmp(fx[i].info.default_code, "1212");
+        if (!fx[i].available && weather) note = "off: set it up in Weather report below";
+        else if (!fx[i].available && lines < 2) note = "calls this board's other phone: needs a two-line board";
         else if (!fx[i].available) note = "not available on this board";
         else if (!fx[i].info.implemented) note = "not working yet";
         bool changed = strcmp(fx[i].info.code, fx[i].info.default_code) != 0;
@@ -4284,7 +4288,7 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
             fx[i].info.code, was, edesc,
             note[0] ? "<span class=\"fn\">" : "", note, note[0] ? "</span>" : "",
             free_cell(fc, sizeof(fc), fx[i].info.code, ppfree, fx[i].info.group != DIALPLAN_GROUP_CALLS, allfree),
-            fx[i].info.default_code, fx[i].info.code, edesc, usable ? "" : " disabled",
+            fx[i].info.default_code, fx[i].info.code, edesc, "",
             i18n_str("dialcodes.edit", "edit"));
     }
 
