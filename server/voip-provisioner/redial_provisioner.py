@@ -95,8 +95,6 @@ DEFAULT_CONFIG = {
     # Text-to-speech (redial_tts.py, installed with install.sh --with-tts). "" = off.
     "tts_url": "",
     "tts_max_chars": 500,
-    "tts_per_hour": 40,     # renders per board (or per key, for key-signed requests);
-    "tts_per_day": 120,     # answers from the TTS cache don't count
     "keys": [],
 }
 
@@ -243,7 +241,6 @@ class Service:
         self.cfg = load_config(config_path)
         self.nonces = {}
         self.rate = {}
-        self.tts_log = {}
         self.tts_voice = ("", 0.0)   # (voice the TTS service reports, when we asked)
         self.lock = threading.Lock()
 
@@ -485,28 +482,12 @@ class Service:
             key_id = self.board_key_id(kind, name, st)
         if not self.key_entry(key_id):
             raise ApiError(403, "key_revoked", "This board's key no longer exists")
-        who = "%s:%s" % auth
-        now = time.time()
-        with self.lock:
-            log = [t for t in self.tts_log.get(who, []) if now - t < 86400]
-            if (len(log) >= self.cfg["tts_per_day"] or
-                    sum(1 for t in log if now - t < 3600) >= self.cfg["tts_per_hour"]):
-                raise ApiError(429, "tts_quota", "This board has made a lot of prompts recently; "
-                               "try again later")
-            log.append(now)
-            self.tts_log[who] = log
         req = urllib.request.Request(url.rstrip("/") + "/synthesize",
                                      data=json.dumps({"text": text}).encode(),
                                      headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 wav = r.read(4 * 1024 * 1024)
-                cached = r.headers.get("X-Redial-Cache") == "hit"
-            if cached:   # nothing was rendered: give the quota back
-                with self.lock:
-                    log = self.tts_log.get(who, [])
-                    if now in log:
-                        log.remove(now)
         except urllib.error.HTTPError as e:
             try:
                 msg = json.loads(e.read()).get("message") or "Rendering failed"

@@ -82,8 +82,9 @@ answering-machine greeting) then has a **Generate on server** button. The
 audio comes back as 8 kHz mu-law WAV, trimmed and levelled, and is saved on
 the board.
 
-Limits, in `config.json`: `tts_max_chars` (500), and per board `tts_per_hour`
-(20) and `tts_per_day` (60). The same text again is served from a cache.
+One limit, in `config.json`: `tts_max_chars` (500 characters per request).
+There's no cap on how many a board makes. The same text again is served from
+a cache.
 
 ## Managing it
 
@@ -160,7 +161,7 @@ with `sig = HMAC-SHA256(secret, METHOD\nPATH\nts\nnonce\nhex(SHA-256(body)))`.
 | `POST /api/v1/register` `{board_id, board_name, line, number}` | key or board | SIP `username`, `password`, `sip_server`; plus `board_token` when signed with a key |
 | `POST /api/v1/release` `{line}` | board | numbers released |
 | `POST /api/v1/status` `{}` | key or board | the key's number range (`number_min`, `number_max`), and for a board the numbers it holds; `tts` says whether text-to-speech is set up |
-| `POST /api/v1/tts` `{text}` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_quota`, `bad_text`) |
+| `POST /api/v1/tts` `{text}` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`) |
 
 Errors come back as `{"error": "<code>", "message": "<readable text>"}`.
 

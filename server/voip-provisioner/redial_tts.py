@@ -6,7 +6,7 @@ af_sarah), as the WAV a board plays best: 8 kHz mono 8-bit mu-law, trimmed
 of leading and trailing silence, peak just under full scale.
 
 It listens on 127.0.0.1 only. Boards never talk to it directly: the
-provisioner (redial_provisioner.py) authenticates them, applies the quota and
+provisioner (redial_provisioner.py) authenticates them and
 forwards POST /api/v1/tts here. Runs in its own virtual environment
 (kokoro-onnx, numpy, soundfile), installed by `install.sh --with-tts`.
 

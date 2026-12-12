@@ -159,7 +159,7 @@ class ProvisionerTest(unittest.TestCase):
         with urllib.request.urlopen(self.url + "/api/v1/info") as r:
             self.assertFalse(json.load(r)["tts"])
 
-    def test_tts_returns_audio_and_enforces_limits(self):
+    def test_tts_returns_audio_and_checks_text(self):
         seen = self.fake_tts()
         status, ctype, body = self.post_raw("/api/v1/tts", {"text": "  Leave a   message. "})
         self.assertEqual((status, ctype, body), (200, "audio/wav", b"RIFFLeave a message."))
@@ -170,21 +170,13 @@ class ProvisionerTest(unittest.TestCase):
         self.assertEqual((status, json.loads(body)["error"]), (400, "bad_text"))
         status, _, body = self.post_raw("/api/v1/tts", {"text": "fail"})
         self.assertEqual((status, json.loads(body)["message"]), (400, "no audio"))
+        for i in range(30):   # no cap on how many a board makes
+            self.assertEqual(self.post_raw("/api/v1/tts", {"text": "phrase %d" % i})[0], 200)
 
-        self.set_cfg(tts_per_hour=3)   # 2 counted so far (the over-long text was refused first)
-        self.assertEqual(self.post_raw("/api/v1/tts", {"text": "one more"})[0], 200)
-        status, _, body = self.post_raw("/api/v1/tts", {"text": "too many"})
-        self.assertEqual((status, json.loads(body)["error"]), (429, "tts_quota"))
-
-    def test_tts_cache_hits_are_free_and_voice_is_reported(self):
+    def test_tts_voice_is_reported(self):
         self.fake_tts()
         with urllib.request.urlopen(self.url + "/api/v1/info") as r:
             self.assertEqual(json.load(r)["tts_voice"], "af_sarah")
-        self.set_cfg(tts_per_hour=1)
-        for _ in range(3):
-            self.assertEqual(self.post_raw("/api/v1/tts", {"text": "cached digit"})[0], 200)
-        self.assertEqual(self.post_raw("/api/v1/tts", {"text": "fresh"})[0], 200)
-        self.assertEqual(self.post_raw("/api/v1/tts", {"text": "fresh again"})[0], 429)
 
     def test_tts_board_token_and_revoked_key(self):
         self.fake_tts()

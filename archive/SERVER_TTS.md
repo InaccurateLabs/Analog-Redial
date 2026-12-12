@@ -38,7 +38,7 @@ off one board.
 ## Limits
 
 - Text up to 500 characters; control characters dropped.
-- Quota per board (or per key): 20 renders an hour, 60 a day (config).
+- No cap on how many renders a board makes.
 - One render at a time; the TTS service is single-threaded, so requests queue.
 - Cache keyed by voice and text: the same text again is free.
 - The provisioner's existing rate limit and bad-signature lockout still apply.
