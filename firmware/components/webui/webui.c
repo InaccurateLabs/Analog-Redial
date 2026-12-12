@@ -4053,6 +4053,24 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
                  "or can't be read. Removed codes that came with the board come back after a "
                  "factory reset."));
 
+    /* SIP pass-through lines send their digits to the server: these codes are
+     * only reachable through the line's local codes prefix. */
+    for (int l = 0; l < lines && l < 2; l++) {
+        voip_pt_cfg_t pt = voip_pt_get(l);
+        if (!pt.server_dials || !voip_is_enabled()) continue;
+        if (pt.escape[0]) {
+            off = appendf(buf, cap, off,
+                "<p class=\"warn-text\">Line %d sends dialed numbers to the server. Dial <b>%s</b> "
+                "first to use these codes.</p>", l + 1, pt.escape);
+        } else {
+            off = appendf(buf, cap, off,
+                "<p class=\"warn-text\">Line %d sends dialed numbers to the server, so these codes "
+                "can't be dialed from it. Set a local codes prefix under "
+                "<a href=\"/settings?tab=voip#dialmode\">Settings &rarr; VOIP &rarr; Dialing mode</a> "
+                "to reach them.</p>", l + 1);
+        }
+    }
+
     /* Names of the audio files on the board, to pick from in the edit box. */
     {
         storage_entry_t *names = malloc(STORAGE_LIST_MAX * sizeof(storage_entry_t));
@@ -4678,6 +4696,67 @@ static esp_err_t home_refresh_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=voip#homepeers");
 }
 
+/* The last /voip_pt save's result, shown once on the Dialing mode card. */
+static char s_pt_msg[VOIP_PROV_MSG_LEN];
+static bool s_pt_ok;
+
+/* SIP pass-through: per line, whether this board or the SIP server handles
+ * dialed numbers (voip.h's voip_pt_get()), and the board-wide fallback. */
+static int append_dialing_mode_card(char *buf, size_t cap, int off)
+{
+    int nl = (board_hw_config_get().num_lines > 1 || voip_user(1)[0]) ? 2 : 1;
+    off = appendf(buf, cap, off,
+        "<div class=\"card wide\" id=\"dialmode\"><h2>Dialing mode</h2>"
+        "<p class=\"hint\">With <b>This phone</b> (the default) the board plays dial tone and "
+        "matches every number itself; only 555 + an extension goes to the SIP server. With "
+        "<b>The server</b>, lifting the handset calls the server's dial tone extension and every "
+        "digit goes to the server, which plays dial tone and places the call (Asterisk "
+        "<code>DISA()</code>; the provisioner's <code>--passthrough</code> option sets it up). "
+        "The board's own dial codes are then reached by dialing the local codes prefix first. "
+        "Changes apply from the next time the handset is lifted.</p>");
+    if (payphone_enabled())
+        off = appendf(buf, cap, off,
+            "<p class=\"warn-text\">Payphone mode is on, so dialing stays on this phone: the "
+            "server can't see the coins.</p>");
+    off = appendf(buf, cap, off, "<form method=\"POST\" action=\"/voip_pt\" class=\"settings-form\">");
+    for (int l = 0; l < nl; l++) {
+        voip_pt_cfg_t c = voip_pt_get(l);
+        char st[200];
+        html_escape(telephony_pt_status(l), st, sizeof(st));
+        off = appendf(buf, cap, off,
+            "<p><b>Line %d</b></p>"
+            "<label title=\"This phone: the board's own dial plan. The server: Asterisk gives dial "
+            "tone and collects the number. Needs VoIP on and a number for this line.\">"
+            "Who handles dialed numbers <select name=\"mode%d\">"
+            "<option value=\"local\"%s>This phone</option>"
+            "<option value=\"server\"%s>The server</option></select></label>"
+            "<label title=\"The extension on the server that answers with dial tone. Letters, "
+            "digits, - and _, up to 31.\">Dial tone extension "
+            "<input name=\"hot%d\" value=\"%s\" maxlength=\"31\" pattern=\"[A-Za-z0-9_\\-]{1,31}\"></label>"
+            "<label title=\"Dial this first to use the board's own dial codes. Up to 7 of 0-9, * and #. "
+            "Touch-tone phones can use **; a rotary phone needs digits, and 11 works in North "
+            "America, where no number starts with 1-1. It must not start the way a number your "
+            "server uses does: the board can't check that.\">Local codes prefix "
+            "<input name=\"esc%d\" value=\"%s\" maxlength=\"7\" pattern=\"[0-9*#]{0,7}\" "
+            "placeholder=\"none\" inputmode=\"tel\"></label>"
+            "<div class=\"statusrow\"><span class=\"label\">Last server dial tone</span><span>%s</span></div>",
+            l + 1, l, c.server_dials ? "" : " selected", c.server_dials ? " selected" : "",
+            l, c.hotline, l, c.escape, st[0] ? st : "&mdash;");
+    }
+    off = appendf(buf, cap, off,
+        "<label title=\"When the server can't give dial tone (line not registered, no answer "
+        "within 3 s, an error), play this phone's own dial tone and use its dial codes. Off: play "
+        "reorder instead.\"><input type=\"checkbox\" name=\"fallback\" value=\"1\"%s> "
+        "Use local dialing when the server is unreachable</label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>",
+        voip_pt_fallback() ? " checked" : "");
+    if (s_pt_msg[0]) {
+        off = append_prov_result(buf, cap, off, "dialmoderesult", s_pt_ok, s_pt_msg);
+        s_pt_msg[0] = '\0';
+    }
+    return appendf(buf, cap, off, "</form></div>");
+}
+
 static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, const char *result,
                             const char *created, const char *createresult)
 {
@@ -4731,6 +4810,8 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
             r1 ? "on" : "off", r1 ? i18n_str("voip.registered", "registered") : i18n_str("voip.not_registered", "not registered"));
     }
     off = appendf(buf, cap, off, "</div>");
+
+    if (voip_is_enabled()) off = append_dialing_mode_card(buf, cap, off);
 
     /* The on/off switch is the bar at the top of the tab; the settings below
      * stay editable either way and persist in NVS. */
@@ -9854,6 +9935,59 @@ static esp_err_t voip_set_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=voip");
 }
 
+/* POST /voip_pt -- the Dialing mode card: mode0/hot0/esc0[/mode1/hot1/esc1]
+ * and fallback=1 (checkbox). Nothing is saved unless every line's values are
+ * good. Applies from the next off-hook. */
+static esp_err_t voip_pt_handler(httpd_req_t *req)
+{
+    char body[512];
+    READ_FORM_OR_RETURN(req, body);
+    int nl = (board_hw_config_get().num_lines > 1 || voip_user(1)[0]) ? 2 : 1;
+    voip_pt_cfg_t cfg[2];
+    const char *err = NULL;
+    for (int l = 0; l < nl && !err; l++) {
+        char key[8], mode[12] = "", hot[48] = "", esc[16] = "";
+        snprintf(key, sizeof(key), "mode%d", l); form_field(body, key, mode, sizeof(mode));
+        snprintf(key, sizeof(key), "hot%d", l);  form_field(body, key, hot, sizeof(hot));
+        snprintf(key, sizeof(key), "esc%d", l);  form_field(body, key, esc, sizeof(esc));
+        cfg[l] = voip_pt_get(l);
+        cfg[l].server_dials = strcmp(mode, "server") == 0;
+        if (!hot[0]) strlcpy(hot, "dialtone", sizeof(hot));
+        if (!voip_pt_hotline_valid(hot)) {
+            err = "The dial tone extension takes 1 to 31 letters, digits, - and _.";
+        } else if (!voip_pt_escape_valid(esc)) {
+            err = "The local codes prefix takes up to 7 of 0-9, * and #.";
+        } else if (cfg[l].server_dials && payphone_enabled()) {
+            err = "Payphone mode is on: dialing has to stay on this phone.";
+        } else if (cfg[l].server_dials && !voip_user(l)[0]) {
+            err = l ? "Line 2 has no number on the SIP server yet: set one first."
+                    : "Line 1 has no number on the SIP server yet: set one first.";
+        } else {
+            strlcpy(cfg[l].hotline, hot, sizeof(cfg[l].hotline));
+            strlcpy(cfg[l].escape, esc, sizeof(cfg[l].escape));
+        }
+    }
+    if (err) {
+        s_pt_ok = false;
+        strlcpy(s_pt_msg, err, sizeof(s_pt_msg));
+        return redirect_to(req, "/settings?tab=voip#dialmode");
+    }
+    esp_err_t e = ESP_OK;
+    for (int l = 0; l < nl && e == ESP_OK; l++) e = voip_pt_set(l, &cfg[l]);
+    char fb[4] = "";
+    form_field(body, "fallback", fb, sizeof(fb));
+    if (e == ESP_OK) e = voip_pt_set_fallback(fb[0] == '1');
+    s_pt_ok = e == ESP_OK;
+    if (s_pt_ok) {
+        strlcpy(s_pt_msg, "Saved. Lift the handset to use it.", sizeof(s_pt_msg));
+        activity_log("Dialing mode: line 1 %s%s", cfg[0].server_dials ? "server" : "this phone",
+                     nl > 1 ? (cfg[1].server_dials ? ", line 2 server" : ", line 2 this phone") : "");
+    } else {
+        snprintf(s_pt_msg, sizeof(s_pt_msg), "Couldn't save: %s", esp_err_to_name(e));
+    }
+    return redirect_to(req, "/settings?tab=voip#dialmode");
+}
+
 /* POST /voip_check -- form body number=..&server=.. . `server` comes from
  * the Check form's hidden field, kept in sync with whatever's currently
  * typed in the Save form's server field (voipSyncCheckServer() in
@@ -11969,7 +12103,7 @@ static esp_err_t aec_measure_handler(httpd_req_t *req)
     const char *why = NULL;
     if (tst == TEL_IDLE) why = "onhook";
     else if (tst == TEL_INCALL || tst == TEL_RINGING || tst == TEL_RINGBACK ||
-             tst == TEL_BT_PASSTHROUGH) why = "incall";
+             tst == TEL_BT_PASSTHROUGH || tst == TEL_PT_CONNECTING) why = "incall";
     if (why) {
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, why[0] == 'o' ? "{\"ok\":false,\"hits\":0,\"attempts\":0,\"reason\":\"onhook\"}"
@@ -14760,6 +14894,7 @@ esp_err_t webui_start(void)
         { .uri = "/selftest_answer",         .method = HTTP_POST, .handler = selftest_answer_handler },
         { .uri = "/selftest_save",           .method = HTTP_POST, .handler = selftest_save_handler },
         { .uri = "/voip_set",               .method = HTTP_POST, .handler = voip_set_handler },
+        { .uri = "/voip_pt",                .method = HTTP_POST, .handler = voip_pt_handler },
         { .uri = "/voip_check",             .method = HTTP_POST, .handler = voip_check_handler },
         { .uri = "/voip_prov_config",       .method = HTTP_POST, .handler = voip_prov_config_handler },
         { .uri = "/voip_prov_find",         .method = HTTP_POST, .handler = voip_prov_find_handler },

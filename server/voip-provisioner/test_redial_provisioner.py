@@ -298,6 +298,56 @@ class ProvisionerTest(unittest.TestCase):
         status, out = self.post("/api/v1/check", {"number": "1005"}, sig="00" * 32)
         self.assertEqual((status, out["error"]), (429, "rate_limited"))
 
+    def test_passthrough_off_by_default(self):
+        self.register("1005")
+        ext = self.read("extensions_redial.conf")
+        self.assertIn("exten => 1005,1,Dial(PJSIP/1005,30)\n same => n,Hangup()", ext)
+        self.assertNotIn("DISA", ext)
+        self.assertNotIn("REDIAL_PT", ext)
+        self.assertIn("dtmf_mode=rfc4733", self.read("pjsip_redial.conf"))
+
+    def test_passthrough_regenerate_adds_dial_tone_context(self):
+        self.register("1005")
+        rp.main(["regenerate", "--config", self.cfg_path, "--passthrough"])
+        ext = self.read("extensions_redial.conf")
+        self.assertIn("exten => 1005,1,Dial(PJSIP/1005,30)\n"
+                      ' same => n,GotoIf($["${REDIAL_PT}"="1"]?redial-status,${DIALSTATUS},1)\n'
+                      " same => n,Hangup()", ext)
+        self.assertIn("exten => dialtone,1,Answer()", ext)
+        self.assertIn(" same => n,Set(__REDIAL_PT=1)", ext)
+        self.assertIn(" same => n,DISA(no-password,internal-out)", ext)
+        self.assertIn("[internal-out]\ninclude => internal", ext)
+        self.assertIn("[redial-status]\nexten => BUSY,1,Playtones(busy)", ext)
+        self.assertIn("exten => _[A-Z].,1,Playtones(congestion)", ext)
+
+        rp.main(["regenerate", "--config", self.cfg_path, "--passthrough", "--hotline", "tone-1"])
+        self.assertIn("exten => tone-1,1,Answer()", self.read("extensions_redial.conf"))
+        with self.assertRaises(SystemExit):
+            rp.main(["regenerate", "--config", self.cfg_path, "--passthrough", "--hotline", "bad name"])
+
+    def test_passthrough_from_config_and_server_override(self):
+        with open(self.cfg_path) as f:
+            raw = json.load(f)
+        raw["passthrough_hotline"] = "has space"
+        with open(self.cfg_path, "w") as f:
+            json.dump(raw, f)
+        with self.assertRaises(SystemExit):
+            rp.load_config(self.cfg_path)
+        raw["passthrough_hotline"] = "dialtone"
+        raw["passthrough"] = True
+        with open(self.cfg_path, "w") as f:
+            json.dump(raw, f)
+        self.register("1005")
+        self.assertIn("DISA(no-password,internal-out)", self.read("extensions_redial.conf"))
+
+        # A command-line override outlives the per-request config reload.
+        raw["passthrough"] = False
+        with open(self.cfg_path, "w") as f:
+            json.dump(raw, f)
+        svc = rp.Service(self.cfg_path, {"passthrough": True})
+        svc.reload_config()
+        self.assertTrue(svc.cfg["passthrough"])
+
     def test_admin_commands_share_state_with_the_server(self):
         self.register("1005")
         rp.main(["release", "--config", self.cfg_path, "1005"])

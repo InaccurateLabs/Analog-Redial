@@ -1,5 +1,7 @@
 #include "rtp.h"
+#include "rtp_event.h"
 #include "g711.h"
+#include "dtmf.h"
 #include "audio.h"
 #include "aec.h"
 #include "esp_log.h"
@@ -9,6 +11,7 @@
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "lwip/sockets.h"
 #include <string.h>
 #include <stdlib.h>
@@ -22,6 +25,17 @@ static const char *TAG = "rtp";
 #define DECIM          6            /* 48000 / 8000 */
 #define RTP_HDR_LEN    12
 #define RTP_PT_PCMU    0
+
+/* RFC 4733 digits (see rtp_send_event()): each one is EV_ACTIVE_TICKS event
+ * packets (100 ms), EV_END_TICKS end packets, then EV_GAP_TICKS of plain
+ * audio so back-to-back digits stay distinct. One tick = one 20 ms packet. */
+#define EV_ACTIVE_TICKS 5
+#define EV_END_TICKS    3
+#define EV_GAP_TICKS    3
+#define EV_QUEUE_LEN    16
+#define EV_INBAND_AMP   0.35f   /* in-band fallback burst level (0..1 of full scale) */
+
+typedef enum { EV_IDLE = 0, EV_ACTIVE, EV_END, EV_GAP } ev_phase_t;
 
 typedef struct {
     volatile bool active;
@@ -42,9 +56,93 @@ typedef struct {
     TaskHandle_t rx_task;
     rtp_stats_t  st;           /* counters; written by the tasks, read racily (display only) */
     int64_t      start_us;
+    /* RFC 4733 sender (tx_task only, apart from the queue). event_pt is the
+     * telephone-event payload type the far end offered, -1 for none (then
+     * digits go in-band). The queue is made on the first rtp_start() and kept:
+     * voip_send_dtmf() can race a hang-up, and a queue that's never deleted
+     * can't be used after it's freed. */
+    volatile int event_pt;
+    QueueHandle_t evq;
+    ev_phase_t   ev_phase;
+    uint8_t      ev_tick;
+    uint8_t      ev_code;
+    bool         ev_inband;
+    uint32_t     ev_ts;
+    tone_osc_t   ev_osc;
 } rtp_line_t;
 
-static rtp_line_t s_rtp[AUDIO_NUM_LINES];
+static rtp_line_t s_rtp[AUDIO_NUM_LINES] = {
+    [0 ... AUDIO_NUM_LINES - 1] = { .event_pt = -1, .sock = -1 },
+};
+
+void rtp_set_event_pt(int line, int pt)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES) return;
+    s_rtp[line].event_pt = (pt >= 0 && pt <= 127) ? pt : -1;
+}
+
+esp_err_t rtp_send_event(int line, uint8_t event)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES || event > 15) return ESP_ERR_INVALID_ARG;
+    rtp_line_t *r = &s_rtp[line];
+    if (!r->active || !r->evq) return ESP_ERR_INVALID_STATE;
+    return xQueueSend(r->evq, &event, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+/* One 20 ms tick of the digit sender. Called once per packet with the audio
+ * payload already encoded; either leaves it alone (send audio as usual) or
+ * builds an event packet into evpkt and returns true (send that instead). The
+ * in-band fallback overwrites the audio payload with the tone or silence and
+ * returns false. r->ts is the timestamp this tick's packet carries. */
+static bool event_tick(rtp_line_t *r, uint8_t *payload, uint8_t *evpkt)
+{
+    if (r->ev_phase == EV_IDLE) {
+        uint8_t code;
+        if (!r->evq || xQueueReceive(r->evq, &code, 0) != pdTRUE) return false;
+        r->ev_code = code;
+        r->ev_ts = r->ts;
+        r->ev_tick = 0;
+        r->ev_inband = r->event_pt < 0;
+        if (r->ev_inband) {
+            char key = rtp_event_key(code);
+            if (!key || !dtmf_make_osc(&r->ev_osc, 8000, key, EV_INBAND_AMP)) return false;
+        }
+        r->ev_phase = EV_ACTIVE;
+    }
+
+    switch (r->ev_phase) {
+    case EV_ACTIVE:
+        if (r->ev_inband) {
+            int16_t pcm[SAMPLES_8K];
+            tone_osc_fill(&r->ev_osc, pcm, SAMPLES_8K);
+            for (size_t i = 0; i < SAMPLES_8K; i++) payload[i] = ulaw_encode(pcm[i]);
+        } else {
+            rtp_build_event(evpkt, r->seq, r->ev_ts, r->ssrc, (uint8_t)r->event_pt, r->ev_tick == 0,
+                            r->ev_code, false, RTP_EVENT_VOLUME,
+                            (uint16_t)(SAMPLES_8K * (r->ev_tick + 1)));
+        }
+        if (++r->ev_tick == EV_ACTIVE_TICKS) { r->ev_phase = EV_END; r->ev_tick = 0; }
+        return !r->ev_inband;
+    case EV_END:
+        if (r->ev_inband) {
+            /* In-band: 60 ms of silence after the burst, then back to audio. */
+            for (size_t i = 0; i < SAMPLES_8K; i++) payload[i] = ulaw_encode(0);
+            if (++r->ev_tick == EV_END_TICKS) r->ev_phase = EV_IDLE;
+            return false;
+        }
+        /* Repeated so one lost packet can't leave the digit held down. */
+        rtp_build_event(evpkt, r->seq, r->ev_ts, r->ssrc, (uint8_t)r->event_pt, false,
+                        r->ev_code, true, RTP_EVENT_VOLUME,
+                        (uint16_t)(SAMPLES_8K * EV_ACTIVE_TICKS));
+        if (++r->ev_tick == EV_END_TICKS) { r->ev_phase = EV_GAP; r->ev_tick = 0; }
+        return true;
+    case EV_GAP:
+        if (++r->ev_tick == EV_GAP_TICKS) r->ev_phase = EV_IDLE;
+        return false;
+    default:
+        return false;
+    }
+}
 
 static int wifi_rssi_now(void)
 {
@@ -93,6 +191,7 @@ static void tx_task(void *arg)
     int16_t *in = malloc(SAMPLES_48K * sizeof(int16_t));
     uint8_t *pkt = malloc(RTP_HDR_LEN + SAMPLES_8K);
     int16_t *aec8 = malloc(SAMPLES_8K * sizeof(int16_t));
+    uint8_t evpkt[RTP_EVENT_PKT_LEN];
     if (!in || !pkt || !aec8) { ESP_LOGE(TAG, "line %d tx alloc failed", line); goto out; }
 
     TickType_t next = xTaskGetTickCount();
@@ -131,16 +230,27 @@ static void tx_task(void *arg)
             while (on < SAMPLES_8K) payload[on++] = ulaw_encode(0);
         }
 
-        /* RTP header (RFC 3550): V=2, PT=0 (PCMU) */
-        pkt[0] = 0x80;
-        pkt[1] = RTP_PT_PCMU;              /* M=0 */
-        pkt[2] = r->seq >> 8; pkt[3] = r->seq & 0xFF;
-        pkt[4] = r->ts >> 24; pkt[5] = r->ts >> 16; pkt[6] = r->ts >> 8; pkt[7] = r->ts;
-        pkt[8] = r->ssrc >> 24; pkt[9] = r->ssrc >> 16; pkt[10] = r->ssrc >> 8; pkt[11] = r->ssrc;
+        /* A dialed digit (rtp_send_event()) replaces this tick's audio packet
+         * with an RFC 4733 event packet, or (in-band) its audio with the tone.
+         * Both share this stream's SSRC, sequence counter and clock. */
+        bool is_event = event_tick(r, payload, evpkt);
+        const uint8_t *out = pkt;
+        size_t out_len = RTP_HDR_LEN + SAMPLES_8K;
+        if (is_event) {
+            out = evpkt;
+            out_len = RTP_EVENT_PKT_LEN;
+        } else {
+            /* RTP header (RFC 3550): V=2, PT=0 (PCMU) */
+            pkt[0] = 0x80;
+            pkt[1] = RTP_PT_PCMU;              /* M=0 */
+            pkt[2] = r->seq >> 8; pkt[3] = r->seq & 0xFF;
+            pkt[4] = r->ts >> 24; pkt[5] = r->ts >> 16; pkt[6] = r->ts >> 8; pkt[7] = r->ts;
+            pkt[8] = r->ssrc >> 24; pkt[9] = r->ssrc >> 16; pkt[10] = r->ssrc >> 8; pkt[11] = r->ssrc;
+        }
         r->seq++;
-        r->ts += SAMPLES_8K;
+        r->ts += SAMPLES_8K;   /* every tick, event or not, so audio resumes on time */
 
-        if (sendto(r->sock, pkt, RTP_HDR_LEN + SAMPLES_8K, 0,
+        if (sendto(r->sock, out, out_len, 0,
                    (struct sockaddr *)&r->remote, sizeof(r->remote)) < 0) {
             r->st.tx_send_fail++;
         } else {
@@ -270,6 +380,9 @@ esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
     r->ssrc = esp_random();
     r->dn_acc = 0; r->dn_n = 0;
     r->up_prev = 0; r->up_primed = false;
+    if (!r->evq) r->evq = xQueueCreate(EV_QUEUE_LEN, sizeof(uint8_t));
+    else xQueueReset(r->evq);
+    r->ev_phase = EV_IDLE;
     memset(&r->st, 0, sizeof(r->st));
     r->start_us = esp_timer_get_time();
     r->st.rssi_start = wifi_rssi_now();

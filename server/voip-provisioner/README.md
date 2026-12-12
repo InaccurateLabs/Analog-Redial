@@ -110,6 +110,25 @@ own key: you can then delete one key from `config.json` without affecting
 anyone else. A board keeps the key it enrolled with and can't be moved to
 another key without `revoke-board`.
 
+**SIP pass-through.** For boards whose lines let the server handle dialed
+numbers (Settings → VOIP → Dialing mode), add the dial-tone extension to the
+generated dial plan:
+
+```bash
+$P regenerate $C --passthrough                 # extension "dialtone"
+$P regenerate $C --passthrough --hotline tone  # another name
+```
+
+To keep it on, set `"passthrough": true` (and optionally
+`"passthrough_hotline"`) in `config.json`, or start `serve` with
+`--passthrough`: the service rewrites the files whenever a number changes.
+It adds an extension that answers with `DISA()`, a `<context>-out` context
+DISA dials into, and a `redial-status` context that plays busy or congestion
+to pass-through callers. Trunk patterns you add to `<context>-out` can be
+dialed from every pass-through phone, so limit them. For a server set up
+without the provisioner, see the hand-edit version in
+[VoIP setup](../../docs/voip-setup.md#letting-the-server-handle-dialing-pass-through).
+
 ## How it stays secure
 
 - **Secrets never cross the network.** Every request is signed with

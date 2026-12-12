@@ -60,6 +60,46 @@ bool      voip_call_active(void);
  * implementation maps it to a SIP URI. */
 esp_err_t voip_dial(int line, const char *number);
 
+/* SIP pass-through: call `exten` on the server as is (no 555 stripping; it
+ * may be a name such as "dialtone"). Asterisk answers it with DISA(), plays
+ * dial tone and collects the number from the digits voip_send_dtmf() sends.
+ * Unlike voip_dial(), the call ends (VOIP_EV_CLOSED, voip_last_result() =
+ * VOIP_RESULT_TIMEOUT) if it isn't answered within 3 s. */
+esp_err_t voip_dial_exten(int line, const char *exten);
+
+/* Sends one dialed key ('0'-'9', '*', '#') to the far end of an answered
+ * call, as an RFC 4733 telephone-event (in-band DTMF if the far end offered
+ * none). Queued: returns at once. ESP_ERR_INVALID_STATE with no media up. */
+esp_err_t voip_send_dtmf(int line, char key);
+
+/* How the last outbound call on `line` went: 0 (none yet, or still going),
+ * 200 when answered, the SIP final code it failed with (404, 486, 503 ...),
+ * or one of these. */
+#define VOIP_RESULT_TIMEOUT  (-1)   /* no answer in time; we sent CANCEL */
+#define VOIP_RESULT_NO_MEDIA (-2)   /* answered, but RTP couldn't start */
+int voip_last_result(int line);
+
+/* SIP pass-through settings, per line ("voip" NVS namespace). server_dials
+ * off (the default) is Local mode: the board's dial plan handles every
+ * number. On, lifting the handset calls `hotline` on the server and every
+ * digit goes there, except a call that starts with `escape` ("" = none),
+ * which goes back to the board's own codes. Unlike the server settings these
+ * apply from the next off-hook, no reboot. */
+typedef struct {
+    bool server_dials;
+    char hotline[32];   /* 1-31 of A-Z a-z 0-9 - _ */
+    char escape[8];     /* 0-7 of 0-9 * # */
+} voip_pt_cfg_t;
+voip_pt_cfg_t voip_pt_get(int line);
+esp_err_t     voip_pt_set(int line, const voip_pt_cfg_t *cfg); /* ESP_ERR_INVALID_ARG on a bad value */
+bool          voip_pt_hotline_valid(const char *s);
+bool          voip_pt_escape_valid(const char *s);
+/* When the server can't give dial tone (not registered, no answer, an error),
+ * fall back to the board's own dial tone and codes (true, the default) or play
+ * reorder. Board-wide. */
+bool          voip_pt_fallback(void);
+esp_err_t     voip_pt_set_fallback(bool on);
+
 /* Home-network calls (see voip.c's header comment): call another board's
  * home number at its address, no server involved. */
 esp_err_t voip_dial_local(int line, const char *ip, const char *number);

@@ -14,6 +14,7 @@
 #include "board_config.h"
 #include "tones.h"
 #include "voip.h"
+#include "pt_escape.h"
 #include "homecall.h"
 #include "player.h"
 #include "recorder.h"
@@ -112,6 +113,9 @@ typedef struct {
 } in_evt_t;
 
 #define COIN_Q_MAX 4   /* coins whose clips wait behind the one playing */
+/* SIP pass-through: digits dialed before the server's dial-tone call answers
+ * wait here. 8 covers a 7-digit number plus one. */
+#define PT_BUF_MAX 8
 typedef struct {
     tel_state_t          state;
     dialplan_collector_t coll;
@@ -255,6 +259,16 @@ typedef struct {
     int64_t              rep_until_us;
     char                 rep_clip[STORAGE_MAX_NAME];
     bool                 wifi_setup;       /* 888 was dialled: restart into Wi-Fi setup when its message ends */
+    /* SIP pass-through (voip_pt_get()): this pickup's call is the server's
+     * dial-tone call; the digits waiting for it to answer; the local codes
+     * prefix matcher; reorder after that call ended, which the off-hook alert
+     * follows; and the last dial-tone call's result, for the web UI. */
+    bool                 pt_call;
+    char                 pt_buf[PT_BUF_MAX + 1];
+    uint8_t              pt_n;
+    pt_escape_t          pt_esc;
+    bool                 pt_reorder;
+    char                 pt_status[72];
 } line_t;
 
 static line_t        s_line[NLINES];
@@ -293,6 +307,7 @@ const char *telephony_state_name(tel_state_t s)
         case TEL_TIMER_ENTRY: return "TIMER_ENTRY";
         case TEL_BT_PASSTHROUGH: return "BT_PASSTHROUGH";
         case TEL_COIN_WAIT: return "COIN_WAIT";
+        case TEL_PT_CONNECTING: return "PT_CONNECTING";
         default: return "?";
     }
 }
@@ -304,6 +319,11 @@ tel_state_t telephony_state(int line)
 const char *telephony_last_number(int line)
 {
     return (line >= 0 && line < NLINES) ? s_line[line].last_number : "";
+}
+
+const char *telephony_pt_status(int line)
+{
+    return (line >= 0 && line < NLINES) ? s_line[line].pt_status : "";
 }
 
 const char *telephony_caller_name(int line)
@@ -449,6 +469,10 @@ static void enter_idle(int line)
     audio_tx_silence(line);
     s_line[line].state = TEL_IDLE;
     s_line[line].peer = PEER_NONE;
+    s_line[line].pt_call = false;
+    s_line[line].pt_n = 0;
+    s_line[line].pt_buf[0] = '\0';
+    s_line[line].pt_reorder = false;
     s_line[line].dialing = false;
     s_line[line].dialout_tone = false;
     s_line[line].wrong_msg = 0;
@@ -506,6 +530,10 @@ static void enter_dialtone(int line)
     audio_tx_tone(line, TONE_DIAL);
     s_line[line].state = TEL_DIALTONE;
     s_line[line].peer = PEER_NONE;
+    s_line[line].pt_call = false;
+    s_line[line].pt_n = 0;
+    s_line[line].pt_buf[0] = '\0';
+    s_line[line].pt_reorder = false;
     s_line[line].dialing = false;
     s_line[line].dialout_tone = false;
     s_line[line].tone_return_us = 0;
@@ -2430,9 +2458,169 @@ static void handle_action(int line, const dialplan_action_t *a)
     s_line[line].dialing = false;
 }
 
+/* ---- SIP pass-through (voip.h's voip_pt_get()) ----
+ *
+ * A pass-through line hands the dial plan to the SIP server: lifting the
+ * handset calls the server's dial-tone extension (Asterisk's DISA), and every
+ * digit after that goes there as an RFC 4733 event. The board's own codes are
+ * reached only through the line's local codes prefix (pt_escape.h). If the
+ * server can't give dial tone the line falls back to local dialing, unless
+ * fallback is off. */
+
+static void process_digit(int line, char ch);
+
+static bool pt_line_on(int line)
+{
+    /* Payphone mode gates dial tone on coins, which a server can't see. The
+     * web UI refuses the combination; this covers a payphone turned on later. */
+    return voip_pt_get(line).server_dials && voip_is_enabled() && !payphone_enabled();
+}
+
+/* Reorder after the server call ended: the off-hook alert follows after its
+ * usual dwell, as it does from dial tone. */
+static void pt_play_reorder(int line)
+{
+    play_persistent(line, TONE_REORDER, TEL_REORDER);
+    board_offhook_alert_t roh = board_offhook_alert_get();
+    s_line[line].offhook_alert_at_us =
+        roh.enabled ? esp_timer_get_time() + (int64_t)roh.seconds * 1000000 : 0;
+    s_line[line].pt_reorder = true;
+}
+
+static const char *pt_result_text(int result, char *buf, size_t len)
+{
+    if (result == VOIP_RESULT_TIMEOUT) return "no answer from the server within 3 s";
+    if (result == VOIP_RESULT_NO_MEDIA) return "answered, but the audio couldn't start";
+    if (result > 0) { snprintf(buf, len, "the server answered SIP %d", result); return buf; }
+    return "the call ended before it was answered";
+}
+
+/* The server can't give dial tone: local dial tone and the digits dialed so
+ * far into the local dial plan (fallback on), or reorder. */
+static void pt_fail(int line, const char *why)
+{
+    line_t *L = &s_line[line];
+    char replay[PT_BUF_MAX + PT_ESCAPE_MAX + 1];
+    snprintf(replay, sizeof(replay), "%s%s", L->pt_buf, pt_escape_held(&L->pt_esc));
+    bool fb = voip_pt_fallback();
+    snprintf(L->pt_status, sizeof(L->pt_status), "%s%s", why, fb ? " (used local dialing)" : "");
+    ESP_LOGW(TAG, "line %d: no server dial tone: %s -- %s", line, why, fb ? "local dial tone" : "reorder");
+    activity_log("Line %d: no server dial tone (%s)%s", line, why, fb ? ", using this phone's dial tone" : "");
+    L->pt_call = false;
+    L->peer = PEER_NONE;
+    L->pt_n = 0;
+    L->pt_buf[0] = '\0';
+    if (!fb) {
+        pt_play_reorder(line);
+        return;
+    }
+    enter_dialtone(line);
+    for (const char *p = replay; *p; p++) process_digit(line, *p);
+}
+
+static void pt_start(int line)
+{
+    line_t *L = &s_line[line];
+    voip_pt_cfg_t c = voip_pt_get(line);
+    L->pt_n = 0;
+    L->pt_buf[0] = '\0';
+    L->pt_reorder = false;
+    L->last_number[0] = '\0';
+    pt_escape_init(&L->pt_esc, c.escape);
+    dialplan_collector_reset(&L->coll);
+    L->dialing = false;
+    L->tone_return_us = 0;
+    if (!voip_is_registered(line)) {
+        pt_fail(line, "the line isn't registered");
+        return;
+    }
+    esp_err_t r = voip_dial_exten(line, c.hotline);
+    if (r != ESP_OK) {
+        pt_fail(line, r == ESP_ERR_INVALID_STATE ? "the server isn't reachable" : "the call couldn't be placed");
+        return;
+    }
+    /* Local dial tone covers the INVITE and auth round trips: no dead air. */
+    audio_tx_tone(line, TONE_DIAL);
+    L->state = TEL_PT_CONNECTING;
+    L->peer = PEER_VOIP;
+    L->pt_call = true;
+    ESP_LOGI(TAG, "line %d: calling the server's dial tone '%s'", line, c.hotline);
+}
+
+/* One digit that goes to the server: sent now if the call is up, else held. */
+static void pt_forward(int line, char ch)
+{
+    line_t *L = &s_line[line];
+    size_t ln = strlen(L->last_number);
+    if (ln < sizeof(L->last_number) - 1) { L->last_number[ln] = ch; L->last_number[ln + 1] = '\0'; }
+    if (L->state == TEL_INCALL) {
+        esp_err_t r = voip_send_dtmf(line, ch);
+        if (r != ESP_OK) ESP_LOGW(TAG, "line %d: digit '%c' not sent: %s", line, ch, esp_err_to_name(r));
+    } else if (L->pt_n < PT_BUF_MAX) {
+        L->pt_buf[L->pt_n++] = ch;
+        L->pt_buf[L->pt_n] = '\0';
+    } else {
+        ESP_LOGW(TAG, "line %d: digit '%c' dropped: %d already wait for the server", line, ch, PT_BUF_MAX);
+    }
+}
+
+/* The local codes prefix was dialed: end the server call, board dial tone. */
+static void pt_to_local(int line)
+{
+    ESP_LOGI(TAG, "line %d: local codes prefix -- this phone's dial codes", line);
+    activity_log("Line %d: local codes prefix dialed", line);
+    voip_hangup(line);   /* BYE, or CANCEL if the server hasn't answered yet */
+    s_line[line].pt_call = false;
+    s_line[line].peer = PEER_NONE;
+    s_line[line].last_number[0] = '\0';
+    enter_dialtone(line);
+}
+
+static void pt_digit(int line, char ch)
+{
+    line_t *L = &s_line[line];
+    if (L->state == TEL_PT_CONNECTING) audio_tx_silence(line);   /* dial tone stops on the first digit */
+    char out[PT_ESCAPE_MAX + 2];
+    size_t n = 0;
+    switch (pt_escape_feed(&L->pt_esc, ch, out, &n)) {
+    case PT_ESC_LOCAL:
+        pt_to_local(line);
+        break;
+    case PT_ESC_HOLD:
+        break;
+    case PT_ESC_FORWARD:
+        for (size_t i = 0; i < n; i++) pt_forward(line, out[i]);
+        break;
+    }
+}
+
+/* The server answered the dial-tone call: its audio, then the waiting digits. */
+static void pt_answered(int line)
+{
+    line_t *L = &s_line[line];
+    audio_tx_external(line, true);
+    L->state = TEL_INCALL;
+    strlcpy(L->pt_status, "Server dial tone OK", sizeof(L->pt_status));
+    activity_log("Line %d: server dial tone", line);
+    for (uint8_t i = 0; i < L->pt_n; i++) {
+        esp_err_t r = voip_send_dtmf(line, L->pt_buf[i]);
+        if (r != ESP_OK) ESP_LOGW(TAG, "line %d: held digit '%c' not sent: %s", line, L->pt_buf[i], esp_err_to_name(r));
+    }
+    L->pt_n = 0;
+    L->pt_buf[0] = '\0';
+}
+
 static void process_digit(int line, char ch)
 {
     if (s_monitor_suppress) return; /* pulsemon/tonemon active: don't feed the dial plan */
+
+    /* Pass-through: digits go to the server, not the dial plan or the in-call
+     * voice-effect keys (an IVR needs every key). */
+    if (s_line[line].pt_call &&
+        (s_line[line].state == TEL_PT_CONNECTING || s_line[line].state == TEL_INCALL)) {
+        pt_digit(line, ch);
+        return;
+    }
 
     tel_state_t st = s_line[line].state;
     if (st == TEL_INCALL) {
@@ -2625,6 +2813,13 @@ static void on_offhook(int line)
         play_transient(line, TONE_LOW_POWER, TONE_LOW_POWER_MS, TEL_REORDER, TEL_DIALTONE);
         return;
     }
+    /* SIP pass-through: the server plays dial tone and takes the digits. Not
+     * when the pickup answers the timer or alarm bell, whose message plays on
+     * the board's own dial tone. */
+    if (pt_line_on(line) && !s_line[line].ring_pickup) {
+        pt_start(line);
+        return;
+    }
     /* payphone: a coin first, except when the phone rang for a timer/alarm */
     if (coin_needed(line) && !s_line[line].ring_pickup) enter_coin_wait(line);
     else {
@@ -2782,7 +2977,9 @@ static void fsm_task(void *arg)
                 case IN_BT_CALL:        on_bt_call(e.line, (bt_call_state_t)e.digit); break;
                 case IN_COIN:           on_coin(e.line, (signed char)e.digit, (payphone_src_t)e.kind); break;
                 case IN_VOIP_ANSWERED:
-                    if (s_line[e.line].state == TEL_RINGBACK) {
+                    if (s_line[e.line].state == TEL_PT_CONNECTING && s_line[e.line].pt_call) {
+                        pt_answered(e.line);
+                    } else if (s_line[e.line].state == TEL_RINGBACK) {
                         audio_tx_external(e.line, true);
                         s_line[e.line].state = TEL_INCALL;
                     }
@@ -2795,7 +2992,23 @@ static void fsm_task(void *arg)
                      * is a private extension line, not a PSTN trunk, so
                      * there's no "your call cannot be completed" signal
                      * worth holding up the line for here. */
-                    if (s_line[e.line].peer == PEER_VOIP) {
+                    if (s_line[e.line].pt_call && s_line[e.line].state == TEL_PT_CONNECTING) {
+                        /* The dial-tone call failed or timed out. */
+                        char rb[40];
+                        pt_fail(e.line, pt_result_text(voip_last_result(e.line), rb, sizeof(rb)));
+                    } else if (s_line[e.line].pt_call) {
+                        /* The server hung up a pass-through call (the far end
+                         * hung up, or the number didn't go through). The
+                         * server plays busy or congestion first; here, like
+                         * the phone network, reorder until hang-up -- not
+                         * local dial tone, which would make the line look
+                         * like it was still the server's. */
+                        s_line[e.line].pt_call = false;
+                        s_line[e.line].peer = PEER_NONE;
+                        activity_log("Line %d: server call ended", e.line);
+                        if (line_offhook(e.line)) pt_play_reorder(e.line);
+                        else enter_idle(e.line);
+                    } else if (s_line[e.line].peer == PEER_VOIP) {
                         /* If we were still ringing (incoming call closed --
                          * caller hung up/CANCELed -- before anyone picked
                          * up), the SLIC's bell is only ever silenced by
@@ -3132,7 +3345,8 @@ static void fsm_task(void *arg)
                     coin_prompt(line);
                 }
             }
-            if (s_line[line].state == TEL_DIALTONE &&
+            if ((s_line[line].state == TEL_DIALTONE ||
+                 (s_line[line].state == TEL_REORDER && s_line[line].pt_reorder)) &&
                 s_line[line].offhook_alert_at_us &&
                 now >= s_line[line].offhook_alert_at_us) {
                 s_line[line].offhook_alert_at_us = 0;

@@ -2506,6 +2506,23 @@ static int cmd_sip_hangup(int argc, char **argv)
     return 0;
 }
 
+/* Sends keys into an answered call as RFC 4733 events (in-band if the far end
+ * offered no telephone-event), e.g. to drive a voicemail menu. */
+static int cmd_sip_dtmf(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: sip_dtmf <keys, 0-9 * #> [line]\n"); return 1; }
+    int line = (argc > 2) ? atoi(argv[2]) : 0;
+    for (const char *k = argv[1]; *k; k++) {
+        esp_err_t err = voip_send_dtmf(line, *k);
+        if (err != ESP_OK) {
+            printf("voip_send_dtmf(line=%d, '%c') -> %s\n", line, *k, esp_err_to_name(err));
+            return 1;
+        }
+    }
+    printf("queued %s on line %d\n", argv[1], line);
+    return 0;
+}
+
 /* ---------- microSD ---------- */
 static int cmd_sd_test(int argc, char **argv)
 {
@@ -3421,6 +3438,7 @@ void bringup_console_start(void)
     register_cmd("sip_status", "SIP registration status", cmd_sip_status);
     register_cmd("sip_call", "Test SIP INVITE (signaling only): sip_call <number> [line]", cmd_sip_call);
     register_cmd("sip_hangup", "Hang up a SIP call: sip_hangup [line]", cmd_sip_hangup);
+    register_cmd("sip_dtmf", "Send keys into an answered SIP call (RFC 4733): sip_dtmf <keys> [line]", cmd_sip_dtmf);
     register_cmd("sd_test", "microSD: mount (if needed), print card info, write/read/verify", cmd_sd_test);
     register_cmd("bm64_test", "Raw BM64 UART ping: bm64_test [timeout_ms, default 2000] [baud, default 115200] -- disable bt_companion first", cmd_bm64_test);
     register_cmd("bm64_addr", "Read BM64's own Bluetooth MAC address: bm64_addr [timeout_ms, default 2000] -- disable bt_companion first", cmd_bm64_addr);
