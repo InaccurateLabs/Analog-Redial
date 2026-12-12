@@ -164,6 +164,17 @@ static bool read_form_body(httpd_req_t *req, char *buf, size_t cap);
 
 /* ---- small shared helpers ---- */
 
+/* The words for a dial code refused as a conflict: what it ran into
+ * (dialplan_conflict_text()). Valid until the next call. */
+static const char *code_clash_text(void)
+{
+    static char msg[160];
+    const char *what = dialplan_conflict_text();
+    if (what[0]) snprintf(msg, sizeof(msg), "that code clashes with %s", what);
+    else strlcpy(msg, "that code conflicts with an existing one", sizeof(msg));
+    return msg;
+}
+
 /* Appends printf-style text at buf+off and returns the new offset, exactly
  * like `off += snprintf(...)`: the return keeps growing past cap when the
  * text doesn't fit, which is how page builders notice they need a bigger
@@ -4784,7 +4795,7 @@ static esp_err_t home_refresh_handler(httpd_req_t *req)
 }
 
 /* The last /voip_pt save's result, shown once on the Dialing mode card. */
-static char s_pt_msg[VOIP_PROV_MSG_LEN];
+static char s_pt_msg[256];
 static bool s_pt_ok;
 
 /* Dialing: per line, how dialed numbers reach the SIP server (voip.h's
@@ -4843,7 +4854,8 @@ static int append_dialing_mode_card(char *buf, size_t cap, int off)
     off = appendf(buf, cap, off,
         "<p><b>All lines</b></p>"
         "<label title=\"Phone codes first: a number starting with this goes to the server. 1 to 7 "
-        "of 0-9 and *; it can't share its start with one of this phone's dial codes.\">SIP prefix "
+        "of 0-9 and *; it can't share its start with one of this phone's dial codes. One digit: 1 to "
+        "5 (0 is the operator; 6 to 9 are kept for the system).\">SIP prefix "
         "<input name=\"sippfx\" value=\"%s\" maxlength=\"7\" pattern=\"[0-9*]{1,7}\" "
         "inputmode=\"tel\" required></label>"
         "<label title=\"How many digits follow the SIP prefix: the call goes as soon as they're "
@@ -10173,7 +10185,7 @@ static esp_err_t voip_pt_handler(httpd_req_t *req)
     int nl = (board_hw_config_get().num_lines > 1 || voip_user(1)[0]) ? 2 : 1;
     voip_pt_cfg_t cfg[2];
     const char *err = NULL;
-    static char errbuf[96];
+    static char errbuf[240];
     for (int l = 0; l < nl && !err; l++) {
         char key[8], mode[12] = "", hot[48] = "", esc[16] = "";
         snprintf(key, sizeof(key), "mode%d", l); form_field(body, key, mode, sizeof(mode));
@@ -12723,7 +12735,7 @@ static esp_err_t dialcode_set_code_handler(httpd_req_t *req)
     if (err != ESP_OK) {
         const char *why =
             (err == ESP_ERR_INVALID_ARG)   ? "code must be 2-10 digits, * or #" :
-            (err == ESP_ERR_INVALID_STATE) ? "that code conflicts with an existing one" :
+            (err == ESP_ERR_INVALID_STATE) ? code_clash_text() :
             (err == ESP_ERR_NOT_FOUND)     ? "code not found" : esp_err_to_name(err);
         ESP_LOGW(TAG, "dialcode_set_code '%s' -> '%s' failed: %s", old_code, new_code, why);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, why);
@@ -12799,8 +12811,7 @@ static esp_err_t fixed_code_set_handler(httpd_req_t *req)
     if (err != ESP_OK) {
         const char *why =
             (err == ESP_ERR_INVALID_ARG)   ? "code must be 2-10 digits, * or #" :
-            (err == ESP_ERR_INVALID_STATE) ? "that code conflicts with an existing one "
-                                             "(the same code, or one starts with the other)" :
+            (err == ESP_ERR_INVALID_STATE) ? code_clash_text() :
             (err == ESP_ERR_NOT_FOUND)     ? "no such built-in code" : esp_err_to_name(err);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, why);
         return ESP_OK;
@@ -12828,9 +12839,7 @@ static esp_err_t pin_action_set_handler(httpd_req_t *req)
     }
     esp_err_t err = dialplan_pin_set(code, gpio, secs, desc);
     if (err == ESP_ERR_INVALID_STATE) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-            "That code overlaps another dial code (a code can't be the start of another, "
-            "or start with 9 or the SIP prefix).");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, code_clash_text());
         return ESP_OK;
     }
     if (err != ESP_OK) {
@@ -12918,8 +12927,7 @@ static esp_err_t ha_code_set_handler(httpd_req_t *req)
     esp_err_t err = dialplan_pin_set(code, DIALPLAN_PIN_NONE, 0, desc);
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-            err == ESP_ERR_INVALID_STATE ? "That code overlaps another dial code (a code can't be "
-                                           "the start of another, or start with 9 or the SIP prefix)."
+            err == ESP_ERR_INVALID_STATE ? code_clash_text()
           : err == ESP_ERR_NO_MEM        ? "All slots are used (pin outputs and Home Assistant codes share them)."
                                          : "The code must be 2 to 6 digits.");
         return ESP_OK;
@@ -14078,7 +14086,7 @@ static esp_err_t dialcode_upload_handler(httpd_req_t *req)
                 esp_err_t cerr = dialplan_clip_check_new(new_code);
                 if (cerr != ESP_OK) {
                     err_msg = (cerr == ESP_ERR_INVALID_ARG) ? "code must be 2-10 digits, * or #" :
-                              (cerr == ESP_ERR_INVALID_STATE) ? "that code conflicts with an existing one" :
+                              (cerr == ESP_ERR_INVALID_STATE) ? code_clash_text() :
                               "dial code limit reached";
                     break;
                 }
@@ -14154,7 +14162,7 @@ static esp_err_t dialcode_upload_handler(httpd_req_t *req)
                      * leave the file in storage; report the failure rather
                      * than silently dropping it. */
                     err_msg = (aerr == ESP_ERR_INVALID_ARG) ? "code must be 2-10 digits, * or #" :
-                              (aerr == ESP_ERR_INVALID_STATE) ? "that code conflicts with an existing one" :
+                              (aerr == ESP_ERR_INVALID_STATE) ? code_clash_text() :
                               "dial code limit reached";
                     break;
                 }
