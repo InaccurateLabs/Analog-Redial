@@ -16,20 +16,21 @@ has your VoIP server speak it.
   speech ([VoIP provisioner](https://github.com/InaccurateLabs/Analog-Redial/blob/main/server/voip-provisioner/README.md),
   installed with `--with-tts`), and the board set up with it on its **VOIP**
   tab.
-- **For clues that ring another phone:** a second board on the same network,
-  or the second line of a two-line board. Each phone's board-to-board number is
-  on its **Settings → VOIP** tab, and every board in the hunt needs firmware
-  with the scavenger hunt.
+- **For a hunt over several phones:** the other boards on the same network (or
+  the second line of a two-line board), each with firmware that has the
+  scavenger hunt. They don't need text-to-speech: they get the audio from the
+  board the hunt is set up on.
 
 ## How a hunt works
 
-A hunt is a list of clues. Each clue has three parts:
+A hunt is a list of clues. Each clue has four parts:
 
 | Part | What it does |
 |---|---|
 | **The clue says** | The words the phone speaks. Up to 240 characters. |
 | **Number to dial** (optional) | Dialling this number plays the clue. Usually it's the answer to the clue before. |
-| **Then ring this phone** (optional) | After this clue plays, that phone rings, and whoever answers hears the **next** clue in the list. |
+| **Dial it on** | Which phone the number works on: this phone, another phone on the network (listed by name), or any phone in the hunt. |
+| **Then ring this phone** (optional) | After this clue plays, that phone rings, and whoever answers hears the **next** clue in the list. Pick it from the list of phones. |
 
 So each clue is reached one of two ways: by **dialling its number**, or by
 **the ring** that the clue before it sets off. A clue reached by a ring doesn't
@@ -57,7 +58,33 @@ timer, check the weather or call another phone between clues. Only 0 changes,
 if the first clue uses it, and only while the hunt is on.
 
 **Start over now** puts the hunt back at the first clue. **Found so far**
-shows how far the players are.
+shows how far the players are. **Delete all clues** empties the hunt.
+
+## A hunt on several phones
+
+Set the whole hunt up on one phone, the main one. The others only need to be
+switched on and on the same network: they appear by name in each clue's
+**Dial it on** and **Then ring** lists.
+
+1. For each clue, pick the phone its number is dialled on. "The garage phone,
+   dial 1234" is **Number to dial** 1234, **Dial it on** garage.
+2. Press **Send to the other phones** on the **Phones in this hunt** card. It
+   lists every phone the clues name, and after a few seconds says how each one
+   got on ("got it: 2 clues dialled there, 3 audio files fetched"). Press
+   **Refresh** to see the latest.
+3. After changing a clue, send again. The card says "Changed since it was last
+   sent" until you do.
+
+Each phone gets the whole hunt and the audio of the clues it plays. From then
+on the phones share their progress: a clue found on one counts on all of them,
+so **Clues in order** works across the house, and **Start over now** on any
+phone starts them all over. Turning the hunt on or off on the main phone does
+the same on the others, without sending again.
+
+On the other phones the Games page shows the hunt read-only: which clues are
+dialled there, which ones ring there, and a link to the main phone. **Leave
+this hunt** makes a phone forget it. A phone that has clues of its own refuses
+a hunt sent from another one: delete its clues first.
 
 ### The audio
 
@@ -95,55 +122,53 @@ rings with the next clue.
 
 On the **kitchen** board:
 
-| Clue | Number to dial | Then ring | The clue says |
-|---|---|---|---|
-| 1 | 0 | | "Operator here. To begin: how many legs do two spiders have?" |
-| 2 | 16 | 4417 | "Good work. Now find the next phone. It lives where the car sleeps. Get there before it stops ringing!" |
-| 3 | | | "You made it to the garage. Look under the workbench for your next clue." |
+| Clue | Number to dial | Dial it on | Then ring | The clue says |
+|---|---|---|---|---|
+| 1 | 0 | this phone | | "Operator here. To begin: how many legs do two spiders have?" |
+| 2 | 16 | this phone | garage | "Good work. Now find the next phone. It lives where the car sleeps. Get there before it stops ringing!" |
+| 3 | | | | "You made it to the garage. Look under the workbench for your next clue." |
 
-4417 is the garage board's board-to-board number. After clue 2 plays, the
-kitchen board waits 30 seconds and asks the garage board to ring. Whoever
-answers in the garage hears clue 3. The garage board needs nothing set up for
-this: it fetches clue 3's audio from the kitchen board.
+After clue 2 plays, the kitchen board waits 30 seconds and asks the garage
+board to ring. Whoever answers in the garage hears clue 3. The garage board
+needs nothing set up for this: it fetches clue 3's audio from the kitchen
+board when it's asked to ring.
 
-To give slow runners a second chance, also give clue 3 a number, say 2468, and
-write "dial 2468 if you missed the call" on a note by the garage phone.
+To give slow runners a second chance, also give clue 3 a number, say 2468,
+dialled on the garage phone, press **Send to the other phones**, and write
+"dial 2468 if you missed the call" on a note by the garage phone.
 
 ### 3. The phone calls you back
 
 One phone, but the next clue arrives as an incoming call.
 
-| Clue | Number to dial | Then ring | The clue says |
-|---|---|---|---|
-| 1 | 0 | | "Welcome, agent. Hang up and wait for my call." |
-| 2 | | 3301 | "This is headquarters. Your mission: find the red envelope. Then dial the number written inside it." |
-| 3 | 5150 | | ... |
+| Clue | Number to dial | Dial it on | Then ring | The clue says |
+|---|---|---|---|---|
+| 1 | 0 | this phone | this phone | "Welcome, agent. Hang up and wait for my call." |
+| 2 | | | | "This is headquarters. Your mission: find the red envelope. Then dial the number written inside it." |
+| 3 | 5150 | this phone | | ... |
 
-Here clue 1 has "then ring" set to this phone's own board-to-board number
-(3301). When a hunt clue rings the phone it was dialled from, the phone waits
+Here clue 1's **Then ring** is this phone itself. When a hunt clue rings the
+phone it was dialled from, the phone waits
 until the handset is put down, then rings after the delay. So "hang up and wait
 for my call" works as you'd expect. Clue 2 is what plays when the player picks
 up.
 
 ### 4. A hunt across the house
 
-Several phones. The other phones ring to send players somewhere, and players
-come back to the main phone to dial each answer.
+Several phones, and each answer is dialled where the clue sends the players.
 
-| Clue | Number to dial | Then ring | The clue says |
-|---|---|---|---|
-| 1 | 0 | 4417 | "Your hunt begins. Go to the phone where the tools live." |
-| 2 | | | "You're in the garage. Count the bicycles, then go back to the kitchen phone and dial the number of wheels." |
-| 3 | 24 | 4502 | "Twelve bikes, twenty-four wheels! Now run upstairs to the bedroom phone." |
-| 4 | | | "Upstairs at last. The treasure is under the pillow." |
+| Clue | Number to dial | Dial it on | Then ring | The clue says |
+|---|---|---|---|---|
+| 1 | 0 | kitchen (this phone) | | "Your hunt begins. Go to the phone where the tools live, count the bicycles there, and dial the number of wheels." |
+| 2 | 24 | garage | bedroom | "Twelve bikes, twenty-four wheels! Now run upstairs before the bedroom phone stops ringing." |
+| 3 | | | | "Upstairs at last. The clock on the wall has stopped. Go to the living room phone and dial the time it shows, hours then minutes, 24-hour style." |
+| 4 | 1430 | living room | | "Half past two! The treasure is behind the sofa." |
 
-All the clues live on the kitchen board. The garage phone (4417) and the
-bedroom phone (4502) only ring and play what they're sent.
-
-**Where numbers work:** a clue's number only works on the phone whose board
-holds the hunt. Players can't dial answers on the garage phone in this
-example: they go back to the kitchen. To make answers work at another phone
-too, set the hunt up on that board as well.
+All the clues are typed in on the kitchen board, then **Send to the other
+phones** gives the garage, bedroom and living room phones their part: 24
+works only on the garage phone, 1430 only in the living room. Players can't
+skip ahead: with **Clues in order** on, 1430 says "try again" until someone
+has heard clue 3 upstairs.
 
 ### 5. For younger players
 
@@ -169,4 +194,7 @@ Numbers need at least two digits (only the first clue may be 0), and with
   hang up.
 - **Quiet hours** don't silence hunt rings: turn the hunt off if one could
   ring at night.
+- **Several phones:** send the hunt again after every change, and check the
+  **Phones in this hunt** card says "got it" for each one before the players
+  start.
 - **When it's over,** untick **Hunt on**. The clues stay for next time.
