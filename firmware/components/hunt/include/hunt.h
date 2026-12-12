@@ -27,6 +27,17 @@
  * (n = number, d = delay, t = one-time token, s = the clip's size); that board fetches the clue's
  * audio from this one (GET /hunt_audio?t=token), rings, and plays it when
  * answered. Trust is the local network, as for board-to-board calls.
+ *
+ * Several phones: each clue also says which phone its number is dialled on
+ * ("at": "" = the board the hunt is set up on, "*" = every phone in the hunt,
+ * else a phone's board-to-board number). The phones in the hunt are the ones
+ * named in "at" and "ring". hunt_send() tells each of them (POST /hunt_peer
+ * op=sync, with a one-time token); each fetches the hunt (GET /hunt_export)
+ * and the audio of the clues it plays, then reports back (op=synced). Such a
+ * board is a follower: its hunt can only be changed where it was set up.
+ * Progress is shared: whenever a phone finds a new clue it tells the others
+ * (op=progress: hunt id, epoch, progress, on/off), and "start over" bumps the
+ * epoch so older news is ignored.
  */
 #pragma once
 
@@ -56,7 +67,19 @@ typedef struct {
     uint16_t id;
     char     code[12];
     char     ring[12];
+    char     at[12];     /* where the code is dialled: "" the hunt's own board, "*" any phone, or a number */
 } hunt_clue_t;
+
+#define HUNT_PEERS_MAX 8
+enum { HUNT_PEER_NONE, HUNT_PEER_SENDING, HUNT_PEER_OK, HUNT_PEER_FAILED };
+typedef struct {
+    char    name[32];
+    char    number[12];
+    char    ip[16];       /* "" = not found on the network */
+    int     state;        /* HUNT_PEER_*: the last send */
+    char    msg[72];
+    int64_t when_s;       /* uptime of that */
+} hunt_peer_t;
 
 void hunt_init(void);
 
@@ -69,8 +92,12 @@ bool hunt_clue_text(int i, char *out, size_t len);
 void hunt_clip_name(uint16_t id, char *out, size_t len);
 
 /* i = -1 adds a clue at the end. msg says what's wrong. */
-esp_err_t hunt_set_clue(int i, const char *code, const char *ring, const char *text,
+esp_err_t hunt_set_clue(int i, const char *code, const char *ring, const char *at, const char *text,
                         char *msg, size_t msg_len);
+/* Whether clue i's number is dialled on this board. */
+bool      hunt_clue_here(int i);
+/* Deletes every clue and forgets a hunt received from another board. */
+void      hunt_clear(void);
 esp_err_t hunt_delete_clue(int i);
 esp_err_t hunt_move_clue(int i, int dir);   /* -1 up, +1 down */
 
@@ -111,6 +138,23 @@ esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *nu
 
 /* For GET /hunt_audio: the clip a token from hunt_ring() stands for. */
 bool hunt_token_clip(const char *token, char *clip, size_t len);
+
+/* ---- several phones ---- */
+/* The other phones in the hunt, with what each said about the last send. */
+int       hunt_peers(hunt_peer_t *out, int max);
+/* Sends the hunt to them. msg says what happened. */
+esp_err_t hunt_send(char *msg, size_t msg_len);
+/* Changed since it was last sent (on the board it's set up on). */
+bool      hunt_unsent(void);
+/* True if this board's hunt came from another board (whose name and address these return). */
+bool      hunt_follower(char *owner_name, size_t name_len, char *owner_ip, size_t ip_len);
+/* POST /hunt_peer from another board. */
+esp_err_t hunt_accept_sync(const char *src_ip, const char *token);   /* INVALID_STATE: has its own hunt */
+esp_err_t hunt_peer_progress(const char *src_ip, uint32_t hid, uint32_t epoch, int prog, bool enabled);
+void      hunt_sync_report(const char *src_ip, bool ok, const char *msg);
+/* GET /hunt_export: the hunt as text, line by line, and a clue's audio (id 0: the wrong-answer message). */
+bool      hunt_export_line(int k, char *out, size_t len);
+bool      hunt_export_clip(unsigned id, char *clip, size_t len);
 
 /* Text-to-speech for every clue and the wrong-number message. */
 esp_err_t hunt_speak(void);

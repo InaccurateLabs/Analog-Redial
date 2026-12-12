@@ -119,28 +119,168 @@ static int append_phrase_list_card(char *buf, size_t cap, int off, int list, boo
     return off;
 }
 
-/* Known phones for the hunt's "ring" field: this board's lines and the others found on the network. */
-static int append_phone_datalist(char *buf, size_t cap, int off)
+/* The phones a clue can name: this board's lines and the boards found on the network. */
+typedef struct { char num[12]; char label[72]; bool self; } phone_opt_t;
+#define PHONE_OPTS_MAX (2 + HOMECALL_PEERS_MAX * 2)
+
+static int phone_options(phone_opt_t *o, int max)
 {
-    off = appendf(buf, cap, off, "<datalist id=\"huntphones\">");
-    for (int l = 0; l < board_hw_config_get().num_lines; l++) {
-        if (homecall_number(l)[0])
-            off = appendf(buf, cap, off, "<option value=\"%s\">this board, line %d</option>", homecall_number(l), l + 1);
+    int n = 0, lines = board_hw_config_get().num_lines;
+    bool two = lines > 1 && homecall_number(0)[0] && homecall_number(1)[0];
+    for (int l = 0; l < lines && l < 2 && n < max; l++) {
+        if (!homecall_number(l)[0]) continue;
+        snprintf(o[n].num, sizeof(o[n].num), "%s", homecall_number(l));
+        if (two) snprintf(o[n].label, sizeof(o[n].label), "This phone, line %d (%s)", l + 1, homecall_number(l));
+        else snprintf(o[n].label, sizeof(o[n].label), "This phone (%s)", homecall_number(l));
+        o[n++].self = true;
     }
     homecall_peer_t peers[HOMECALL_PEERS_MAX];
-    size_t n = homecall_peers(peers, HOMECALL_PEERS_MAX);
-    for (size_t i = 0; i < n; i++) {
-        char en[32 * 6];
-        html_escape(peers[i].name, en, sizeof(en));
-        for (int l = 0; l < 2; l++)
-            if (peers[i].number[l][0])
-                off = appendf(buf, cap, off, "<option value=\"%s\">%s, line %d</option>", peers[i].number[l], en, l + 1);
+    size_t np = homecall_peers(peers, HOMECALL_PEERS_MAX);
+    for (size_t i = 0; i < np; i++) {
+        bool both = peers[i].number[0][0] && peers[i].number[1][0];
+        for (int l = 0; l < 2 && n < max; l++) {
+            if (!peers[i].number[l][0]) continue;
+            snprintf(o[n].num, sizeof(o[n].num), "%s", peers[i].number[l]);
+            if (both) snprintf(o[n].label, sizeof(o[n].label), "%.32s, line %d (%s)", peers[i].name, l + 1, peers[i].number[l]);
+            else snprintf(o[n].label, sizeof(o[n].label), "%.32s (%s)", peers[i].name, peers[i].number[l]);
+            o[n++].self = false;
+        }
     }
-    return appendf(buf, cap, off, "</datalist>");
+    return n;
+}
+
+/* A clue's "Dial it on" (ring = false) or "Then ring" (ring = true) menu. */
+static int append_phone_select(char *buf, size_t cap, int off, const char *name, const char *cur, bool ring,
+                               const phone_opt_t *o, int n)
+{
+    off = appendf(buf, cap, off, "<select name=\"%s\">", name);
+    bool found = false;
+    if (ring) {
+        off = appendf(buf, cap, off, "<option value=\"\"%s>Nobody</option>", cur[0] ? "" : " selected");
+        found = !cur[0];
+    } else {
+        bool sel = !cur[0];
+        found = sel;
+        off = appendf(buf, cap, off, "<option value=\"\"%s>This phone</option>", sel ? " selected" : "");
+    }
+    for (int i = 0; i < n; i++) {
+        if (!ring && o[i].self) continue;   /* "This phone" above */
+        bool sel = strcmp(cur, o[i].num) == 0;
+        found |= sel;
+        char e[sizeof(o[i].label) * 6];
+        html_escape(o[i].label, e, sizeof(e));
+        off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s</option>", o[i].num, sel ? " selected" : "", e);
+    }
+    if (!ring) {
+        bool sel = strcmp(cur, "*") == 0;
+        found |= sel;
+        off = appendf(buf, cap, off, "<option value=\"*\"%s>Any phone in the hunt</option>", sel ? " selected" : "");
+    }
+    if (!found)
+        off = appendf(buf, cap, off, "<option value=\"%s\" selected>%s (not on the network now)</option>", cur, cur);
+    return appendf(buf, cap, off, "</select>");
+}
+
+/* The label for a number in the clue list ("garage"), or the number itself. */
+static void phone_name(const char *num, const phone_opt_t *o, int n, char *out, size_t len)
+{
+    if (!num[0]) { snprintf(out, len, "this phone"); return; }
+    if (strcmp(num, "*") == 0) { snprintf(out, len, "any phone"); return; }
+    for (int i = 0; i < n; i++) {
+        if (strcmp(o[i].num, num) != 0) continue;
+        if (o[i].self) { snprintf(out, len, "this phone"); return; }
+        snprintf(out, len, "%s", o[i].label);
+        char *paren = strstr(out, " (");
+        if (paren) *paren = '\0';
+        return;
+    }
+    snprintf(out, len, "phone %s", num);
+}
+
+/* A board whose hunt was sent from another one: what happens here, read-only. */
+static int append_hunt_follower(char *buf, size_t cap, int off, const char *owner, const char *owner_ip)
+{
+    hunt_cfg_t cfg;
+    hunt_get_cfg(&cfg);
+    int n = hunt_count(), prog = hunt_progress();
+    char eo[32 * 6];
+    html_escape(owner, eo, sizeof(eo));
+    off = appendf(buf, cap, off,
+        "<div class=\"card wide\" id=\"hunt\"><h2>Scavenger hunt</h2>"
+        "<div class=\"statusrow\"><span class=\"label\">Hunt</span><span class=\"pill %s\">%s</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">Found so far</span><span>%s%d of %d</span></div>",
+        cfg.enabled ? "on" : "off", cfg.enabled ? "On" : "Off", prog < 0 ? "not started, " : "clue ", prog + 1, n);
+    off = append_games_note(buf, cap, off, 10);
+    off = appendf(buf, cap, off,
+        "<p class=\"hint\">This phone is part of a scavenger hunt set up on <b>%s</b>. To change the hunt, "
+        "<a href=\"http://%s/settings?tab=games#hunt\">open it on %s</a>, then press <b>Send to the other "
+        "phones</b> there.</p><ul class=\"dial-summary-list\">", eo, owner_ip, eo);
+    int shown = 0;
+    for (int i = 0; i < n; i++) {
+        hunt_clue_t c, prev = { 0 };
+        if (!hunt_clue(i, &c)) continue;
+        bool rung = i > 0 && hunt_clue(i - 1, &prev) && prev.ring[0] &&
+                    (strcmp(prev.ring, homecall_number(0)) == 0 || strcmp(prev.ring, homecall_number(1)) == 0);
+        if (hunt_clue_here(i) && c.code[0]) {
+            off = appendf(buf, cap, off, "<li>Clue %d: dial <code>%s</code> here</li>", i + 1, c.code);
+            shown++;
+        }
+        if (rung) {
+            off = appendf(buf, cap, off, "<li>Clue %d: this phone rings with it, after clue %d</li>", i + 1, i);
+            shown++;
+        }
+    }
+    if (!shown) off = appendf(buf, cap, off, "<li>No clue is dialled on, or rings, this phone.</li>");
+    return appendf(buf, cap, off,
+        "</ul><form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
+        "<button type=\"submit\" name=\"op\" value=\"reset\">Start over now (every phone)</button>"
+        "<button type=\"submit\" name=\"op\" value=\"clear\" onclick=\"return confirm('Leave the hunt from %s? "
+        "This phone forgets it until it is sent again.')\">Leave this hunt</button></form></div>", eo);
+}
+
+/* Which phones are in the hunt, and the button that sends it to them. */
+static int append_hunt_phones_card(char *buf, size_t cap, int off)
+{
+    hunt_peer_t p[HUNT_PEERS_MAX];
+    int n = hunt_peers(p, HUNT_PEERS_MAX);
+    off = appendf(buf, cap, off, "<div class=\"card\" id=\"huntphones\"><h2>Phones in this hunt</h2>");
+    if (n == 0) {
+        return appendf(buf, cap, off,
+            "<p class=\"hint\">Just this one. To spread the hunt over several phones, pick another phone under "
+            "<b>Dial it on</b> or <b>Then ring</b> in a clue, then send the hunt to it from here. Every phone "
+            "needs firmware with the scavenger hunt and must be on the same network.</p></div>");
+    }
+    off = appendf(buf, cap, off, "<table class=\"variant-table\"><tr><th>Phone</th><th>Last send</th></tr>");
+    for (int i = 0; i < n; i++) {
+        char en[32 * 6], em[sizeof(p[i].msg) * 6];
+        html_escape(p[i].name[0] ? p[i].name : p[i].number, en, sizeof(en));
+        html_escape(p[i].msg, em, sizeof(em));
+        const char *color = p[i].state == HUNT_PEER_OK ? "green" : p[i].state == HUNT_PEER_FAILED ? "red" : "muted";
+        if (p[i].ip[0])
+            off = appendf(buf, cap, off, "<tr><td><a href=\"http://%s/settings?tab=games#hunt\">%s</a> (%s)</td>",
+                          p[i].ip, en, p[i].number);
+        else
+            off = appendf(buf, cap, off, "<tr><td>%s (%s)</td>", en, p[i].number);
+        off = appendf(buf, cap, off, "<td style=\"color:var(--%s)\">%s</td></tr>", color,
+                      p[i].state == HUNT_PEER_NONE ? (p[i].ip[0] ? "not sent yet" : "not found on the network") : em);
+    }
+    bool unsent = hunt_unsent();
+    return appendf(buf, cap, off,
+        "</table>%s"
+        "<form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
+        "<button type=\"submit\" name=\"op\" value=\"send\" class=\"primary\">Send to the other phones</button>"
+        "<a class=\"button\" href=\"/settings?tab=games#huntphones\">Refresh</a></form>"
+        "<p class=\"hint\">Each phone gets the whole hunt and the audio of the clues it plays. Progress is "
+        "shared from then on: a clue found on one phone counts on all of them, and turning the hunt on or "
+        "off here does the same there. Change clues here only, then send again.</p></div>",
+        unsent ? "<p class=\"hint\" style=\"color:var(--amber)\">Changed since it was last sent.</p>" : "");
 }
 
 static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
 {
+    char owner[32], owner_ip[16];
+    if (hunt_follower(owner, sizeof(owner), owner_ip, sizeof(owner_ip)))
+        return append_hunt_follower(buf, cap, off, owner, owner_ip);
     hunt_cfg_t cfg;
     hunt_get_cfg(&cfg);
     int n = hunt_count();
@@ -183,7 +323,9 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
         "<form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
         "<button type=\"submit\" name=\"op\" value=\"reset\">Start over now</button>"
-        "<button type=\"submit\" name=\"op\" value=\"speak\"%s>Make missing audio</button></form>"
+        "<button type=\"submit\" name=\"op\" value=\"speak\"%s>Make missing audio</button>"
+        "<button type=\"submit\" name=\"op\" value=\"clear\" onclick=\"return confirm('Delete every clue?')\">"
+        "Delete all clues</button></form>"
         "<p class=\"hint\">How to set one up, with examples: "
         "<a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/scavenger-hunt.md\" "
         "target=\"_blank\" rel=\"noopener\">the scavenger hunt guide</a>.</p></div>",
@@ -204,11 +346,13 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "plays when a clue's number is dialled before its turn.</span></label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form></div>", ew);
 
-    off = append_phone_datalist(buf, cap, off);
+    off = append_hunt_phones_card(buf, cap, off);
+    phone_opt_t *po = malloc(sizeof(phone_opt_t) * PHONE_OPTS_MAX);
+    int npo = po ? phone_options(po, PHONE_OPTS_MAX) : 0;
     off = appendf(buf, cap, off, "<div class=\"card wide\"><h2>Clues</h2>"
-        "<p class=\"hint\">Each clue is reached by dialling its number, or by the phone ringing after the clue "
-        "before it (fill in \"then ring\" on that one). Use 0 as the first clue's number to take over the "
-        "operator while the hunt is on.</p>");
+        "<p class=\"hint\">Each clue is reached by dialling its number on the phone picked under <b>Dial it "
+        "on</b>, or by a phone ringing after the clue before it (pick that phone under <b>Then ring</b> on that "
+        "one). Use 0 as the first clue's number to take over the operator while the hunt is on.</p>");
     for (int i = 0; i < n; i++) {
         hunt_clue_t c;
         char text[HUNT_TEXT_MAX], et[HUNT_TEXT_MAX * 6];
@@ -216,30 +360,36 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         html_escape(text, et, sizeof(et));
         hunt_clue_t prev = { 0 };
         bool by_ring = i > 0 && hunt_clue(i - 1, &prev) && prev.ring[0];
-        char how[96];
-        if (c.code[0] && by_ring) snprintf(how, sizeof(how), "dial %s, or the ring after clue %d", c.code, i);
-        else if (c.code[0]) snprintf(how, sizeof(how), "dial %s", c.code);
-        else if (by_ring) snprintf(how, sizeof(how), "the ring after clue %d", i);
+        char how[160], where[48], rung[48];
+        phone_name(c.at, po, npo, where, sizeof(where));
+        phone_name(prev.ring, po, npo, rung, sizeof(rung));
+        if (c.code[0] && by_ring) snprintf(how, sizeof(how), "dial %s on %s, or %s rings after clue %d", c.code, where, rung, i);
+        else if (c.code[0]) snprintf(how, sizeof(how), "dial %s on %s", c.code, where);
+        else if (by_ring) snprintf(how, sizeof(how), "%s rings after clue %d", rung, i);
         else snprintf(how, sizeof(how), "can't be reached: give it a number");
         char clip[24];
         size_t sz = 0;
         hunt_clip_name(c.id, clip, sizeof(clip));
         bool audio = storage_where(clip, &sz) != STORAGE_WHERE_NONE;
+        char eh[sizeof(how) * 6];
+        html_escape(how, eh, sizeof(eh));
         off = appendf(buf, cap, off,
             "<fieldset class=\"settings-form\" style=\"margin:10px 0\"><legend>Clue %d: %s%s</legend>"
             "<form method=\"POST\" action=\"/hunt\">"
             "<input type=\"hidden\" name=\"i\" value=\"%d\">"
-            "<label>Number to dial (optional)<input type=\"text\" name=\"code\" maxlength=\"10\" "
-            "inputmode=\"numeric\" value=\"%s\"></label>"
-            "<label>Then ring this phone with clue %d (optional)<input type=\"text\" name=\"ring\" "
-            "maxlength=\"11\" inputmode=\"numeric\" list=\"huntphones\" value=\"%s\"></label>"
+            "<div class=\"grid2\"><label>Number to dial (optional)<input type=\"text\" name=\"code\" maxlength=\"10\" "
+            "inputmode=\"numeric\" value=\"%s\"></label><label>Dial it on",
+            i + 1, eh, audio ? "" : " (no audio yet)", i, c.code);
+        off = append_phone_select(buf, cap, off, "at", c.at, false, po, npo);
+        off = appendf(buf, cap, off, "</label></div><label>Then ring this phone with clue %d (optional)", i + 2);
+        off = append_phone_select(buf, cap, off, "ring", c.ring, true, po, npo);
+        off = appendf(buf, cap, off, "</label>"
             "<label>The clue says<textarea name=\"text\" rows=\"3\" maxlength=\"%d\">%s</textarea></label>"
             "<div class=\"toolbar sub\"><button type=\"submit\" name=\"op\" value=\"clue\" class=\"primary\">Save</button>"
             "<button type=\"submit\" name=\"op\" value=\"up\"%s>Move up</button>"
             "<button type=\"submit\" name=\"op\" value=\"down\"%s>Move down</button>"
             "<button type=\"submit\" name=\"op\" value=\"del\" onclick=\"return confirm('Delete clue %d?')\">Delete</button>"
             "</div></form></fieldset>",
-            i + 1, how, audio ? "" : " (no audio yet)", i, c.code, i + 2, c.ring,
             HUNT_TEXT_MAX - 1, et, i == 0 ? " disabled" : "", i == n - 1 ? " disabled" : "", i + 1);
     }
     if (n < HUNT_CLUES_MAX) {
@@ -247,16 +397,19 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
             "<fieldset class=\"settings-form\" style=\"margin:10px 0\"><legend>New clue %d</legend>"
             "<form method=\"POST\" action=\"/hunt\">"
             "<input type=\"hidden\" name=\"op\" value=\"clue\"><input type=\"hidden\" name=\"i\" value=\"-1\">"
-            "<label>Number to dial (optional)<input type=\"text\" name=\"code\" maxlength=\"10\" inputmode=\"numeric\" "
-            "placeholder=\"%s\"></label>"
-            "<label>Then ring this phone with the next clue (optional)<input type=\"text\" name=\"ring\" "
-            "maxlength=\"11\" inputmode=\"numeric\" list=\"huntphones\"></label>"
+            "<div class=\"grid2\"><label>Number to dial (optional)<input type=\"text\" name=\"code\" maxlength=\"10\" inputmode=\"numeric\" "
+            "placeholder=\"%s\"></label><label>Dial it on",
+            n + 1, n == 0 ? "0" : "the answer to the clue before");
+        off = append_phone_select(buf, cap, off, "at", "", false, po, npo);
+        off = appendf(buf, cap, off, "</label></div><label>Then ring this phone with the next clue (optional)");
+        off = append_phone_select(buf, cap, off, "ring", "", true, po, npo);
+        off = appendf(buf, cap, off, "</label>"
             "<label>The clue says<textarea name=\"text\" rows=\"3\" maxlength=\"%d\" placeholder=\"%s\"></textarea></label>"
             "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Add clue</button></div></form></fieldset>",
-            n + 1, n == 0 ? "0" : "the answer to the clue before",
             HUNT_TEXT_MAX - 1, n == 0 ? "This is the operator. For your first clue: what year did Elvis Presley die? "
                                         "Dial the year." : "");
     }
+    free(po);
     return appendf(buf, cap, off, "</div>");
 }
 
@@ -359,6 +512,12 @@ static esp_err_t hunt_handler(httpd_req_t *req)
     form_field(body, "i", is, sizeof(is));
     int i = atoi(is);
     bool ok = true;
+    char owner[32];
+    if (hunt_follower(owner, sizeof(owner), NULL, 0) && strcmp(op, "reset") != 0 && strcmp(op, "clear") != 0) {
+        snprintf(msg, sizeof(msg), "This hunt is set up on %s: change it there", owner);
+        ok = false;
+        op[0] = '\0';
+    }
     if (strcmp(op, "cfg") == 0) {
         char en[4] = {0}, order[4] = {0}, tmo[8] = {0}, delay[8] = {0}, rp[4] = {0}, reptext[200] = {0};
         form_field(body, "enabled", en, sizeof(en));
@@ -386,11 +545,12 @@ static esp_err_t hunt_handler(httpd_req_t *req)
                 strlcat(msg, ": remaking the clues' audio", sizeof(msg));
         }
     } else if (strcmp(op, "clue") == 0) {
-        char code[16] = {0}, ring[16] = {0}, text[HUNT_TEXT_MAX] = {0};
+        char code[16] = {0}, ring[16] = {0}, at[16] = {0}, text[HUNT_TEXT_MAX] = {0};
         form_field(body, "code", code, sizeof(code));
         form_field(body, "ring", ring, sizeof(ring));
+        form_field(body, "at", at, sizeof(at));
         form_field(body, "text", text, sizeof(text));
-        ok = hunt_set_clue(i, code, ring, text, msg, sizeof(msg)) == ESP_OK;
+        ok = hunt_set_clue(i, code, ring, at, text, msg, sizeof(msg)) == ESP_OK;
         if (ok && speech_available(NULL, 0) && hunt_speak() == ESP_OK) strlcat(msg, ": making the audio", sizeof(msg));
     } else if (strcmp(op, "up") == 0 || strcmp(op, "down") == 0) {
         ok = hunt_move_clue(i, op[0] == 'u' ? -1 : 1) == ESP_OK;
@@ -411,6 +571,15 @@ static esp_err_t hunt_handler(httpd_req_t *req)
     } else if (strcmp(op, "reset") == 0) {
         hunt_reset();
         snprintf(msg, sizeof(msg), "Back to the first clue");
+    } else if (strcmp(op, "send") == 0) {
+        ok = hunt_send(msg, sizeof(msg)) == ESP_OK;
+        free(body);
+        games_note(10, ok, msg);
+        return redirect_to(req, "/settings?tab=games#huntphones");
+    } else if (strcmp(op, "clear") == 0) {
+        bool was_follower = hunt_follower(NULL, 0, NULL, 0);
+        hunt_clear();
+        snprintf(msg, sizeof(msg), was_follower ? "Left the hunt" : "Every clue deleted");
     }
     free(body);
     games_note(10, ok, msg);
@@ -482,6 +651,90 @@ static esp_err_t hunt_audio_handler(httpd_req_t *req)
     }
     if (err == ESP_OK) httpd_resp_send_chunk(req, NULL, 0);
     storage_read_close(&r);
+    free(chunk);
+    return ESP_OK;
+}
+
+/* POST /hunt_peer -- from another board in the hunt (no sign-in, like /hunt_ring):
+ *   op=sync&t=token              that board is sending its hunt: fetch it
+ *   op=progress&h=&e=&p=&en=     how far the hunt has got
+ *   op=synced&ok=&m=             a board this one sent the hunt to says how it went */
+static esp_err_t hunt_peer_handler(httpd_req_t *req)
+{
+    char body[200], op[12] = {0}, ip[16];
+    READ_FORM_OR_RETURN(req, body);
+    form_field(body, "op", op, sizeof(op));
+    if (!peer_ipv4_str(req, ip, sizeof(ip))) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "IPv4 only"); return ESP_OK; }
+    if (strcmp(op, "sync") == 0) {
+        char t[24] = {0};
+        form_field(body, "t", t, sizeof(t));
+        for (char *p = t; *p; p++) if (!isxdigit((unsigned char)*p)) { *t = '\0'; break; }
+        if (!t[0]) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no token"); return ESP_OK; }
+        esp_err_t e = hunt_accept_sync(ip, t);
+        if (e == ESP_ERR_INVALID_STATE) {
+            httpd_resp_set_status(req, "409 Conflict");
+            httpd_resp_sendstr(req, "this phone has a hunt of its own\n");
+            return ESP_OK;
+        }
+        if (e != ESP_OK) { httpd_resp_send_500(req); return ESP_OK; }
+    } else if (strcmp(op, "progress") == 0) {
+        char h[12] = {0}, e[12] = {0}, pr[8] = {0}, en[4] = {0};
+        form_field(body, "h", h, sizeof(h));
+        form_field(body, "e", e, sizeof(e));
+        form_field(body, "p", pr, sizeof(pr));
+        form_field(body, "en", en, sizeof(en));
+        if (hunt_peer_progress(ip, strtoul(h, NULL, 10), strtoul(e, NULL, 10), atoi(pr), en[0] == '1') != ESP_OK) {
+            httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "not in that hunt");
+            return ESP_OK;
+        }
+    } else if (strcmp(op, "synced") == 0) {
+        char ok[4] = {0}, m[80] = {0};
+        form_field(body, "ok", ok, sizeof(ok));
+        form_field(body, "m", m, sizeof(m));
+        hunt_sync_report(ip, ok[0] == '1', m);
+    } else {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "unknown op");
+        return ESP_OK;
+    }
+    httpd_resp_sendstr(req, "ok\n");
+    return ESP_OK;
+}
+
+/* GET /hunt_export?t=token[&id=N] -- the hunt as text, or one clue's audio
+ * (id 0: the wrong-answer message), for a board this one is sending it to. */
+static esp_err_t hunt_export_handler(httpd_req_t *req)
+{
+    char q[80] = {0}, t[24] = {0}, id[8] = {0}, what[32];
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK ||
+        httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || !hunt_token_clip(t, what, sizeof(what)) ||
+        strcmp(what, "*") != 0) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "unknown or expired");
+        return ESP_OK;
+    }
+    char *chunk = malloc(2048);
+    if (!chunk) { httpd_resp_send_500(req); return ESP_OK; }
+    esp_err_t err = ESP_OK;
+    if (httpd_query_key_value(q, "id", id, sizeof(id)) != ESP_OK) {
+        httpd_resp_set_type(req, "text/plain");
+        for (int k = 0; err == ESP_OK && hunt_export_line(k, chunk, 2048); k++)
+            err = httpd_resp_send_chunk(req, chunk, strlen(chunk));
+    } else {
+        char clip[32];
+        storage_reader_t r;
+        if (!hunt_export_clip((unsigned)atoi(id), clip, sizeof(clip)) || storage_read_open(clip, &r) != ESP_OK) {
+            free(chunk);
+            httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such clue");
+            return ESP_OK;
+        }
+        httpd_resp_set_type(req, "audio/wav");
+        size_t n;
+        while (err == ESP_OK && (n = storage_read_chunk(&r, chunk, 2048)) > 0) {
+            err = httpd_resp_send_chunk(req, chunk, n);
+            g_webui_progress++;
+        }
+        storage_read_close(&r);
+    }
+    if (err == ESP_OK) httpd_resp_send_chunk(req, NULL, 0);
     free(chunk);
     return ESP_OK;
 }

@@ -622,3 +622,26 @@ details.card.dg > :last-child { margin-bottom: 16px; }
 /* The "Update automatically" box on a card that refreshes itself (off by default). */
 .livechk { display: block; text-align: right; font-size: 13px; font-weight: 400; color: var(--muted); cursor: pointer; margin: 0 0 6px; }
 .livechk input { vertical-align: middle; margin-right: 4px; }
+
+/* Settings sidebar menu (the default; the other style is two rows of tabs). */
+.settings-main.with-side { max-width: 1360px; }
+.settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; align-items: start; }
+.settings-side { position: sticky; top: 12px; }
+.side-menu > summary { display: none; }
+.side-group { margin: 0 0 14px; }
+.side-head { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px 10px; }
+.side-link { display: block; padding: 6px 10px; border-radius: 8px; text-decoration: none; color: var(--text); font-size: 14px; border: 1px solid transparent; }
+.side-link:hover { background: var(--panel2); }
+.side-link.active { background: var(--accent-bg); border-color: var(--border); color: var(--accent); font-weight: 600; }
+.menu-switch { margin: 6px 0 0 10px; }
+.settings-tabs .menu-switch { margin: 0 0 0 auto; align-self: center; }
+button.linkbtn { background: none; border: none; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
+button.linkbtn:hover { color: var(--accent); }
+@media (min-width: 1100px) { .with-side .cards { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } }
+@media (max-width: 820px) {
+  .settings-layout { grid-template-columns: 1fr; gap: 10px; }
+  .settings-side { position: static; }
+  .side-menu { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+  .side-menu > summary { display: block; cursor: pointer; font-size: 14px; padding: 4px 2px; }
+  .side-menu[open] > summary { margin-bottom: 8px; }
+}
