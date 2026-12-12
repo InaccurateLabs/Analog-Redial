@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 #define SPEECH_NAME_MAX 32
-#define SPEECH_TEXT_MAX 256
+#define SPEECH_TEXT_MAX 480   /* under the provisioner's 500-character limit */
 
 /* Fills item i. False skips it (a gap in the owner's list). */
 typedef bool (*speech_item_fn)(int i, char *name, size_t name_len, char *text, size_t text_len, void *ctx);

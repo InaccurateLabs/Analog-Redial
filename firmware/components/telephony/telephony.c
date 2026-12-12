@@ -238,6 +238,13 @@ typedef struct {
     uint8_t              cbk_rounds;
     uint8_t              cbk_max_rounds;
     char                 cbk_clip[STORAGE_MAX_NAME];
+    bool                 cbk_repeat;       /* the clip is a hunt clue: offer a repeat after it */
+    /* A scavenger hunt clue's repeat (hunt.h): rep_stage 1 = the clue is
+     * playing, 2 = it ended and the phone waits until rep_until_us for a 2
+     * (which plays it again); any other digit dials as usual. */
+    uint8_t              rep_stage;
+    int64_t              rep_until_us;
+    char                 rep_clip[STORAGE_MAX_NAME];
     bool                 wifi_setup;       /* 888 was dialled: restart into Wi-Fi setup when its message ends */
 } line_t;
 
@@ -479,6 +486,7 @@ static void enter_dialtone(int line)
 {
     /* 888's message (or tone) is over: restart into Wi-Fi setup. */
     if (s_line[line].wifi_setup) wifi_setup_go(line);
+    s_line[line].rep_stage = 0;
     /* A readback digit finishing now would silence the dial tone below. */
     if (s_line[line].rb_clip) { player_stop_and_wait(line, 150); s_line[line].rb_clip = false; }
     ESP_LOGD(TAG, "line %d: %s -> DIALTONE", line, telephony_state_name(s_line[line].state));
@@ -1862,11 +1870,21 @@ static void timer_tick(int line, int64_t now)
 #define CBK_RING_PAUSE_US  (15LL * 1000000)
 
 static portMUX_TYPE s_cbk_lock = portMUX_INITIALIZER_UNLOCKED;
-static struct { bool set; char clip[STORAGE_MAX_NAME]; int delay_s; } s_cbk_req[NLINES];
+static struct { bool set; char clip[STORAGE_MAX_NAME]; int delay_s; bool repeat; } s_cbk_req[NLINES];
+
+#define REPEAT_WAIT_US (5LL * 1000000)   /* after a hunt clue: how long a 2 still repeats it */
+
+/* A hunt clue starts playing: offer its repeat when it ends. */
+static void rep_begin(int line, const char *clip)
+{
+    snprintf(s_line[line].rep_clip, sizeof(s_line[line].rep_clip), "%s", clip);
+    s_line[line].rep_stage = 1;
+}
 
 static void cbk_schedule(int line, const char *clip, int delay_s, int rounds)
 {
     line_t *L = &s_line[line];
+    L->cbk_repeat = false;
     snprintf(L->cbk_clip, sizeof(L->cbk_clip), "%s", clip ? clip : "");
     L->cbk_delay_us = (int64_t)delay_s * 1000000;
     L->cbk_ringing = false;
@@ -1881,11 +1899,12 @@ static void cbk_schedule(int line, const char *clip, int delay_s, int rounds)
     }
 }
 
-void telephony_ring_clip(int line, const char *clip, int delay_s)
+void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat)
 {
     if (line < 0 || line >= NLINES) return;
     portENTER_CRITICAL(&s_cbk_lock);
     s_cbk_req[line].set = true;
+    s_cbk_req[line].repeat = repeat;
     snprintf(s_cbk_req[line].clip, sizeof(s_cbk_req[line].clip), "%s", clip ? clip : "");
     s_cbk_req[line].delay_s = delay_s;
     portEXIT_CRITICAL(&s_cbk_lock);
@@ -1894,7 +1913,7 @@ void telephony_ring_clip(int line, const char *clip, int delay_s)
 static void cbk_tick(int line, int64_t now)
 {
     line_t *L = &s_line[line];
-    bool req = false;
+    bool req = false, repeat = false;
     char clip[STORAGE_MAX_NAME];
     int delay = 0;
     portENTER_CRITICAL(&s_cbk_lock);
@@ -1903,15 +1922,26 @@ static void cbk_tick(int line, int64_t now)
         s_cbk_req[line].set = false;
         memcpy(clip, s_cbk_req[line].clip, sizeof(clip));
         delay = s_cbk_req[line].delay_s;
+        repeat = s_cbk_req[line].repeat;
     }
     portEXIT_CRITICAL(&s_cbk_lock);
-    if (req) cbk_schedule(line, clip, delay, 6);
+    if (req) {
+        cbk_schedule(line, clip, delay, 6);
+        L->cbk_repeat = repeat;
+    }
+
+    /* A hunt clue ended a while ago and no 2 came: dial tone. */
+    if (L->rep_stage == 2 && now >= L->rep_until_us) {
+        L->rep_stage = 0;
+        if (L->state == TEL_PLAYING) enter_dialtone(line);
+    }
 
     if (L->cbk_announce && L->state == TEL_DIALTONE) {
         L->cbk_announce = false;
         audio_tx_silence(line);
         if (play_clip_any_ext(line, L->cbk_clip) == ESP_OK) {
             L->state = TEL_PLAYING;
+            if (L->cbk_repeat) rep_begin(line, L->cbk_clip);
             activity_log("Line %d: answered the ring: played %s", line, L->cbk_clip);
         } else {
             play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
@@ -2236,8 +2266,12 @@ static void handle_action(int line, const dialplan_action_t *a)
                     start_wrong_number(line);
                 break;
             }
-            if (play_clip_any_ext(line, hp.clip) == ESP_OK) s_line[line].state = TEL_PLAYING;
-            else play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            if (play_clip_any_ext(line, hp.clip) == ESP_OK) {
+                s_line[line].state = TEL_PLAYING;
+                if (hunt_repeat_offered()) rep_begin(line, hp.clip);
+            } else {
+                play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            }
             if (hp.ring[0]) hunt_ring(hp.ring, hp.ring_clue);
             break;
         }
@@ -2274,6 +2308,24 @@ static void process_digit(int line, char ch)
     if (st == TEL_PLAYING && s_line[line].msg_active) {
         msg_key(line, ch);
         return;
+    }
+    if (st == TEL_PLAYING && s_line[line].rep_stage) {
+        /* A hunt clue is playing or just ended: 2 plays it again; anything
+         * else stops it and is dialled as usual. */
+        player_stop_and_wait(line, 150);
+        if (ch == HUNT_REPEAT_KEY) {
+            audio_tx_silence(line);
+            if (play_clip_any_ext(line, s_line[line].rep_clip) == ESP_OK) {
+                s_line[line].rep_stage = 1;
+                activity_log("Line %d: hunt clue again", line);
+                return;
+            }
+        }
+        s_line[line].rep_stage = 0;
+        audio_tx_silence(line);
+        s_line[line].state = TEL_DIALTONE;
+        dialplan_collector_reset(&s_line[line].coll);
+        st = TEL_DIALTONE;
     }
     if (st != TEL_DIALTONE && st != TEL_DIALING && st != TEL_COIN_WAIT) {
         return; /* ignore digits unless we're expecting them */
@@ -2452,6 +2504,7 @@ static void on_onhook(int line)
     /* Hanging up right after the minutes counts as "done": a single digit
      * would otherwise wait out its 3 seconds and be lost. */
     if (s_line[line].state == TEL_TIMER_ENTRY) timer_hung_up(line);
+    s_line[line].rep_stage = 0;
     /* Hung up during 888's message: it was dialled, so go ahead. */
     if (s_line[line].wifi_setup) { player_stop(line); wifi_setup_go(line); }
     /* A ring-back asked for while the handset was up starts counting now. */
@@ -2639,6 +2692,12 @@ static void fsm_task(void *arg)
                         s_line[e.line].seq_playing = false;
                         s_line[e.line].seq_next_us = esp_timer_get_time() +
                             seq_gap_us(s_line[e.line].seq, s_line[e.line].seq_i);
+                    } else if (s_line[e.line].state == TEL_PLAYING && s_line[e.line].rep_stage == 1 &&
+                               line_offhook(e.line)) {
+                        /* A hunt clue ended: a few quiet seconds in which 2 plays it again. */
+                        s_line[e.line].rep_stage = 2;
+                        s_line[e.line].rep_until_us = esp_timer_get_time() + REPEAT_WAIT_US;
+                        audio_tx_silence(e.line);
                     } else if (s_line[e.line].state == TEL_PLAYING) {
                         s_line[e.line].seq = NULL;
                         /* A moment of quiet before dial tone comes back, so the

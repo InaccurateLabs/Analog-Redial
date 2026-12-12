@@ -15,7 +15,13 @@
  * works once the clue before it has been heard (earlier clues can always be
  * heard again). After timeout_h hours without a new clue the hunt starts
  * over. A wrong number while the hunt is on can play its own "try again"
- * message.
+ * message. The board's other dial codes keep working throughout (only 0, if
+ * the first clue takes it, changes while the hunt is on).
+ *
+ * Repeats: with repeat_offer on, each clue's audio ends with the repeat
+ * sentence ("To hear that again, dial 2."), and after a clue the phone waits
+ * a few seconds for a 2 (telephony.c) before dial tone. replay_code, if set,
+ * plays the last clue heard on this board again at any time.
  *
  * Ringing another board: this board sends that board POST /hunt_ring
  * (n = number, d = delay, t = one-time token, s = the clip's size); that board fetches the clue's
@@ -42,6 +48,8 @@ typedef struct {
     bool     in_order;
     uint16_t timeout_h;      /* 0 = never start over by itself */
     uint16_t ring_delay_s;   /* before a "ring" clue's phone rings */
+    bool     repeat_offer;   /* each clue ends with the repeat sentence; 2 replays it */
+    char     replay_code[12];/* "" or a number that replays the last clue heard here */
 } hunt_cfg_t;
 
 typedef struct {
@@ -53,7 +61,7 @@ typedef struct {
 void hunt_init(void);
 
 void      hunt_get_cfg(hunt_cfg_t *out);
-esp_err_t hunt_set_cfg(const hunt_cfg_t *cfg);
+esp_err_t hunt_set_cfg(const hunt_cfg_t *cfg, char *msg, size_t msg_len);
 
 int  hunt_count(void);
 bool hunt_clue(int i, hunt_clue_t *out);
@@ -68,13 +76,17 @@ esp_err_t hunt_move_clue(int i, int dir);   /* -1 up, +1 down */
 
 void      hunt_wrong_text(char *out, size_t len);
 esp_err_t hunt_set_wrong_text(const char *text);
+void      hunt_repeat_text(char *out, size_t len);
+esp_err_t hunt_set_repeat_text(const char *text);
+bool      hunt_repeat_offered(void);
+#define   HUNT_REPEAT_KEY '2'
 
 /* The furthest clue heard (-1: not started), and when (time(NULL), 0 = not known). */
 int     hunt_progress(void);
 int64_t hunt_progress_time(void);
 void    hunt_reset(void);
 
-/* What dialling clue `idx`'s code does. */
+/* What dialling clue `idx`'s code does (-1: the replay code, the last clue heard here). */
 typedef struct {
     char clip[32];      /* what to play ("" = nothing: use the wrong-number path) */
     char ring[12];      /* "" or the phone to ring with clue ring_clue */
@@ -89,12 +101,13 @@ bool hunt_wrong_clip(char *out, size_t len);
 void hunt_ring(const char *number, int clue);
 
 /* How this board rings one of its own lines with a clip: set by telephony. */
-typedef void (*hunt_ring_fn)(int line, const char *clip, int delay_s);
+typedef void (*hunt_ring_fn)(int line, const char *clip, int delay_s, bool repeat);
 void hunt_set_ring_handler(hunt_ring_fn fn);
 
 /* Another board asked this one to ring (POST /hunt_ring): fetch the clip from
  * src_ip with token, then ring the line with that number. */
-esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *number, int delay_s, size_t size);
+esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *number, int delay_s,
+                           size_t size, bool repeat);
 
 /* For GET /hunt_audio: the clip a token from hunt_ring() stands for. */
 bool hunt_token_clip(const char *token, char *clip, size_t len);

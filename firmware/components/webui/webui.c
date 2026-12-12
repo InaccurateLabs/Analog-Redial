@@ -2202,6 +2202,44 @@ static int append_general_tab(char *buf, size_t cap, int off)
                  "Saved to flash (NVS); the device reconnects immediately, no reboot needed."),
         WIFI_SCAN_JS);
 
+    /* Stay on one access point (wifi.h). */
+    {
+        uint8_t cur[6], lock[6], ch = 0;
+        int8_t rssi = 0;
+        char lock_ssid[33] = "";
+        bool on_ap = wifi_current_ap(cur, &ch, &rssi);
+        bool locked = wifi_ap_lock_get(lock, lock_ssid, sizeof(lock_ssid));
+        char now_s[64] = "not connected", lock_s[96] = "";
+        if (on_ap) snprintf(now_s, sizeof(now_s), "%02x:%02x:%02x:%02x:%02x:%02x, channel %u, %d dBm",
+                            cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], ch, rssi);
+        if (locked) {
+            char e[33 * 6];
+            html_escape(lock_ssid, e, sizeof(e));
+            snprintf(lock_s, sizeof(lock_s), "%02x:%02x:%02x:%02x:%02x:%02x (%.40s)%s",
+                     lock[0], lock[1], lock[2], lock[3], lock[4], lock[5], e,
+                     on_ap && memcmp(cur, lock, 6) ? ": not the one in use now" : "");
+        }
+        off = appendf(buf, cap, off,
+            "<div class=\"card\"><h2>Stay on this access point</h2>"
+            "<div class=\"statusrow\"><span class=\"label\">Access point now</span><span>%s</span></div>"
+            "%s%s%s"
+            "<form method=\"POST\" action=\"/wifi_ap_lock\" class=\"settings-form\">"
+            "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s%s> Stay on the access point "
+            "in use now</label>"
+            "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
+            "<p class=\"hint\">For homes with more than one access point under one network name: a mesh, or a "
+            "router plus an extender. A board that hears two of them about equally well can keep switching "
+            "between them, and each switch drops a call and the web page for a few seconds. Tick this while "
+            "the board is on the access point you want (the closest, usually) and it stays there. If that "
+            "access point stops answering, the board joins another one with the same name after two tries, "
+            "and goes back to the chosen one the next time it reconnects. Untick it before moving the board "
+            "to another room.</p></div>",
+            now_s,
+            locked ? "<div class=\"statusrow\"><span class=\"label\">Staying on</span><span>" : "",
+            lock_s, locked ? "</span></div>" : "",
+            locked ? " checked" : "", on_ap || locked ? "" : " disabled");
+    }
+
     off = append_hw_config_tab(buf, cap, off);
 
     /* Timezone folded into this card as a curated dropdown (UI_TIMEZONES)
@@ -14258,6 +14296,7 @@ esp_err_t webui_start(void)
         { .uri = "/hunt_ring",              .method = HTTP_POST, .handler = hunt_ring_handler },
         { .uri = "/hunt_audio",             .method = HTTP_GET,  .handler = hunt_audio_handler },
         { .uri = "/nowifi_tone",            .method = HTTP_POST, .handler = nowifi_tone_handler },
+        { .uri = "/wifi_ap_lock",           .method = HTTP_POST, .handler = wifi_ap_lock_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },

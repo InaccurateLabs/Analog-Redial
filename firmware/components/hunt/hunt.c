@@ -32,8 +32,12 @@ typedef struct {
 static rec_t             s_clue[HUNT_CLUES_MAX];
 static int               s_n;
 static uint16_t          s_next_id = 1;
-static hunt_cfg_t        s_cfg = { .enabled = false, .in_order = true, .timeout_h = 24, .ring_delay_s = 30 };
+static hunt_cfg_t        s_cfg = { .enabled = false, .in_order = true, .timeout_h = 24, .ring_delay_s = 30,
+                                   .repeat_offer = true };
 static char              s_wrong[WRONG_MAX];
+#define REPEAT_DEFAULT   "To hear that again, dial 2."
+static char              s_repeat[WRONG_MAX] = REPEAT_DEFAULT;
+static int               s_last_heard = -1;  /* the last clue played on this board (replay code) */
 static int               s_progress = -1;
 static int64_t           s_progress_ts;      /* time(NULL), or 0 while the clock isn't set */
 static int64_t           s_progress_up_s;    /* uptime of the last progress, for a clock that isn't set */
@@ -60,6 +64,9 @@ static void save_cfg(void)
     nvs_set_u16(h, "delay", s_cfg.ring_delay_s);
     nvs_set_u16(h, "nextid", s_next_id);
     nvs_set_str(h, "wrong", s_wrong);
+    nvs_set_u8(h, "rep", s_cfg.repeat_offer);
+    nvs_set_str(h, "rep_text", s_repeat);
+    nvs_set_str(h, "replay", s_cfg.replay_code);
     nvs_commit(h);
     nvs_close(h);
 }
@@ -97,7 +104,7 @@ static esp_err_t save_clues(void)
 /* The hunt's codes are live only while it's on. */
 static void register_codes(void)
 {
-    dialplan_extra_t x[HUNT_CLUES_MAX];
+    dialplan_extra_t x[HUNT_CLUES_MAX + 1];
     size_t n = 0;
     for (int i = 0; s_cfg.enabled && i < s_n; i++) {
         if (!s_clue[i].c.code[0]) continue;
@@ -105,6 +112,13 @@ static void register_codes(void)
         snprintf(x[n].code, sizeof(x[n].code), "%s", s_clue[i].c.code);
         x[n].kind = ACT_HUNT;
         x[n].arg = i;
+        n++;
+    }
+    if (s_cfg.enabled && s_cfg.replay_code[0] && n < HUNT_CLUES_MAX) {
+        memset(&x[n], 0, sizeof(x[n]));
+        snprintf(x[n].code, sizeof(x[n].code), "%s", s_cfg.replay_code);
+        x[n].kind = ACT_HUNT;
+        x[n].arg = -1;
         n++;
     }
     dialplan_set_extras(DIALPLAN_OWNER_HUNT, x, n);
@@ -159,6 +173,11 @@ void hunt_init(void)
         if (nvs_get_u16(h, "nextid", &u) == ESP_OK && u) s_next_id = u;
         size_t len = sizeof(s_wrong);
         nvs_get_str(h, "wrong", s_wrong, &len);
+        if (nvs_get_u8(h, "rep", &v) == ESP_OK) s_cfg.repeat_offer = v;
+        len = sizeof(s_repeat);
+        nvs_get_str(h, "rep_text", s_repeat, &len);
+        len = sizeof(s_cfg.replay_code);
+        nvs_get_str(h, "replay", s_cfg.replay_code, &len);
         if (nvs_get_i16(h, "prog", &p) == ESP_OK) s_progress = p;
         nvs_get_i64(h, "ts", &s_progress_ts);
         nvs_close(h);
@@ -174,13 +193,33 @@ void hunt_init(void)
 
 void hunt_get_cfg(hunt_cfg_t *out) { lock(); *out = s_cfg; unlock(); }
 
-esp_err_t hunt_set_cfg(const hunt_cfg_t *cfg)
+esp_err_t hunt_set_cfg(const hunt_cfg_t *in, char *msg, size_t msg_len)
 {
-    if (cfg->timeout_h > 24 * 30 || cfg->ring_delay_s > 3600) return ESP_ERR_INVALID_ARG;
+    hunt_cfg_t c = *in;
+    hunt_cfg_t *cfg = &c;
+    snprintf(msg, msg_len, "Saved");
+    if (cfg->timeout_h > 24 * 30 || cfg->ring_delay_s > 3600) {
+        snprintf(msg, msg_len, "Hours 0-720, seconds 0-3600");
+        return ESP_ERR_INVALID_ARG;
+    }
+    dialplan_code_normalize(cfg->replay_code);
     lock();
+    if (cfg->replay_code[0]) {
+        const char *why = strcmp(cfg->replay_code, "0") == 0 ? "Use 2 to 10 digits"
+                          : dialplan_code_problem(cfg->replay_code, DIALPLAN_OWNER_HUNT);
+        for (int k = 0; !why && k < s_n; k++) {
+            size_t a = strlen(cfg->replay_code), b = strlen(s_clue[k].c.code);
+            if (b && strncmp(cfg->replay_code, s_clue[k].c.code, a < b ? a : b) == 0) why = "A clue uses that number";
+        }
+        if (why) {
+            unlock();
+            snprintf(msg, msg_len, "Replay number %s: %s", cfg->replay_code, why);
+            return ESP_ERR_INVALID_STATE;
+        }
+    }
     bool turned_on = cfg->enabled && !s_cfg.enabled;
     s_cfg = *cfg;
-    if (turned_on) { s_progress = -1; s_progress_ts = 0; save_progress(); }
+    if (turned_on) { s_progress = -1; s_progress_ts = 0; s_last_heard = -1; save_progress(); }
     save_cfg();
     register_codes();
     unlock();
@@ -244,6 +283,8 @@ esp_err_t hunt_set_clue(int i, const char *code, const char *ring, const char *t
             if (strncmp(c, s_clue[k].c.code, a < b ? a : b) == 0)
                 why = a == b ? "Another clue already uses that number" : "Another clue's number starts the same way";
         }
+        size_t rl = strlen(s_cfg.replay_code), cl = strlen(c);
+        if (!why && rl && strncmp(c, s_cfg.replay_code, cl < rl ? cl : rl) == 0) why = "The replay number uses that";
         if (why) {
             unlock();
             snprintf(msg, msg_len, "%s: %s", c, why);
@@ -306,6 +347,20 @@ esp_err_t hunt_move_clue(int i, int dir)
 
 void hunt_wrong_text(char *out, size_t len) { lock(); snprintf(out, len, "%s", s_wrong); unlock(); }
 
+void hunt_repeat_text(char *out, size_t len) { lock(); snprintf(out, len, "%s", s_repeat); unlock(); }
+
+esp_err_t hunt_set_repeat_text(const char *text)
+{
+    lock();
+    snprintf(s_repeat, sizeof(s_repeat), "%s", text && text[0] ? text : REPEAT_DEFAULT);
+    for (char *p = s_repeat; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+    save_cfg();
+    unlock();
+    return ESP_OK;
+}
+
+bool hunt_repeat_offered(void) { return s_cfg.repeat_offer; }
+
 esp_err_t hunt_set_wrong_text(const char *text)
 {
     lock();
@@ -357,6 +412,7 @@ void hunt_reset(void)
     lock();
     s_progress = -1;
     s_progress_ts = 0;
+    s_last_heard = -1;
     save_progress();
     unlock();
     activity_log("Scavenger hunt reset: back to the first clue");
@@ -367,13 +423,22 @@ void hunt_dialed(int idx, hunt_play_t *out)
     memset(out, 0, sizeof(*out));
     lock();
     check_timeout();
-    if (!s_cfg.enabled || idx < 0 || idx >= s_n) { unlock(); return; }
+    if (!s_cfg.enabled) { unlock(); return; }
+    if (idx == -1) {   /* the replay number: the last clue heard here */
+        int last = s_last_heard;
+        if (last >= 0 && last < s_n) hunt_clip_name(s_clue[last].c.id, out->clip, sizeof(out->clip));
+        unlock();
+        if (last >= 0) activity_log("Scavenger hunt: clue %d again", last + 1);
+        return;
+    }
+    if (idx < 0 || idx >= s_n) { unlock(); return; }
     if (s_cfg.in_order && idx > s_progress + 1) {
         unlock();
         activity_log("Scavenger hunt: clue %d dialled too early (found so far: %d)", idx + 1, s_progress + 1);
         return;
     }
     hunt_clip_name(s_clue[idx].c.id, out->clip, sizeof(out->clip));
+    s_last_heard = idx;
     note_progress(idx);
     if (s_clue[idx].c.ring[0] && idx + 1 < s_n) {
         snprintf(out->ring, sizeof(out->ring), "%s", s_clue[idx].c.ring);
@@ -430,7 +495,7 @@ bool hunt_token_clip(const char *token, char *clip, size_t len)
     return ok;
 }
 
-typedef struct { char ip[16]; char number[12]; char token[20]; int delay_s; size_t size; } remote_t;
+typedef struct { char ip[16]; char number[12]; char token[20]; int delay_s; size_t size; bool repeat; } remote_t;
 
 /* Sends the ring request to another board. */
 static void ring_remote_task(void *arg)
@@ -438,8 +503,8 @@ static void ring_remote_task(void *arg)
     remote_t *rq = arg;
     char url[64], body[112];
     snprintf(url, sizeof(url), "http://%s/hunt_ring", rq->ip);
-    int blen = snprintf(body, sizeof(body), "n=%s&d=%d&t=%s&s=%u", rq->number, rq->delay_s, rq->token,
-                        (unsigned)rq->size);
+    int blen = snprintf(body, sizeof(body), "n=%s&d=%d&t=%s&s=%u&r=%d", rq->number, rq->delay_s, rq->token,
+                        (unsigned)rq->size, rq->repeat ? 1 : 0);
     esp_http_client_config_t cfg = { .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 8000 };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     int status = -1;
@@ -465,11 +530,12 @@ void hunt_ring(const char *number, int clue)
     bool ok = clue >= 0 && clue < s_n;
     if (ok) hunt_clip_name(s_clue[clue].c.id, clip, sizeof(clip));
     int delay = s_cfg.ring_delay_s;
+    bool repeat = s_cfg.repeat_offer;
     unlock();
     if (!ok) return;
     for (int line = 0; line < 2; line++) {
         if (strcmp(homecall_number(line), number) == 0) {   /* one of this board's own lines */
-            if (s_ring_fn) s_ring_fn(line, clip, delay);
+            if (s_ring_fn) s_ring_fn(line, clip, delay, repeat);
             return;
         }
     }
@@ -487,11 +553,12 @@ void hunt_ring(const char *number, int clue)
     }
     snprintf(rq->number, sizeof(rq->number), "%s", number);
     rq->delay_s = delay;
+    rq->repeat = repeat;
     token_new(clip, rq->token, sizeof(rq->token));
     if (xTaskCreate(ring_remote_task, "hunt_ring", 4096, rq, tskIDLE_PRIORITY + 2, NULL) != pdPASS) free(rq);
 }
 
-typedef struct { char ip[16]; char token[20]; int line; int delay_s; size_t size; } fetch_t;
+typedef struct { char ip[16]; char token[20]; int line; int delay_s; size_t size; bool repeat; } fetch_t;
 
 /* Fetches the clue from the board that asked, then rings. */
 static void fetch_task(void *arg)
@@ -523,13 +590,14 @@ static void fetch_task(void *arg)
         }
     }
     if (c) esp_http_client_cleanup(c);
-    if (ok && s_ring_fn) s_ring_fn(f->line, HUNT_RX_CLIP, f->delay_s);
+    if (ok && s_ring_fn) s_ring_fn(f->line, HUNT_RX_CLIP, f->delay_s, f->repeat);
     else if (!ok) activity_log("Scavenger hunt: couldn't fetch the clue from %s", f->ip);
     free(f);
     vTaskDelete(NULL);
 }
 
-esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *number, int delay_s, size_t size)
+esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *number, int delay_s,
+                           size_t size, bool repeat)
 {
     int line = -1;
     for (int l = 0; l < 2 && line < 0; l++) if (strcmp(homecall_number(l), number) == 0) line = l;
@@ -540,6 +608,7 @@ esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *nu
     snprintf(f->token, sizeof(f->token), "%s", token);
     f->line = line;
     f->size = size;
+    f->repeat = repeat;
     f->delay_s = delay_s < 0 ? 0 : delay_s > 3600 ? 3600 : delay_s;
     if (xTaskCreate(fetch_task, "hunt_fetch", 4096, f, tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
         free(f);
@@ -561,6 +630,12 @@ static bool speak_item(int i, char *name, size_t name_len, char *text, size_t te
     }
     hunt_clue_t c;
     if (!hunt_clue(i - 1, &c) || !hunt_clue_text(i - 1, text, text_len)) return false;
+    if (hunt_repeat_offered()) {   /* the clue's audio ends with "To hear that again, dial 2." */
+        char rep[WRONG_MAX];
+        hunt_repeat_text(rep, sizeof(rep));
+        size_t l = strlen(text);
+        if (l + 2 < text_len) snprintf(text + l, text_len - l, " %s", rep);
+    }
     hunt_clip_name(c.id, name, name_len);
     return true;
 }
@@ -573,7 +648,7 @@ esp_err_t hunt_speak(void)
 int hunt_missing_audio(void)
 {
     int missing = 0;
-    char name[32], text[HUNT_TEXT_MAX];
+    char name[32], text[SPEECH_TEXT_MAX];
     for (int i = 0; i <= s_n; i++)
         if (speak_item(i, name, sizeof(name), text, sizeof(text), NULL) && !speech_is_current(name, text)) missing++;
     return missing;

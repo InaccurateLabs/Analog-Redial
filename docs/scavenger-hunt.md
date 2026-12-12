@@ -48,7 +48,13 @@ and dial the operator" is all the instructions anyone needs.
 | **Clues in order** | On (the default): a clue's number only works once the clue before it has been heard, so nobody can skip ahead by guessing. Clues already found can always be heard again. |
 | **Start over after this many hours** | 24 by default. If nobody finds a new clue for this long, the hunt goes back to the start, ready for the next group. 0 means never. |
 | **Seconds before a phone rings** | How long after a "ring" clue the other phone starts ringing: time for the players to set off. 30 by default. The phone then rings six times, 15 seconds apart, before it gives up. |
+| **Offer a repeat** | On (the default): every clue ends with "To hear that again, dial 2." (the **repeat sentence**, which you can reword), and the phone then waits 5 seconds: dial 2 to hear the clue again, any other digit to dial as usual. Dial tone comes back if nothing is dialled. The sentence is part of each clue's audio, so it works on a phone that just rang with a clue, too. |
+| **Number to hear the last clue again** | Optional. Dialling it plays the last clue heard on this phone again, any time during the hunt. Pick something easy to remember (737 spells REP), and tell the players. |
 | **Wrong answer** | What a wrong number says while the hunt is on ("That's not it. Think again."). It also plays when a clue's number is dialled before its turn. Leave it blank for the usual wrong-number message. |
+
+**The phone's other dial codes keep working** during a hunt: players can set a
+timer, check the weather or call another phone between clues. Only 0 changes,
+if the first clue uses it, and only while the hunt is on.
 
 **Start over now** puts the hunt back at the first clue. **Found so far**
 shows how far the players are.

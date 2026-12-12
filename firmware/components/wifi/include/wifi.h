@@ -125,6 +125,20 @@ int wifi_scan(wifi_scan_result_t *out, int max);
  * enable when nothing needs the radio to stay instantly reachable. */
 void wifi_set_power_save(bool eco);
 
+/* ---- Stay on one access point (off by default) ----
+ * Where several access points share a network name (a mesh, a router plus an
+ * extender), a board that hears two about equally well can keep switching
+ * between them. With this on, the board joins only the access point it was
+ * using when the box was ticked (its BSSID). If that one doesn't answer, the
+ * last of each round of tries joins any access point with the same name, so
+ * the board never stays offline because of it. */
+bool      wifi_ap_lock_get(uint8_t bssid[6], char *ssid, size_t ssid_len);
+/* on: lock to the access point in use now (ESP_ERR_INVALID_STATE if not
+ * connected). Takes effect at the next connection; reconnect() applies it now. */
+esp_err_t wifi_ap_lock_set(bool on);
+/* The access point the board is on now. False if not connected. */
+bool      wifi_current_ap(uint8_t bssid[6], uint8_t *channel, int8_t *rssi);
+
 /* ---- Radio options (both off by default; take effect after a restart) ----
  * `bw20`: use only a 20 MHz wide channel (the default lets the radio use 40 MHz when
  * the router offers it). `no_ax`: speak only 802.11b/g/n, not Wi-Fi 6 (11ax). Either can

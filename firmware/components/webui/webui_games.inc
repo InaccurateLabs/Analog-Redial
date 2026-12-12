@@ -144,6 +144,9 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
     hunt_cfg_t cfg;
     hunt_get_cfg(&cfg);
     int n = hunt_count();
+    char rep[200], erep[200 * 6];
+    hunt_repeat_text(rep, sizeof(rep));
+    html_escape(rep, erep, sizeof(erep));
     int prog = hunt_progress();
 
     char progress[96];
@@ -172,6 +175,11 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<input type=\"number\" name=\"timeout\" min=\"0\" max=\"720\" value=\"%u\"></label>"
         "<label>Seconds before a phone rings with the next clue"
         "<input type=\"number\" name=\"delay\" min=\"0\" max=\"3600\" value=\"%u\"></label>"
+        "<label><input type=\"checkbox\" name=\"repeat\" value=\"1\"%s> Offer a repeat: each clue ends with "
+        "the sentence below, and dialling 2 within 5 seconds plays the clue again</label>"
+        "<label>Repeat sentence<input type=\"text\" name=\"reptext\" maxlength=\"199\" value=\"%s\"></label>"
+        "<label>Number to hear the last clue again, any time (optional)<input type=\"text\" name=\"replay\" "
+        "maxlength=\"10\" inputmode=\"numeric\" value=\"%s\" placeholder=\"e.g. 737\"></label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
         "<form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
         "<button type=\"submit\" name=\"op\" value=\"reset\">Start over now</button>"
@@ -180,7 +188,8 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/scavenger-hunt.md\" "
         "target=\"_blank\" rel=\"noopener\">the scavenger hunt guide</a>.</p></div>",
         cfg.enabled ? " checked" : "", cfg.in_order ? " checked" : "",
-        (unsigned)cfg.timeout_h, (unsigned)cfg.ring_delay_s, can_speak ? "" : " disabled");
+        (unsigned)cfg.timeout_h, (unsigned)cfg.ring_delay_s,
+        cfg.repeat_offer ? " checked" : "", erep, cfg.replay_code, can_speak ? "" : " disabled");
 
     char wrong[200], ew[200 * 6];
     hunt_wrong_text(wrong, sizeof(wrong));
@@ -351,15 +360,31 @@ static esp_err_t hunt_handler(httpd_req_t *req)
     int i = atoi(is);
     bool ok = true;
     if (strcmp(op, "cfg") == 0) {
-        char en[4] = {0}, order[4] = {0}, tmo[8] = {0}, delay[8] = {0};
+        char en[4] = {0}, order[4] = {0}, tmo[8] = {0}, delay[8] = {0}, rp[4] = {0}, reptext[200] = {0};
         form_field(body, "enabled", en, sizeof(en));
         form_field(body, "order", order, sizeof(order));
         form_field(body, "timeout", tmo, sizeof(tmo));
         form_field(body, "delay", delay, sizeof(delay));
+        form_field(body, "repeat", rp, sizeof(rp));
+        form_field(body, "reptext", reptext, sizeof(reptext));
         hunt_cfg_t c = { .enabled = en[0] == '1', .in_order = order[0] == '1',
-                         .timeout_h = (uint16_t)atoi(tmo), .ring_delay_s = (uint16_t)atoi(delay) };
-        ok = hunt_set_cfg(&c) == ESP_OK;
-        if (!ok) snprintf(msg, sizeof(msg), "Hours 0-720, seconds 0-3600");
+                         .timeout_h = (uint16_t)atoi(tmo), .ring_delay_s = (uint16_t)atoi(delay),
+                         .repeat_offer = rp[0] == '1' };
+        form_field(body, "replay", c.replay_code, sizeof(c.replay_code));
+        hunt_cfg_t before;
+        hunt_get_cfg(&before);
+        char old_rep[200];
+        hunt_repeat_text(old_rep, sizeof(old_rep));
+        ok = hunt_set_cfg(&c, msg, sizeof(msg)) == ESP_OK;
+        if (ok) {
+            hunt_set_repeat_text(reptext);
+            char now_rep[200];
+            hunt_repeat_text(now_rep, sizeof(now_rep));
+            /* The repeat sentence is part of every clue's audio: remake it when it changes. */
+            if ((before.repeat_offer != c.repeat_offer || strcmp(old_rep, now_rep) != 0) &&
+                hunt_count() > 0 && speech_available(NULL, 0) && hunt_speak() == ESP_OK)
+                strlcat(msg, ": remaking the clues' audio", sizeof(msg));
+        }
     } else if (strcmp(op, "clue") == 0) {
         char code[16] = {0}, ring[16] = {0}, text[HUNT_TEXT_MAX] = {0};
         form_field(body, "code", code, sizeof(code));
@@ -411,8 +436,9 @@ static bool peer_ipv4_str(httpd_req_t *req, char *out, size_t len)
  * No sign-in (boards trust the local network, as for board-to-board calls). */
 static esp_err_t hunt_ring_handler(httpd_req_t *req)
 {
-    char body[160], n[16] = {0}, d[8] = {0}, t[24] = {0}, sz[12] = {0}, ip[16];
+    char body[160], n[16] = {0}, d[8] = {0}, t[24] = {0}, sz[12] = {0}, r[4] = {0}, ip[16];
     READ_FORM_OR_RETURN(req, body);
+    form_field(body, "r", r, sizeof(r));
     form_field(body, "n", n, sizeof(n));
     form_field(body, "d", d, sizeof(d));
     form_field(body, "t", t, sizeof(t));
@@ -422,7 +448,7 @@ static esp_err_t hunt_ring_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad request");
         return ESP_OK;
     }
-    esp_err_t e = hunt_accept_ring(ip, t, n, atoi(d), (size_t)strtoul(sz, NULL, 10));
+    esp_err_t e = hunt_accept_ring(ip, t, n, atoi(d), (size_t)strtoul(sz, NULL, 10), r[0] == '1');
     if (e == ESP_ERR_NOT_FOUND) { httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no line has that number"); return ESP_OK; }
     if (e != ESP_OK) { httpd_resp_send_500(req); return ESP_OK; }
     httpd_resp_sendstr(req, "ok\n");
@@ -468,4 +494,15 @@ static esp_err_t nowifi_tone_handler(httpd_req_t *req)
     form_field(body, "enabled", en, sizeof(en));
     board_nowifi_tone_set(en[0] == '1');
     return redirect_to(req, "/settings?tab=phone");
+}
+
+/* POST /wifi_ap_lock -- enabled=1: stay on the access point in use now (wifi.h). */
+static esp_err_t wifi_ap_lock_handler(httpd_req_t *req)
+{
+    char body[64], en[4] = {0};
+    READ_FORM_OR_RETURN(req, body);
+    form_field(body, "enabled", en, sizeof(en));
+    esp_err_t e = wifi_ap_lock_set(en[0] == '1');
+    if (e == ESP_OK) activity_log(en[0] == '1' ? "Wi-Fi: staying on this access point" : "Wi-Fi: any access point again");
+    return redirect_to(req, "/settings?tab=general");
 }

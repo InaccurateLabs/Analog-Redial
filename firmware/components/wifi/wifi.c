@@ -230,7 +230,7 @@ static void ap_up(const char *why);   /* defined with the SoftAP below */
 static void ap_down(void);
 static int  ap_client_count(void);
 
-static void apply_sta_config(const char *ssid, const char *pass)
+static void apply_sta_config(const char *ssid, const char *pass, bool use_lock)
 {
     wifi_config_t wc;
     memset(&wc, 0, sizeof(wc)); /* a union: "= {0}" only covers its first member */
@@ -249,6 +249,15 @@ static void apply_sta_config(const char *ssid, const char *pass)
      * use WPA3. */
     wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
     wc.sta.pmf_cfg.capable = true;
+    /* Stay on one access point (wifi_ap_lock_set()), for this network only. */
+    uint8_t lock[6];
+    char lock_ssid[33];
+    if (use_lock && wifi_ap_lock_get(lock, lock_ssid, sizeof(lock_ssid)) && strcmp(lock_ssid, ssid) == 0) {
+        wc.sta.bssid_set = true;
+        memcpy(wc.sta.bssid, lock, 6);
+        ESP_LOGI(TAG, "staying on access point %02x:%02x:%02x:%02x:%02x:%02x",
+                 lock[0], lock[1], lock[2], lock[3], lock[4], lock[5]);
+    }
     esp_wifi_set_config(WIFI_IF_STA, &wc);
     strncpy(s_ssid, ssid, sizeof(s_ssid) - 1);
 }
@@ -257,7 +266,9 @@ static void apply_sta_config(const char *ssid, const char *pass)
 static bool try_connect(const char *ssid, const char *pass, int attempt)
 {
     xEventGroupClearBits(s_ev, EV_GOT_IP | EV_DISC);
-    apply_sta_config(ssid, pass);
+    /* The last try of a round ignores the access-point lock, so a board whose
+     * access point has gone still gets online. */
+    apply_sta_config(ssid, pass, attempt < CONNECT_ATTEMPTS);
     ESP_LOGI(TAG, "connecting to '%s' (try %d of %d)", ssid, attempt, CONNECT_ATTEMPTS);
     board_led_set_state(BOARD_LED_WIFI_CONNECTING);
     if (esp_wifi_connect() != ESP_OK) return false;
@@ -394,6 +405,50 @@ static void manager_task(void *arg)
 static void manager_kick(void)
 {
     if (s_ev) xEventGroupSetBits(s_ev, EV_KICK);
+}
+
+/* ---- stay on one access point (see wifi.h) ---- */
+bool wifi_ap_lock_get(uint8_t bssid[6], char *ssid, size_t ssid_len)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t bl = 6, sl = ssid_len;
+    bool ok = nvs_get_blob(h, "ap_lock", bssid, &bl) == ESP_OK && bl == 6 &&
+              nvs_get_str(h, "ap_lock_ssid", ssid, &sl) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+bool wifi_current_ap(uint8_t bssid[6], uint8_t *channel, int8_t *rssi)
+{
+    wifi_ap_record_t ap;
+    if (!wifi_is_connected() || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+    memcpy(bssid, ap.bssid, 6);
+    if (channel) *channel = ap.primary;
+    if (rssi) *rssi = ap.rssi;
+    return true;
+}
+
+esp_err_t wifi_ap_lock_set(bool on)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    if (on) {
+        uint8_t b[6];
+        if (!wifi_current_ap(b, NULL, NULL) || !s_ssid[0]) { nvs_close(h); return ESP_ERR_INVALID_STATE; }
+        err = nvs_set_blob(h, "ap_lock", b, 6);
+        if (err == ESP_OK) err = nvs_set_str(h, "ap_lock_ssid", s_ssid);
+        ESP_LOGI(TAG, "staying on access point %02x:%02x:%02x:%02x:%02x:%02x of '%s'",
+                 b[0], b[1], b[2], b[3], b[4], b[5], s_ssid);
+    } else {
+        nvs_erase_key(h, "ap_lock");
+        nvs_erase_key(h, "ap_lock_ssid");
+        ESP_LOGI(TAG, "access-point lock off");
+    }
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
 }
 
 /* ---- radio options (see wifi.h) ---- */
