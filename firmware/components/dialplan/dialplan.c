@@ -1075,7 +1075,7 @@ static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, 
     size_t clen = strlen(code), pl = strlen(s_sip_prefix);
     s_clash[0] = '\0';
     if (pl && strncmp(code, s_sip_prefix, clen < pl ? clen : pl) == 0)
-        return clash("the SIP prefix %s%s (Settings -> VOIP -> Dialing mode)", s_sip_prefix, "");
+        return clash("the SIP prefix %s%s", s_sip_prefix, "");
     return code_conflicts_core(code, except_idx, except_pin, except_fixed);
 }
 
@@ -1085,7 +1085,7 @@ static bool code_conflicts_core(const char *code, int except_idx, int except_pin
     size_t clen = strlen(code);
     s_clash[0] = '\0';
     if (code[0] == DIALPLAN_BT_PREFIX)   /* reserved for Bluetooth dial-out */
-        return clash("9, which is kept for Bluetooth dial-out%s%s", "", "");
+        return clash("9 (Bluetooth dial-out)%s%s", "", "");
 
     for (size_t i = 0; i < TABLE_N; i++) {
         if ((int)i == except_fixed) continue;
@@ -1122,7 +1122,7 @@ static bool code_conflicts_core(const char *code, int except_idx, int except_pin
             memcpy(own, s_home_own[i], hl + 1);
     }
     portEXIT_CRITICAL(&s_home_lock);
-    if (own[0]) return clash("this board's own number %s (board-to-board calls, Settings -> VOIP)%s", own, "");
+    if (own[0]) return clash("this board's number %s%s", own, "");
     return false;
 }
 
@@ -1187,8 +1187,7 @@ const char *dialplan_code_problem(const char *code, int owner)
 static const char *home_clash(const char *code, const char *what)
 {
     static char msg[144];
-    snprintf(msg, sizeof(msg), "Clashes with dial code %s (%s): change that code first, in Settings -> Dial Codes",
-             code, what);
+    snprintf(msg, sizeof(msg), "Dial code %s (%s) uses it. Change that code first", code, what);
     return msg;
 }
 
@@ -1477,8 +1476,7 @@ const char *dialplan_sip_prefix_problem(const char *prefix)
         return "single digit prefixes 6 to 9 are reserved for the system. Use 1 to 5, or more digits";
     if (code_conflicts_core(prefix, -1, -1, -1)) {
         static char msg[200];
-        snprintf(msg, sizeof(msg), "Blocked by %s: change it in Settings -> Dial Codes, or pick another prefix",
-                 s_clash);
+        snprintf(msg, sizeof(msg), "%s uses it. Change that code or pick another prefix", s_clash);
         return msg;
     }
     return NULL;
