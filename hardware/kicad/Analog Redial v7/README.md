@@ -1,12 +1,14 @@
-# Analog Redial v6.2
+# Analog Redial v7
 
 > ⛔ **In progress: not built, don't order it.** The schematic is done; the PCB is still
 > v6.1's layout and has to be updated from the schematic and routed for the changes below.
 > There are no fab files yet. Build **v6** (`../Analog Redial v6/`) instead.
 
-v6.2 is v6.1 with small changes: the same board outline, footprint and main features (two
+v7 is v6.1's layout with small changes: the same board outline, footprint and main features (two
 phone lines, microSD, the TCA9534A expander U6, the J11 I²C accessory header, DC-jack
-protection). The parts that move are kept to a minimum.
+protection). The parts that move are kept to a minimum. It's a new version number, not v6.x,
+because some pins move (microSD card-detect, J10, the new J15): it needs its own firmware
+build, and v6 firmware won't fully work on it.
 
 ## What changes from v6.1
 
@@ -26,15 +28,15 @@ protection). The parts that move are kept to a minimum.
   USB-C power bank.
 
 **Firmware:** none of this is in the firmware yet (SD_CD on U6 P7, GPIO3 and U6 P6 on J15).
-It will come once a board is built. Until then a v6.2 would run the `smd6` build, but its
+It will come once a board is built. Until then a v7 would run the `smd6` build, but its
 microSD card-detect and J10 pins 4-5 won't match.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `Analog Redial v6.2.kicad_pro` / `.kicad_sch` / `.kicad_pcb` | the KiCad project (the PCB isn't updated from the schematic yet) |
-| `Analog_Redial_v6.2_schematic.pdf` | the schematic as a PDF |
+| `Analog Redial v7.kicad_pro` / `.kicad_sch` / `.kicad_pcb` | the KiCad project (the PCB isn't updated from the schematic yet) |
+| `Analog_Redial_v7_schematic.pdf` | the schematic as a PDF |
 
-The schematic also has a list of ideas for later ("Changes for v6.2"); they aren't in this
+The schematic also has a note, "Ideas for later", with changes that aren't in this
 version.

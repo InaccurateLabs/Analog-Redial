@@ -5,9 +5,9 @@
 	(uuid "a1b2c3d4-e5f6-7890-abcd-ef1234567890")
 	(paper "A3")
 	(title_block
-		(title "Analog Redial v6.2")
+		(title "Analog Redial v7")
 		(date "2026-12-09")
-		(rev "6.2")
+		(rev "7")
 		(comment 1 "Components only — manual routing")
 	)
 	(lib_symbols
@@ -6957,7 +6957,7 @@
 		)
 		(uuid "944062f9-a586-478f-91fb-373d5a97772a")
 	)
-	(text "Bench test fixture: no parts on this board. The phone test board\n(not published yet) cables to J10 (expansion header) and J11 (I2C header)\nand, by phone cords, to J9/J8 here and on the board under test.\nA v6.2 with it fitted tests both lines of another 2-line board with no phones."
+	(text "Bench test fixture: no parts on this board. The phone test board\n(not published yet) cables to J10 (expansion header) and J11 (I2C header)\nand, by phone cords, to J9/J8 here and on the board under test.\nA v7 with it fitted tests both lines of another 2-line board with no phones."
 		(exclude_from_sim no)
 		(at 284.48 12.7 0)
 		(effects
@@ -7040,7 +7040,7 @@
 		)
 		(uuid "e829cef9-3930-48b4-b6cd-15c3da8d2e69")
 	)
-	(text "Changes for v6.2\nJ15 removed: use J11 (I2C) + J10 (expansion) together for accessories / battery charging.\nBell-capacitor headers J13, J14 for 3-wire European phones.\nNo audio monitor header (J7 and R6, R7, C10, C11 removed).\nBattery power: 5 V source into DC jack or USB-C power bank.\n"
+	(text "Ideas for later\nJ15 removed: use J11 (I2C) + J10 (expansion) together for accessories / battery charging.\nBell-capacitor headers J13, J14 for 3-wire European phones.\nNo audio monitor header (J7 and R6, R7, C10, C11 removed).\nBattery power: 5 V source into DC jack or USB-C power bank.\n"
 		(exclude_from_sim no)
 		(at 169.418 40.386 0)
 		(effects
@@ -10066,7 +10066,7 @@
 			(uuid "d4c34586-124c-4111-a27c-46c63f3c5cae")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR051")
 					(unit 1)
@@ -10303,7 +10303,7 @@
 			(uuid "91ac3cf4-764e-4d59-b4de-39dbbcbbbd22")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C8")
 					(unit 1)
@@ -10503,7 +10503,7 @@
 			(uuid "0cb94019-6268-4982-a277-7ad95bb3b91b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C29")
 					(unit 1)
@@ -10714,7 +10714,7 @@
 			(uuid "b909df2c-6833-4cb4-ba5a-0381fc0b684b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R18")
 					(unit 1)
@@ -10916,7 +10916,7 @@
 			(uuid "7fcad106-2834-4fb8-b74b-45d168d2f92c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D10")
 					(unit 1)
@@ -11131,7 +11131,7 @@
 			(uuid "e76b443c-b5ab-428e-a486-5524bbc2ffd4")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J8")
 					(unit 1)
@@ -11212,7 +11212,7 @@
 			(uuid "dce7055f-59c8-4280-96f5-7601964e50db")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D13")
 					(unit 1)
@@ -11290,7 +11290,7 @@
 			(uuid "ca3d15be-b4dc-4152-ad81-a0442d41e06e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR028")
 					(unit 1)
@@ -11382,7 +11382,7 @@
 			(uuid "e7e01a8e-c354-4295-8220-a743ba3351e4")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R21")
 					(unit 1)
@@ -11596,7 +11596,7 @@
 			(uuid "63df2463-1583-4d9f-a4b2-f314bddbf8eb")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R4")
 					(unit 1)
@@ -11833,7 +11833,7 @@
 			(uuid "136cb534-2642-4bae-847e-6f0dcf90db52")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C6")
 					(unit 1)
@@ -12044,7 +12044,7 @@
 			(uuid "8e53b2be-ae31-4854-bcd3-1608981c5402")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R8")
 					(unit 1)
@@ -12281,7 +12281,7 @@
 			(uuid "c6edc907-8689-408d-bc58-8d3062683e65")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C2")
 					(unit 1)
@@ -12359,7 +12359,7 @@
 			(uuid "2a8b096c-290e-4f07-b11c-8f1b7d7d8189")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR02")
 					(unit 1)
@@ -12436,7 +12436,7 @@
 			(uuid "a8503e60-38d0-4228-a21a-3a18aa05355c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR065")
 					(unit 1)
@@ -12638,7 +12638,7 @@
 			(uuid "70edcda2-9e45-4a86-9ec8-cbec9fcf84d2")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C18")
 					(unit 1)
@@ -12716,7 +12716,7 @@
 			(uuid "ac9755ad-faca-4fbf-9f9b-a0ab1d60d84e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR033")
 					(unit 1)
@@ -12825,7 +12825,7 @@
 			)
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "H2")
 					(unit 1)
@@ -12938,7 +12938,7 @@
 			(uuid "3b24d4f4-56e8-45ad-a914-2cce7aefd7ec")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U7")
 					(unit 1)
@@ -13140,7 +13140,7 @@
 			(uuid "87997731-1a76-4de9-89b9-9499be39d875")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C16")
 					(unit 1)
@@ -13224,7 +13224,7 @@
 			(uuid "f5178188-8d9e-44d6-a36b-7435adb8150e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U5")
 					(unit 1)
@@ -13479,7 +13479,7 @@
 			(uuid "0ff523f8-8220-4cde-8df1-04705304f4a7")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D3")
 					(unit 1)
@@ -13681,7 +13681,7 @@
 			(uuid "1e359a8c-a859-4a1e-825e-795fd30d737b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J4")
 					(unit 1)
@@ -13918,7 +13918,7 @@
 			(uuid "0fa11baf-9ef5-4ff4-8719-1745c2b824a3")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C9")
 					(unit 1)
@@ -13996,7 +13996,7 @@
 			(uuid "939336ca-07dd-40c9-8b6c-ef469dfe9fdd")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR047")
 					(unit 1)
@@ -14198,7 +14198,7 @@
 			(uuid "366e675d-f962-4aa8-a9cb-543628518eb6")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D9")
 					(unit 1)
@@ -14307,7 +14307,7 @@
 			)
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "H4")
 					(unit 1)
@@ -14522,7 +14522,7 @@
 			(uuid "3f2e800a-630b-4150-bc19-5e7f052c6bf9")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J9")
 					(unit 1)
@@ -14600,7 +14600,7 @@
 			(uuid "e3c2472d-f2de-4d3f-a9ac-265482338be4")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR063")
 					(unit 1)
@@ -14678,7 +14678,7 @@
 			(uuid "7a5aa028-5a73-4420-bfac-747062b4119c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR034")
 					(unit 1)
@@ -14816,7 +14816,7 @@
 			(uuid "f8a01821-d5e2-4d95-9ea2-ce486322193d")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J1")
 					(unit 1)
@@ -14894,7 +14894,7 @@
 			(uuid "fd79cedf-3e7c-46ab-a339-6cdd3dfb03f9")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR019")
 					(unit 1)
@@ -15095,7 +15095,7 @@
 			(uuid "0350c5f0-a0d2-47b6-a20f-37fd83a393bb")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C12")
 					(unit 1)
@@ -15173,7 +15173,7 @@
 			(uuid "c1d5c488-83d8-4622-8dee-71cc522d69d6")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR016")
 					(unit 1)
@@ -15251,7 +15251,7 @@
 			(uuid "2019e846-f849-4e2a-a05a-9362b741a3d2")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR049")
 					(unit 1)
@@ -15464,7 +15464,7 @@
 			(uuid "95b0457c-a855-4c12-95ff-9e7a6897aefc")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R17")
 					(unit 1)
@@ -15541,7 +15541,7 @@
 			(uuid "31c8c2fd-cce5-4d82-9b25-cf11fd77a48b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR045")
 					(unit 1)
@@ -15778,7 +15778,7 @@
 			(uuid "c083950e-cac4-4a41-8344-a25dce74b9e8")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C25")
 					(unit 1)
@@ -15856,7 +15856,7 @@
 			(uuid "cdbef7d1-5d49-4eda-b705-2acd7e715062")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR023")
 					(unit 1)
@@ -16139,7 +16139,7 @@
 			(uuid "3213937b-50ce-4128-9212-2ed2f810075c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U2")
 					(unit 1)
@@ -16376,7 +16376,7 @@
 			(uuid "b56a7cfb-d51d-4ab5-8c5a-b516b2d962f0")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C5")
 					(unit 1)
@@ -16453,7 +16453,7 @@
 			(uuid "bb8c03e0-7161-42e7-9d43-f581426d5f4f")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR053")
 					(unit 1)
@@ -16690,7 +16690,7 @@
 			(uuid "2077aeee-3c27-469b-8dce-82914265b803")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C4")
 					(unit 1)
@@ -16769,7 +16769,7 @@
 			(uuid "b192ab9e-b3e4-4a72-b990-898f3fec0dfe")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR038")
 					(unit 1)
@@ -16971,7 +16971,7 @@
 			(uuid "1138ba88-45fa-483f-99d7-c599f1b33379")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D8")
 					(unit 1)
@@ -17208,7 +17208,7 @@
 			(uuid "0b3395bb-7ffd-465d-af05-c93004cb9cdd")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C24")
 					(unit 1)
@@ -17286,7 +17286,7 @@
 			(uuid "910860d6-35be-485e-89c3-5534538126f8")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR024")
 					(unit 1)
@@ -17497,7 +17497,7 @@
 			(uuid "f83afe22-5e5e-49bb-9429-7f9a9f5b6ef6")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R15")
 					(unit 1)
@@ -17575,7 +17575,7 @@
 			(uuid "b1e1c2e6-c121-4eca-8484-a777c3c04c08")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR011")
 					(unit 1)
@@ -17653,7 +17653,7 @@
 			(uuid "198b3e52-80b4-4c75-aa80-d8a5eb82a947")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR022")
 					(unit 1)
@@ -17864,7 +17864,7 @@
 			(uuid "9e1f4df5-9e8b-423d-a3c7-cdfb9bec7a5a")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R9")
 					(unit 1)
@@ -17942,7 +17942,7 @@
 			(uuid "e8168b2e-1562-40d7-b677-5b52d85e0d98")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR020")
 					(unit 1)
@@ -18144,7 +18144,7 @@
 			(uuid "1c9fbf77-33c9-449c-9650-2716ab5e6800")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C19")
 					(unit 1)
@@ -18355,7 +18355,7 @@
 			(uuid "8115f048-264e-4ea7-9223-2d964b4b026d")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R10")
 					(unit 1)
@@ -18557,7 +18557,7 @@
 			(uuid "6f6668a0-4f81-44a5-9896-074f4a7bf94f")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C17")
 					(unit 1)
@@ -18794,7 +18794,7 @@
 			(uuid "0346aade-669c-47c5-9c61-5c535061f1ae")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C23")
 					(unit 1)
@@ -18872,7 +18872,7 @@
 			(uuid "d205ae9c-6662-4e14-bc59-ee67091a32ac")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR018")
 					(unit 1)
@@ -18950,7 +18950,7 @@
 			(uuid "9b7c1305-e4f0-42a2-bc2b-acd710b24150")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR060")
 					(unit 1)
@@ -19028,7 +19028,7 @@
 			(uuid "a887edb5-5a9d-428a-aedb-c0b0b2d83403")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR014")
 					(unit 1)
@@ -19230,7 +19230,7 @@
 			(uuid "3e4bfac7-a44b-4e8e-bed1-a0474380cb07")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J3")
 					(unit 1)
@@ -19463,7 +19463,7 @@
 			(uuid "41dcdaa9-4607-42cd-be0e-4102d274a8bf")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C27")
 					(unit 1)
@@ -19541,7 +19541,7 @@
 			(uuid "0640e6f6-afc8-4ece-894a-5f6b13876043")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR06")
 					(unit 1)
@@ -19741,7 +19741,7 @@
 			(uuid "772d6f15-1404-48f3-abfe-4e2d23559428")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C21")
 					(unit 1)
@@ -19819,7 +19819,7 @@
 			(uuid "27397d46-aa2a-4daa-91fd-52a79c99685a")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR044")
 					(unit 1)
@@ -20019,7 +20019,7 @@
 			(uuid "e3779c50-1112-4fdf-8faf-fe7eeadfe9a4")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C30")
 					(unit 1)
@@ -20107,7 +20107,7 @@
 			(uuid "da643947-9150-4ef3-909f-2e0c31786f46")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J11")
 					(unit 1)
@@ -20344,7 +20344,7 @@
 			(uuid "8e50d301-5c77-4462-9c0b-973807b037a2")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C7")
 					(unit 1)
@@ -20422,7 +20422,7 @@
 			(uuid "ae207fea-3c1b-41c8-b957-e6fbb9fa3edd")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR048")
 					(unit 1)
@@ -20531,7 +20531,7 @@
 			)
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "H3")
 					(unit 1)
@@ -20623,7 +20623,7 @@
 			(uuid "69727da6-3909-420e-a87d-d9bc12d191da")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C28")
 					(unit 1)
@@ -20701,7 +20701,7 @@
 			(uuid "045af098-f860-4539-b537-a4ba8dcce75e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR08")
 					(unit 1)
@@ -20914,7 +20914,7 @@
 			(uuid "31fd3356-80c3-462e-a0bb-b3addaa35f76")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R3")
 					(unit 1)
@@ -21125,7 +21125,7 @@
 			(uuid "9a8e5d1e-f3a3-4900-a62f-4818a22ed990")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R12")
 					(unit 1)
@@ -21203,7 +21203,7 @@
 			(uuid "73b1e64d-f95e-4c8c-8b36-0fadd2cce235")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR035")
 					(unit 1)
@@ -21281,7 +21281,7 @@
 			(uuid "02f33eea-280d-4ace-b06f-96dc0779eb1e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR041")
 					(unit 1)
@@ -21484,7 +21484,7 @@
 			(uuid "36de2f2f-7ccd-489d-81fa-b98f6ce02164")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U1")
 					(unit 1)
@@ -21722,7 +21722,7 @@
 			(uuid "0d2b4399-655c-4c40-b060-52153cb4a234")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U4")
 					(unit 1)
@@ -21819,7 +21819,7 @@
 			(uuid "2d9871e1-6c2d-4c1b-9af8-7b2404436293")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J10")
 					(unit 1)
@@ -21896,7 +21896,7 @@
 			(uuid "41c42c59-4347-4c0d-9176-76ae99c1ece3")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR07")
 					(unit 1)
@@ -22110,7 +22110,7 @@
 			(uuid "4e54218f-afb9-4d4c-ab33-ad0c0b887a75")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R2")
 					(unit 1)
@@ -22347,7 +22347,7 @@
 			(uuid "61e6e980-e867-4983-9fed-54fe9ca108f9")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C22")
 					(unit 1)
@@ -22584,7 +22584,7 @@
 			(uuid "9fa89578-5ea9-4c56-ae6e-704b4b447a77")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C3")
 					(unit 1)
@@ -22663,7 +22663,7 @@
 			(uuid "1c2e1e8e-8a6b-4120-b80b-28033805f85a")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR039")
 					(unit 1)
@@ -22741,7 +22741,7 @@
 			(uuid "81e99c60-e947-499d-a3ed-b0df9aa7757d")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR013")
 					(unit 1)
@@ -22978,7 +22978,7 @@
 			(uuid "17fa18e5-8ef9-4e8b-8d7a-958fa69b41d6")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C26")
 					(unit 1)
@@ -23189,7 +23189,7 @@
 			(uuid "a196c2e5-bbef-43c8-9085-40e6d4e62083")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R11")
 					(unit 1)
@@ -23389,7 +23389,7 @@
 			(uuid "2c17b48f-dcf3-44c5-b0cf-fd4c61ed449b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C20")
 					(unit 1)
@@ -23467,7 +23467,7 @@
 			(uuid "4cc18dc4-3e4f-4fdb-a822-b2c9cf6fd2c4")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR05")
 					(unit 1)
@@ -23549,7 +23549,7 @@
 			(uuid "bedfaf61-612a-4929-b6be-67062b8154cf")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "JP3")
 					(unit 1)
@@ -23626,7 +23626,7 @@
 			(uuid "399e2d1e-2fbf-4a7d-98af-d087e0a41f03")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR066")
 					(unit 1)
@@ -23827,7 +23827,7 @@
 			(uuid "5619fa07-82c4-442e-9072-1b7cfd9c3e63")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D1")
 					(unit 1)
@@ -24030,7 +24030,7 @@
 			(uuid "a354574b-9c2f-4da5-a13b-40612366b722")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D5")
 					(unit 1)
@@ -24108,7 +24108,7 @@
 			(uuid "a03f1718-0a55-4934-99c5-3578a470ae17")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR058")
 					(unit 1)
@@ -24310,7 +24310,7 @@
 			(uuid "ce75d2fe-2b3a-42c3-8637-30789d8aa917")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D11")
 					(unit 1)
@@ -24388,7 +24388,7 @@
 			(uuid "490f4214-87c2-4e8c-b387-eb385ed96250")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR050")
 					(unit 1)
@@ -24480,7 +24480,7 @@
 			(uuid "768347d8-9ec4-4d74-94d0-028cba835748")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R20")
 					(unit 1)
@@ -24559,7 +24559,7 @@
 			(uuid "d1d8484c-cf2a-4a63-97e8-9265200f2d70")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR032")
 					(unit 1)
@@ -24792,7 +24792,7 @@
 			(uuid "dcaefe53-e638-40d5-acb0-915749d3399c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C1")
 					(unit 1)
@@ -24901,7 +24901,7 @@
 			)
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "H1")
 					(unit 1)
@@ -24979,7 +24979,7 @@
 			(uuid "d4b8d02d-50b1-4f34-864f-5a742f2f785e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR055")
 					(unit 1)
@@ -25182,7 +25182,7 @@
 			(uuid "d9b08285-2e33-4264-9994-b0f69e24ac0f")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D6")
 					(unit 1)
@@ -25404,7 +25404,7 @@
 			(uuid "fb6dac72-3dec-4d7d-b545-6b29ea582903")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D12")
 					(unit 1)
@@ -25616,7 +25616,7 @@
 			(uuid "c02595cf-d3fb-4517-ac46-5f50bacc018c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R16")
 					(unit 1)
@@ -25693,7 +25693,7 @@
 			(uuid "7417d4db-44c0-4aac-8bb9-973b3be4a0ad")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR040")
 					(unit 1)
@@ -25896,7 +25896,7 @@
 			(uuid "ca30bfbd-b0b3-4946-8c0c-74049a6f92a8")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D4")
 					(unit 1)
@@ -25974,7 +25974,7 @@
 			(uuid "6e6a7198-3555-4b06-99c1-cde5930d437b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR021")
 					(unit 1)
@@ -26177,7 +26177,7 @@
 			(uuid "e6fdba37-de0b-4497-a5f4-cfb344f2a57f")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D7")
 					(unit 1)
@@ -26255,7 +26255,7 @@
 			(uuid "abf5f776-a70c-46a6-8a9d-0cd40afb546c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR031")
 					(unit 1)
@@ -26333,7 +26333,7 @@
 			(uuid "7072c4ac-37cb-49f4-9cc6-72df4c92a842")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR057")
 					(unit 1)
@@ -26544,7 +26544,7 @@
 			(uuid "6665b8db-cb7b-48c8-9d04-8f6b0fe156cc")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R14")
 					(unit 1)
@@ -26813,7 +26813,7 @@
 			(uuid "b04eef7d-62ea-4558-9c7b-6017d3e54483")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "Card1")
 					(unit 1)
@@ -26892,7 +26892,7 @@
 			(uuid "23cd5ada-f580-4f66-96e3-842eeeab4136")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR030")
 					(unit 1)
@@ -26969,7 +26969,7 @@
 			(uuid "691c3959-927d-436e-bb23-49f5caeeb822")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR017")
 					(unit 1)
@@ -27046,7 +27046,7 @@
 			(uuid "af273c50-5cf9-40fa-872e-16b20132f259")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR067")
 					(unit 1)
@@ -27124,7 +27124,7 @@
 			(uuid "7df71f87-9bfc-4b6e-93e8-4ee6033e6856")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR062")
 					(unit 1)
@@ -27324,7 +27324,7 @@
 			(uuid "e4163e2f-9f3e-4e26-b4e7-0e6fee493553")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C15")
 					(unit 1)
@@ -27402,7 +27402,7 @@
 			(uuid "d3fd1bc2-4c9f-4f2b-9d15-52025db79298")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR054")
 					(unit 1)
@@ -27556,7 +27556,7 @@
 			(uuid "7c66bad3-2048-47e4-9927-1975e429720c")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U6")
 					(unit 1)
@@ -27767,7 +27767,7 @@
 			(uuid "6a62fc38-e1de-40f1-afe0-a01ec8e44192")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R19")
 					(unit 1)
@@ -28005,7 +28005,7 @@
 			(uuid "34e3c80e-5dcf-45cb-9d2e-33fdb1dbce1e")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "U3")
 					(unit 1)
@@ -28083,7 +28083,7 @@
 			(uuid "f7ab10b8-0fa7-456d-bda5-aa2225f6be3f")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR015")
 					(unit 1)
@@ -28161,7 +28161,7 @@
 			(uuid "98557700-6d12-4428-b321-22739fd4017b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR025")
 					(unit 1)
@@ -28260,7 +28260,7 @@
 			(uuid "f2a21f1e-cbf8-4d44-a110-641c934cd694")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "J2")
 					(unit 1)
@@ -28337,7 +28337,7 @@
 			(uuid "2cd896c3-136e-4aee-8a20-e52301a0feb6")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR064")
 					(unit 1)
@@ -28415,7 +28415,7 @@
 			(uuid "4edd260f-eb75-4e99-bc4c-397248b09102")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR010")
 					(unit 1)
@@ -28629,7 +28629,7 @@
 			(uuid "5f6bd111-89e1-4f2b-b780-84c709bf266b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R5")
 					(unit 1)
@@ -28707,7 +28707,7 @@
 			(uuid "537b2f85-6ac1-42e0-9d8d-fb85742ea471")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR061")
 					(unit 1)
@@ -28785,7 +28785,7 @@
 			(uuid "29bf9281-8a21-470f-9adc-dc0b30eeed09")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR052")
 					(unit 1)
@@ -28996,7 +28996,7 @@
 			(uuid "b245b240-7a0a-43ec-a2e4-4da3b29b7453")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R13")
 					(unit 1)
@@ -29251,7 +29251,7 @@
 			(uuid "a92c5a78-6224-492b-93f0-d1268d8e004f")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "D2")
 					(unit 1)
@@ -29464,7 +29464,7 @@
 			(uuid "374c7904-68a5-4ebf-b9e9-a09b90691adc")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "R1")
 					(unit 1)
@@ -29546,7 +29546,7 @@
 			(uuid "61954da0-3768-4494-b7b9-c4c57a25a7cb")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "JP2")
 					(unit 1)
@@ -29624,7 +29624,7 @@
 			(uuid "d5d75065-0487-416a-9faa-507ce0d46e38")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR029")
 					(unit 1)
@@ -29702,7 +29702,7 @@
 			(uuid "51d4310e-a54e-447c-afba-ebba8aeb07b9")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR012")
 					(unit 1)
@@ -29779,7 +29779,7 @@
 			(uuid "257288d7-b47c-408e-8cad-4de9eb42c1e8")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR09")
 					(unit 1)
@@ -29980,7 +29980,7 @@
 			(uuid "c27d63bd-5b19-46f3-9f7c-c6a052daad4b")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C14")
 					(unit 1)
@@ -30182,7 +30182,7 @@
 			(uuid "46d19abd-846c-4a65-85fe-13c3fa0caf30")
 		)
 		(instances
-			(project "Analog Redial v6.2"
+			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "C13")
 					(unit 1)

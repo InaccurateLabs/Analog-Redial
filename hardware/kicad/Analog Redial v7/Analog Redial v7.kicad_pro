@@ -258,7 +258,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": "6.2"
+      "sch_revision": "7"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -508,7 +508,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "Analog Redial v6.2.kicad_pro",
+    "filename": "Analog Redial v7.kicad_pro",
     "version": 3
   },
   "net_settings": {
@@ -892,8 +892,8 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "Analog Redial v6.2.kicad_sch",
-        "name": "Analog Redial v6.2",
+        "filename": "Analog Redial v7.kicad_sch",
+        "name": "Analog Redial v7",
         "uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
       }
     ],
@@ -903,7 +903,7 @@
   "sheets": [
     [
       "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-      "Analog Redial v6.2"
+      "Analog Redial v7"
     ]
   ],
   "text_variables": {},
