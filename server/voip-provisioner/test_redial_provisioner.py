@@ -320,10 +320,17 @@ class ProvisionerTest(unittest.TestCase):
         self.assertIn("[redial-status]\nexten => BUSY,1,Playtones(busy)", ext)
         self.assertIn("exten => _[A-Z].,1,Playtones(congestion)", ext)
 
-        rp.main(["regenerate", "--config", self.cfg_path, "--passthrough", "--hotline", "tone-1"])
-        self.assertIn("exten => tone-1,1,Answer()", self.read("extensions_redial.conf"))
+        self.assertIn(" same => n,Set(TIMEOUT(digit)=4)", ext)
+
+        rp.main(["regenerate", "--config", self.cfg_path, "--passthrough", "--hotline", "tone-1",
+                 "--digit-timeout", "6"])
+        ext = self.read("extensions_redial.conf")
+        self.assertIn("exten => tone-1,1,Answer()", ext)
+        self.assertIn(" same => n,Set(TIMEOUT(digit)=6)", ext)
         with self.assertRaises(SystemExit):
             rp.main(["regenerate", "--config", self.cfg_path, "--passthrough", "--hotline", "bad name"])
+        with self.assertRaises(SystemExit):
+            rp.main(["regenerate", "--config", self.cfg_path, "--passthrough", "--digit-timeout", "1"])
 
     def test_passthrough_from_config_and_server_override(self):
         with open(self.cfg_path) as f:

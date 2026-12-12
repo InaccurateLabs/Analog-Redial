@@ -12,6 +12,9 @@
 static const char *TAG = "dialplan";
 #define MODES_NVS_NS  "phone"
 #define MODES_NVS_KEY "modes"
+#define SIP_NVS_PREFIX "sippfx"   /* in MODES_NVS_NS, like the pause below */
+#define SIP_NVS_DIGITS "sipdig"
+#define PAUSE_NVS_KEY  "pause_s"
 #define CLIPS_NVS_NS       "dialclips"
 /* One small blob per slot ("c00".."c23"), not one table-sized blob: NVS wants
  * a whole free stretch of a page for a blob that size, and on a board whose
@@ -180,6 +183,26 @@ static void modes_load(void)
     if (nvs_get_blob(h, MODES_NVS_KEY, &loaded, &len) == ESP_OK && len == sizeof(loaded)) {
         s_modes = loaded;
     }
+    nvs_close(h);
+}
+
+/* SIP prefix and the end-of-number pause (dialplan_sip_set(),
+ * dialplan_set_pause_s()). */
+static char    s_sip_prefix[DIALPLAN_SIP_PREFIX_MAX + 1] = DIALPLAN_SIP_PREFIX_DEFAULT;
+static uint8_t s_sip_digits = 4;
+static uint8_t s_pause_s = DIALPLAN_PAUSE_DEFAULT_S;
+
+static void sip_load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(MODES_NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    char p[sizeof(s_sip_prefix)];
+    size_t len = sizeof(p);
+    if (nvs_get_str(h, SIP_NVS_PREFIX, p, &len) == ESP_OK && p[0]) strlcpy(s_sip_prefix, p, sizeof(s_sip_prefix));
+    uint8_t v;
+    if (nvs_get_u8(h, SIP_NVS_DIGITS, &v) == ESP_OK && v <= DIALPLAN_SIP_DIGITS_MAX) s_sip_digits = v;
+    if (nvs_get_u8(h, PAUSE_NVS_KEY, &v) == ESP_OK && v >= DIALPLAN_PAUSE_MIN_S && v <= DIALPLAN_PAUSE_MAX_S)
+        s_pause_s = v;
     nvs_close(h);
 }
 
@@ -400,6 +423,7 @@ void dialplan_init(void)
     fixed_load();
     clips_load();
     pins_load();
+    sip_load();
     clips_add_new_defaults();
     ESP_LOGI(TAG, "loaded %u fixed codes", (unsigned)TABLE_N);
 }
@@ -409,10 +433,31 @@ dialplan_modes_t *dialplan_modes(void) { return &s_modes; }
  * which decides when a train of rotary pulses adds up to one finished digit.
  * This one decides when the *whole number* is considered abandoned/complete
  * -- e.g. a partial 555-xxx (< 7 digits) that goes quiet this long is
- * declared a wrong number. 900ms was too tight for a human pausing between
- * digits (easy to trip while reading off an extension); real POTS interdigit
- * timeouts are several seconds, so this gives a caller room to pause. */
-uint32_t dialplan_interdigit_ms(void) { return 15000; }
+ * declared a wrong number, and a SIP number of any length is sent. 900ms was
+ * too tight for a human pausing between digits; it was a fixed 15 s until it
+ * also became how long every server number waits. The 4 s default still
+ * covers a rotary dial: a 0 is about 1 s of pulses, plus the wind-up. */
+uint8_t  dialplan_pause_s(void) { return s_pause_s; }
+uint32_t dialplan_interdigit_ms(void) { return (uint32_t)s_pause_s * 1000; }
+
+esp_err_t dialplan_set_pause_s(int seconds)
+{
+    if (seconds < DIALPLAN_PAUSE_MIN_S || seconds > DIALPLAN_PAUSE_MAX_S) return ESP_ERR_INVALID_ARG;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(MODES_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, PAUSE_NVS_KEY, (uint8_t)seconds);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) {
+        s_pause_s = (uint8_t)seconds;
+        ESP_LOGI(TAG, "a number now ends %d s after its last digit", seconds);
+    }
+    return err;
+}
+
+const char *dialplan_sip_prefix(void) { return s_sip_prefix; }
+uint8_t     dialplan_sip_digits(void) { return s_sip_digits; }
 
 
 void dialplan_collector_reset(dialplan_collector_t *c)
@@ -721,12 +766,33 @@ static dialplan_action_t fire_extra(const dialplan_extra_t *x)
     return a;
 }
 
+/* `buf` is the SIP prefix's start, not all of it yet. */
+static bool sip_prefix_partial(const char *buf)
+{
+    size_t bl = strlen(buf), pl = strlen(s_sip_prefix);
+    return bl < pl && strncmp(s_sip_prefix, buf, bl) == 0;
+}
+
+/* `buf` starts with the whole SIP prefix. */
+static bool sip_prefixed(const char *buf)
+{
+    size_t pl = strlen(s_sip_prefix);
+    return pl && strncmp(buf, s_sip_prefix, pl) == 0;
+}
+
+static dialplan_action_t sip_call(const char *buf)
+{
+    dialplan_action_t a = { .kind = ACT_VOIP_DIAL };
+    strlcpy(a.number, buf + strlen(s_sip_prefix), sizeof(a.number));
+    return a;
+}
+
 /* Does any code, or any code's start, equal `buf`? */
 static bool is_code_or_prefix(const char *buf)
 {
     return exact_match(buf) || clip_exact_match(buf) || pin_exact_match(buf) ||
            has_longer_prefix(buf) || clip_has_longer_prefix(buf) || pin_has_longer_prefix(buf) ||
-           extra_match(buf, NULL);
+           extra_match(buf, NULL) || sip_prefix_partial(buf);
 }
 
 bool dialplan_key_usable(const dialplan_collector_t *c, char key)
@@ -758,14 +824,13 @@ dialplan_action_t dialplan_feed(dialplan_collector_t *c, int line, char digit)
     c->buf[c->len++] = digit;
     c->buf[c->len] = '\0';
 
-    /* VoIP: 555 + 4 digits = 7-digit dial. */
-    if (c->len >= 3 && strncmp(c->buf, "555", 3) == 0) {
-        if (digit == '*' || digit == '#') return make(ACT_WRONG_NUMBER, 0, 0);
-        if (c->len >= 7) {
-            dialplan_action_t a = make(ACT_VOIP_DIAL, 0, 0);
-            strncpy(a.number, c->buf, sizeof(a.number) - 1);
-            return a;
-        }
+    /* SIP server: the prefix, then the number (dialplan_sip_set()). A fixed
+     * length goes the moment it's complete; otherwise # or the pause ends it
+     * (the # itself never gets here: see the top of this function). */
+    if (sip_prefixed(c->buf)) {
+        size_t n = c->len - strlen(s_sip_prefix);
+        if (n && digit == '*' && s_sip_digits) return make(ACT_WRONG_NUMBER, 0, 0);
+        if (s_sip_digits && n >= s_sip_digits) return sip_call(c->buf);
         return make(ACT_NONE, 0, 0); /* keep collecting */
     }
 
@@ -823,7 +888,7 @@ dialplan_action_t dialplan_feed(dialplan_collector_t *c, int line, char digit)
     }
 
     /* no exact match: is the buffer still a viable prefix? */
-    if (longer || (c->len < 3 && c->buf[0] == '5')) {
+    if (longer || sip_prefix_partial(c->buf)) {
         return make(ACT_NONE, 0, 0);
     }
 
@@ -850,8 +915,9 @@ dialplan_action_t dialplan_timeout(dialplan_collector_t *c, int line)
 {
     if (c->len == 0) return make(ACT_NONE, 0, 0);
 
-    /* 555 partial that never reached 7 digits -> wrong number */
-    if (strncmp(c->buf, "555", 3) == 0 && c->len < 7) {
+    /* SIP number: any length ends here; a fixed one left short is wrong. */
+    if (sip_prefixed(c->buf)) {
+        if (!s_sip_digits && c->len > strlen(s_sip_prefix)) return sip_call(c->buf);
         return make(ACT_WRONG_NUMBER, 0, 0);
     }
 
@@ -968,9 +1034,8 @@ esp_err_t dialplan_fixed_set_code(const char *default_code, const char *new_code
 /* True if `code` exactly matches, or is a prefix of / has as a prefix, any
  * existing code -- the fixed table, another clip entry (other than
  * `except_idx`, if >= 0 -- used when recoding an entry so it doesn't
- * conflict with itself), or the 555-xxxx VoIP prefix specifically (NOT every
- * code starting with '5': dialplan_feed() only special-cases "5"/"55"/
- * "555..." itself, so e.g. "501" is fine and must not be rejected here).
+ * conflict with itself), or the SIP prefix (only the prefix itself: with
+ * "555", "501" is fine and must not be rejected here).
  * Comparing only the first min(lengths) characters catches both "equal" and
  * "one is a prefix of the other". */
 static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, int except_fixed);
@@ -983,11 +1048,18 @@ static bool code_conflicts_except(const char *code, int except_idx)
     return code_conflicts_ex(code, except_idx, -1);
 }
 
+static bool code_conflicts_core(const char *code, int except_idx, int except_pin, int except_fixed);
 static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, int except_fixed)
 {
+    size_t clen = strlen(code), pl = strlen(s_sip_prefix);
+    if (pl && strncmp(code, s_sip_prefix, clen < pl ? clen : pl) == 0) return true;
+    return code_conflicts_core(code, except_idx, except_pin, except_fixed);
+}
+
+/* Everything code_conflicts_fx() checks but the SIP prefix. */
+static bool code_conflicts_core(const char *code, int except_idx, int except_pin, int except_fixed)
+{
     size_t clen = strlen(code);
-    size_t vlen = (clen < 3) ? clen : 3;
-    if (strncmp(code, "555", vlen) == 0) return true; /* shares a prefix with 555-xxxx */
     if (code[0] == DIALPLAN_BT_PREFIX) return true;   /* reserved for Bluetooth dial-out */
 
     for (size_t i = 0; i < TABLE_N; i++) {
@@ -1084,7 +1156,14 @@ const char *dialplan_home_number_problem(const char *number)
     if (n < 3 || n >= DIALPLAN_HOME_NUM_MAX) return "Use 3 to 11 digits";
     for (size_t i = 0; i < n; i++) if (number[i] < '0' || number[i] > '9') return "Digits only";
     if (number[0] == '0') return "Can't start with 0 (that's the operator)";
-    if (strncmp(number, "555", 3) == 0) return "Can't start with 555 (VoIP server calls use it)";
+    {
+        static char msg[64];
+        size_t pl = strlen(s_sip_prefix);
+        if (pl && strncmp(number, s_sip_prefix, pl < n ? pl : n) == 0) {
+            snprintf(msg, sizeof(msg), "Can't start with %s (calls to the SIP server use it)", s_sip_prefix);
+            return msg;
+        }
+    }
     /* Not just while a digit is being dialled on the Bluetooth line
      * (s_bt_dialout): on a board with a module, 9 + digits always means
      * dial-out on that line. */
@@ -1338,3 +1417,38 @@ size_t dialplan_list_pin_entries(dialplan_pin_entry_t *out, size_t max)
     return n;
 }
 
+
+/* ---- SIP prefix ---- */
+
+const char *dialplan_sip_prefix_problem(const char *prefix)
+{
+    size_t n = prefix ? strlen(prefix) : 0;
+    if (n < 1 || n > DIALPLAN_SIP_PREFIX_MAX) return "Use 1 to 7 digits";
+    for (size_t i = 0; i < n; i++)
+        if (!((prefix[i] >= '0' && prefix[i] <= '9') || prefix[i] == '*')) return "Digits and * only";
+    if (prefix[0] == DIALPLAN_BT_PREFIX && board_hw_config_get().has_bt_module)
+        return "Can't start with 9 on a board with Bluetooth (it dials out with 9)";
+    if (prefix[0] == '0') return "Can't start with 0 (that's the operator)";
+    if (code_conflicts_core(prefix, -1, -1, -1))
+        return "Shares its start with one of this phone's dial codes: change that code, or pick another prefix";
+    return NULL;
+}
+
+esp_err_t dialplan_sip_set(const char *prefix, int digits)
+{
+    if (digits < 0 || digits > DIALPLAN_SIP_DIGITS_MAX) return ESP_ERR_INVALID_ARG;
+    if (dialplan_sip_prefix_problem(prefix)) return ESP_ERR_INVALID_ARG;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(MODES_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_str(h, SIP_NVS_PREFIX, prefix);
+    if (err == ESP_OK) err = nvs_set_u8(h, SIP_NVS_DIGITS, (uint8_t)digits);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return err;
+    strlcpy(s_sip_prefix, prefix, sizeof(s_sip_prefix));
+    s_sip_digits = (uint8_t)digits;
+    if (digits) ESP_LOGI(TAG, "SIP calls: %s + %d digits", prefix, digits);
+    else        ESP_LOGI(TAG, "SIP calls: %s + any number, ended by # or the pause", prefix);
+    return ESP_OK;
+}

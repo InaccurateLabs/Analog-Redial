@@ -14,7 +14,7 @@ test client:
     redial_provisioner.py list     --config CONFIG
     redial_provisioner.py release  --config CONFIG NUMBER
     redial_provisioner.py revoke-board --config CONFIG BOARD_ID
-    redial_provisioner.py regenerate   --config CONFIG [--passthrough [--hotline NAME]]
+    redial_provisioner.py regenerate   --config CONFIG [--passthrough [--hotline NAME] [--digit-timeout S]]
     redial_provisioner.py client --url URL --key ID.SECRET check|register|release ...
 
 Protocol (version 1), all bodies JSON:
@@ -100,6 +100,7 @@ DEFAULT_CONFIG = {
     # SIP pass-through (see the module docstring): a DISA dial-tone extension.
     "passthrough": False,
     "passthrough_hotline": "dialtone",
+    "passthrough_digit_timeout": 4,   # seconds DISA waits after a digit
     "permit": [],
     "max_lines_per_board": 2,
     "reload_commands": [["asterisk", "-rx", "pjsip reload"],
@@ -154,7 +155,13 @@ def load_config(path):
         ipaddress.ip_network(net, strict=False)
     if not HOTLINE_RE.match(str(cfg["passthrough_hotline"])):
         raise SystemExit(f"{path}: passthrough_hotline: 1-31 letters, digits, - and _")
+    if not digit_timeout_ok(cfg["passthrough_digit_timeout"]):
+        raise SystemExit(f"{path}: passthrough_digit_timeout: whole seconds, 2 to 15")
     return cfg
+
+
+def digit_timeout_ok(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 2 <= v <= 15
 
 
 def write_atomic(path, text, mode=0o640):
@@ -310,6 +317,7 @@ def render_passthrough(cfg):
     number from the board's RFC 4733 digits; the context DISA dials into; and
     the busy/congestion endings for those callers."""
     ctx, hot = cfg["context"], cfg["passthrough_hotline"]
+    dig = cfg["passthrough_digit_timeout"]
     return [
         "",
         f"; SIP pass-through: the board calls {hot} on off-hook and sends every digit",
@@ -318,7 +326,7 @@ def render_passthrough(cfg):
         f"exten => {hot},1,Answer()   ; required: the board ignores 1xx and has no early media",
         " same => n,Set(__REDIAL_PT=1)",
         " same => n,Set(TIMEOUT(response)=20)   ; wait for the first digit",
-        " same => n,Set(TIMEOUT(digit)=5)       ; between digits; covers a slow rotary 0",
+        f" same => n,Set(TIMEOUT(digit)={dig})       ; between digits; 3 or more for a rotary dial",
         f" same => n,DISA(no-password,{ctx}-out)",
         " same => n,Hangup()",
         "",
@@ -971,6 +979,11 @@ def passthrough_overrides(args):
         if not HOTLINE_RE.match(hot):
             raise SystemExit("--hotline: 1-31 letters, digits, - and _")
         out["passthrough_hotline"] = hot
+    dig = getattr(args, "digit_timeout", None)
+    if dig is not None:
+        if not digit_timeout_ok(dig):
+            raise SystemExit("--digit-timeout: whole seconds, 2 to 15")
+        out["passthrough_digit_timeout"] = dig
     return out
 
 
@@ -1183,6 +1196,8 @@ def main(argv=None):
             p.add_argument("--passthrough", action="store_true",
                            help="add the SIP pass-through dial-tone extension (DISA) to the dial plan")
             p.add_argument("--hotline", help="its extension name (default: dialtone)")
+            p.add_argument("--digit-timeout", type=int, metavar="SECONDS",
+                           help="how long DISA waits after a digit before dialing (default: 4)")
     p = sub.add_parser("add-key", help="create an enrollment key and print it")
     p.add_argument("--config", required=True)
     p.add_argument("id")
