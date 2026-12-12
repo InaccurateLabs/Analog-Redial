@@ -1474,8 +1474,7 @@ const char *dialplan_sip_prefix_problem(const char *prefix)
         return "Can't start with 9 on a board with Bluetooth (it dials out with 9)";
     if (prefix[0] == '0') return "Can't start with 0 (that's the operator)";
     if (n == 1 && prefix[0] >= '6' && prefix[0] <= '9')
-        return "6 to 9 alone are kept for the system (board numbers, settings codes, Bluetooth): "
-               "use 1 to 5, or more digits";
+        return "single digit prefixes 6 to 9 are reserved for the system. Use 1 to 5, or more digits";
     if (code_conflicts_core(prefix, -1, -1, -1)) {
         static char msg[200];
         snprintf(msg, sizeof(msg), "Blocked by %s: change it in Settings -> Dial Codes, or pick another prefix",
