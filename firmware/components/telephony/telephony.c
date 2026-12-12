@@ -126,7 +126,7 @@ typedef struct {
     int                  peer;          /* local peer line, PEER_VOIP, or PEER_NONE */
     voice_effect_t       call_fx;
     dtmf_detector_t      det;
-    char                 last_number[16];
+    char                 last_number[24];
     /* Caller ID of the most recent inbound VoIP call (kept after the call
      * ends so the web UI can show who last called). caller_name is "" when
      * the caller sent no display name. */
@@ -276,6 +276,13 @@ typedef struct {
     pt_escape_t          pt_esc;
     bool                 pt_reorder;
     char                 pt_status[72];
+    /* Server-numbers mode (VOIP_DIAL_SERVER): this phone collects the number
+     * (sip_num, the local codes prefix matched in pt_esc) and sends it; after
+     * the prefix, sip_local hands the rest to the dial plan. */
+    bool                 sip_collect;
+    bool                 sip_local;
+    char                 sip_num[24];
+    uint8_t              sip_n;
 } line_t;
 
 static line_t        s_line[NLINES];
@@ -490,6 +497,9 @@ static void enter_idle(int line)
     s_line[line].pt_n = 0;
     s_line[line].pt_buf[0] = '\0';
     s_line[line].pt_reorder = false;
+    s_line[line].sip_collect = false;
+    s_line[line].sip_local = false;
+    s_line[line].sip_n = 0;
     s_line[line].dialing = false;
     s_line[line].dialout_tone = false;
     s_line[line].wrong_msg = 0;
@@ -551,6 +561,9 @@ static void enter_dialtone(int line)
     s_line[line].pt_n = 0;
     s_line[line].pt_buf[0] = '\0';
     s_line[line].pt_reorder = false;
+    s_line[line].sip_collect = false;
+    s_line[line].sip_local = false;
+    s_line[line].sip_n = 0;
     s_line[line].dialing = false;
     s_line[line].dialout_tone = false;
     s_line[line].tone_return_us = 0;
@@ -2372,7 +2385,7 @@ static void handle_action(int line, const dialplan_action_t *a)
 
         case ACT_VOIP_DIAL: {
             strncpy(s_line[line].last_number, a->number, sizeof(s_line[line].last_number) - 1);
-            esp_err_t r = voip_dial(line, a->number);
+            esp_err_t r = voip_dial_number(line, a->number);
             if (r == ESP_OK) {
                 audio_tx_tone(line, TONE_RINGBACK);
                 s_line[line].state = TEL_RINGBACK;
@@ -2523,7 +2536,13 @@ static bool pt_line_on(int line)
 {
     /* Payphone mode gates dial tone on coins, which a server can't see. The
      * web UI refuses the combination; this covers a payphone turned on later. */
-    return voip_pt_get(line).server_dials && voip_is_enabled() && !payphone_enabled();
+    return voip_pt_get(line).mode == VOIP_DIAL_DISA && voip_is_enabled() && !payphone_enabled();
+}
+
+/* Server-numbers mode: the same exclusions as DISA. */
+static bool sip_line_on(int line)
+{
+    return voip_pt_get(line).mode == VOIP_DIAL_SERVER && voip_is_enabled() && !payphone_enabled();
 }
 
 /* Reorder after the server call ended: the off-hook alert follows after its
@@ -2660,6 +2679,87 @@ static void pt_answered(int line)
     L->pt_buf[0] = '\0';
 }
 
+/* ---- Server-numbers mode (VOIP_DIAL_SERVER) ----
+ * This phone's dial tone; the number is collected here and sent to the
+ * server when the pause (dialplan_interdigit_ms()) or # ends it. A call that
+ * starts with the local codes prefix gets fresh dial tone and the board's own
+ * codes instead. Only the start of a call is checked for the prefix, as in
+ * DISA mode. */
+static void sip_send(int line)
+{
+    line_t *L = &s_line[line];
+    /* Prefix digits still held (the pause came mid-prefix) are the number's. */
+    char num[sizeof(L->sip_num)];
+    snprintf(num, sizeof(num), "%s%s", L->sip_num, pt_escape_held(&L->pt_esc));
+    L->sip_collect = false;
+    L->dialing = false;
+    L->sip_n = 0;
+    L->sip_num[0] = '\0';
+    if (!num[0]) {   /* only a # that ended nothing: start over */
+        enter_dialtone(line);
+        return;
+    }
+    dialplan_action_t a = { .kind = ACT_VOIP_DIAL };
+    strlcpy(a.number, num, sizeof(a.number));
+    ESP_LOGI(TAG, "line %d: number %s goes to the server", line, num);
+    handle_action(line, &a);
+}
+
+/* One digit on a server-numbers line. False: not ours, so the dial plan
+ * takes it (the prefix was dialed, or the line fell back to local dialing). */
+static bool sip_digit(int line, char ch)
+{
+    line_t *L = &s_line[line];
+    if (L->sip_local || !sip_line_on(line)) return false;
+    if (L->state != TEL_DIALTONE && L->state != TEL_DIALING) return false;
+    if (!L->sip_collect) {
+        if (ch == '#') return true;   /* nothing dialed yet: # means nothing */
+        if (!voip_is_registered(line) && voip_pt_fallback()) {
+            /* Nowhere to send a number: this phone's codes, no prefix needed. */
+            L->sip_local = true;
+            snprintf(L->pt_status, sizeof(L->pt_status), "the line isn't registered (used local dialing)");
+            activity_log("Line %d: not registered, using this phone's dial codes", line);
+            return false;
+        }
+        pt_escape_init(&L->pt_esc, voip_pt_get(line).escape);
+        L->sip_collect = true;
+        L->sip_n = 0;
+        L->sip_num[0] = '\0';
+        L->last_number[0] = '\0';
+    }
+    if (L->state == TEL_DIALTONE) audio_tx_silence(line);   /* dial tone stops on the first digit */
+    L->state = TEL_DIALING;
+    L->dialing = true;
+    L->last_digit_us = esp_timer_get_time();
+    if (dialplan_modes()->readback_digits) readback_digit(line, ch);
+
+    char out[PT_ESCAPE_MAX + 2];
+    size_t n = 0;
+    switch (pt_escape_feed(&L->pt_esc, ch, out, &n)) {
+    case PT_ESC_LOCAL:
+        ESP_LOGI(TAG, "line %d: local codes prefix -- this phone's dial codes", line);
+        activity_log("Line %d: local codes prefix dialed", line);
+        enter_dialtone(line);       /* resets sip_local: set it after */
+        L->sip_local = true;
+        break;
+    case PT_ESC_HOLD:
+        break;
+    case PT_ESC_FORWARD:
+        for (size_t i = 0; i < n; i++) {
+            if (out[i] == '#') {
+                if (L->sip_n) sip_send(line);
+                return true;
+            }
+            if (L->sip_n < sizeof(L->sip_num) - 1) {
+                L->sip_num[L->sip_n++] = out[i];
+                L->sip_num[L->sip_n] = '\0';
+            }
+        }
+        break;
+    }
+    return true;
+}
+
 static void process_digit(int line, char ch)
 {
     if (s_monitor_suppress) return; /* pulsemon/tonemon active: don't feed the dial plan */
@@ -2719,6 +2819,7 @@ static void process_digit(int line, char ch)
     if (st != TEL_DIALTONE && st != TEL_DIALING && st != TEL_COIN_WAIT) {
         return; /* ignore digits unless we're expecting them */
     }
+    if (sip_digit(line, ch)) return;
     if (!dialplan_key_usable(&s_line[line].coll, ch)) return;
     if (st == TEL_COIN_WAIT) coin_wait_end(line);   /* dialing anyway: stop asking */
     if (st == TEL_DIALTONE || s_line[line].dialout_tone) {
@@ -3256,7 +3357,10 @@ static void fsm_task(void *arg)
             alarm_tick(line, now);
             cbk_tick(line, now);
             /* inter-digit timeout */
-            if (s_line[line].dialing &&
+            if (s_line[line].dialing && s_line[line].sip_collect &&
+                (now - s_line[line].last_digit_us) / 1000 >= dialplan_interdigit_ms()) {
+                sip_send(line);
+            } else if (s_line[line].dialing &&
                 (now - s_line[line].last_digit_us) / 1000 >= dialplan_wait_ms(&s_line[line].coll)) {
                 dialplan_set_bt_dialout(line == bt_companion_line() && bt_companion_active() &&
                                         bt_companion_can_dial());

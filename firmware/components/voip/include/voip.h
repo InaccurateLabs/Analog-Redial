@@ -57,8 +57,13 @@ bool      voip_is_registered(int line);
 bool      voip_call_active(void);
 
 /* Place an outbound call. number is the dialed string (e.g. "5551234"); the
- * implementation maps it to a SIP URI. */
+ * implementation maps it to a SIP URI, dropping a leading 555 (the
+ * bring-up console's sip_call). */
 esp_err_t voip_dial(int line, const char *number);
+
+/* Place an outbound call to `number` exactly as given (digits and *, up to
+ * 23): what the dial plan or the line's dialing mode decided to send. */
+esp_err_t voip_dial_number(int line, const char *number);
 
 /* SIP pass-through: call `exten` on the server as is (no 555 stripping; it
  * may be a name such as "dialtone"). Asterisk answers it with DISA(), plays
@@ -79,14 +84,24 @@ esp_err_t voip_send_dtmf(int line, char key);
 #define VOIP_RESULT_NO_MEDIA (-2)   /* answered, but RTP couldn't start */
 int voip_last_result(int line);
 
-/* SIP pass-through settings, per line ("voip" NVS namespace). server_dials
- * off (the default) is Local mode: the board's dial plan handles every
- * number. On, lifting the handset calls `hotline` on the server and every
- * digit goes there, except a call that starts with `escape` ("" = none),
- * which goes back to the board's own codes. Unlike the server settings these
- * apply from the next off-hook, no reboot. */
+/* How a line dials, per line ("voip" NVS namespace). Unlike the server
+ * settings these apply from the next off-hook, no reboot.
+ *  LOCAL   (default) the board's own dial tone and codes; a number starting
+ *          with the SIP prefix (dialplan_sip_prefix()) goes to the server.
+ *  SERVER  the board's own dial tone; it collects the number and sends it to
+ *          the server (the pause or # ends it). A call that starts with
+ *          `escape` goes to the board's codes instead.
+ *  DISA    lifting the handset calls `hotline` on the server, which gives
+ *          dial tone and collects every digit itself; `escape` as above.
+ * `escape` ("" = none) is the local codes prefix. Stored values: LOCAL 0 and
+ * DISA 1 are what the old on/off switch saved. */
+typedef enum {
+    VOIP_DIAL_LOCAL  = 0,
+    VOIP_DIAL_DISA   = 1,
+    VOIP_DIAL_SERVER = 2,
+} voip_dial_mode_t;
 typedef struct {
-    bool server_dials;
+    uint8_t mode;       /* voip_dial_mode_t */
     char hotline[32];   /* 1-31 of A-Z a-z 0-9 - _ */
     char escape[8];     /* 0-7 of 0-9 * # */
 } voip_pt_cfg_t;

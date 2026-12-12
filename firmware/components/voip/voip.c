@@ -144,8 +144,8 @@ static char           s_setup_pass[80];
 /* SIP pass-through settings (voip_pt_get()), per line, plus the board-wide
  * fallback. Read at each off-hook, so a change applies at once. */
 static voip_pt_cfg_t  s_pt[NLINES] = {
-    { .server_dials = false, .hotline = "dialtone", .escape = "" },
-    { .server_dials = false, .hotline = "dialtone", .escape = "" },
+    { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" },
+    { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" },
 };
 static bool           s_pt_fallback = true;
 
@@ -1335,7 +1335,7 @@ static void load_config(void)
         char key[8];
         uint8_t m = 0;
         snprintf(key, sizeof(key), "ptmode%d", i);
-        if (nvs_get_u8(h, key, &m) == ESP_OK) s_pt[i].server_dials = (m != 0);
+        if (nvs_get_u8(h, key, &m) == ESP_OK && m <= VOIP_DIAL_SERVER) s_pt[i].mode = m;
         char v[sizeof(s_pt[i].hotline)];
         snprintf(key, sizeof(key), "pthot%d", i);
         sz = sizeof(v);
@@ -1433,6 +1433,14 @@ esp_err_t voip_dial(int line, const char *number)
     const char *ext = number;
     if (strncmp(number, "555", 3) == 0 && strlen(number) > 3) ext = number + 3;
     return dial_server(line, ext, false);
+}
+
+esp_err_t voip_dial_number(int line, const char *number)
+{
+    if (line < 0 || line >= NLINES || !number) return ESP_ERR_INVALID_ARG;
+    size_t n = strlen(number);
+    if (n < 1 || n > 23 || strspn(number, "0123456789*") != n) return ESP_ERR_INVALID_ARG;
+    return dial_server(line, number, false);
 }
 
 esp_err_t voip_dial_exten(int line, const char *exten)
@@ -1679,7 +1687,7 @@ bool voip_pt_escape_valid(const char *s)
 voip_pt_cfg_t voip_pt_get(int line)
 {
     if (line < 0 || line >= NLINES) {
-        voip_pt_cfg_t none = { .server_dials = false, .hotline = "dialtone", .escape = "" };
+        voip_pt_cfg_t none = { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" };
         return none;
     }
     return s_pt[line];
@@ -1688,14 +1696,15 @@ voip_pt_cfg_t voip_pt_get(int line)
 esp_err_t voip_pt_set(int line, const voip_pt_cfg_t *cfg)
 {
     if (line < 0 || line >= NLINES || !cfg) return ESP_ERR_INVALID_ARG;
-    if (!voip_pt_hotline_valid(cfg->hotline) || !voip_pt_escape_valid(cfg->escape))
+    if (!voip_pt_hotline_valid(cfg->hotline) || !voip_pt_escape_valid(cfg->escape) ||
+        cfg->mode > VOIP_DIAL_SERVER)
         return ESP_ERR_INVALID_ARG;
     nvs_handle_t h;
     esp_err_t err = nvs_open(VOIP_NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
     char key[8];
     snprintf(key, sizeof(key), "ptmode%d", line);
-    err = nvs_set_u8(h, key, cfg->server_dials ? 1 : 0);
+    err = nvs_set_u8(h, key, cfg->mode);
     snprintf(key, sizeof(key), "pthot%d", line);
     if (err == ESP_OK) err = nvs_set_str(h, key, cfg->hotline);
     snprintf(key, sizeof(key), "ptesc%d", line);
@@ -1705,11 +1714,13 @@ esp_err_t voip_pt_set(int line, const voip_pt_cfg_t *cfg)
     /* Unlike the server settings, nothing caches these at boot: telephony
      * reads them at each off-hook, so the next pickup already uses them. */
     if (err == ESP_OK) {
-        s_pt[line].server_dials = cfg->server_dials;
+        s_pt[line].mode = cfg->mode;
         strlcpy(s_pt[line].hotline, cfg->hotline, sizeof(s_pt[line].hotline));
         strlcpy(s_pt[line].escape, cfg->escape, sizeof(s_pt[line].escape));
-        ESP_LOGI(TAG, "line %d: dialed numbers handled by %s (dial tone extension '%s', local codes prefix '%s')",
-                 line, cfg->server_dials ? "the server" : "this phone", cfg->hotline, cfg->escape);
+        static const char *const NAMES[] = { "this phone's codes", "the server's dial tone (DISA)",
+                                             "server numbers, collected by this phone" };
+        ESP_LOGI(TAG, "line %d: dials %s (dial tone extension '%s', local codes prefix '%s')",
+                 line, NAMES[cfg->mode], cfg->hotline, cfg->escape);
     }
     return err;
 }

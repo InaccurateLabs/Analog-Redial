@@ -4124,11 +4124,11 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
                  "or can't be read. Removed codes that came with the board come back after a "
                  "factory reset."));
 
-    /* SIP pass-through lines send their digits to the server: these codes are
-     * only reachable through the line's local codes prefix. */
+    /* Lines that send numbers to the server (server numbers first, DISA):
+     * these codes are only reachable through the line's local codes prefix. */
     for (int l = 0; l < lines && l < 2; l++) {
         voip_pt_cfg_t pt = voip_pt_get(l);
-        if (!pt.server_dials || !voip_is_enabled()) continue;
+        if (pt.mode == VOIP_DIAL_LOCAL || !voip_is_enabled() || payphone_enabled()) continue;
         if (pt.escape[0]) {
             off = appendf(buf, cap, off,
                 "<p class=\"warn-text\">Line %d sends dialed numbers to the server. Dial <b>%s</b> "
@@ -4408,8 +4408,8 @@ static bool all_digits(const char *s)
 
 /* What a line's number is for, shared by both setup sections. */
 #define VOIP_NUMBER_TIP "This line's phone number on your SIP server, digits only. " \
-    "Other phones on the server dial it as-is; another Analog Redial board dials 555 first " \
-    "(e.g. 5551005), so use 4 digits."
+    "Other phones on the server dial it as-is; another Analog Redial board dials its SIP " \
+    "prefix first (555 unless changed: 5551005), so use 4 digits."
 
 /* ---- Circles (a provisioner with circles on) ---- */
 static char s_circle_msg[VOIP_PROV_MSG_LEN];
@@ -4578,7 +4578,8 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
         if (have_range) snprintf(range, sizeof(range), "Numbers you can register: <b>%d to %d</b>. ", lo, hi);
         off = appendf(buf, cap, off,
             "<p class=\"hint\">%sOther phones on the server dial a line's number directly; another "
-            "Analog Redial board dials <b>555</b> first (555 + 1005).</p>", range);
+            "Analog Redial board dials its SIP prefix first (here <b>%s</b>: %s + 1005).</p>", range,
+            dialplan_sip_prefix(), dialplan_sip_prefix());
 
         int lines = board_hw_config_get().num_lines > 1 ? 2 : 1;
         for (int line = 0; line < lines; line++) {
@@ -4714,7 +4715,8 @@ static int append_home_calls_card(char *buf, size_t cap, int off)
         "directly, with no server and no internet. Each line gets a free 4-digit number the "
         "first time the board is on your network (change it below if you like); any other board "
         "on your network dials it. The same 4 digits are the line's default extension if you "
-        "later use a VoIP server, where other phones dial <b>555</b> first (555 + the 4 digits).</p>"
+        "later use a VoIP server, where other boards dial their SIP prefix first (555 + the 4 digits "
+        "unless changed).</p>"
         "<p class=\"hint\">When to use it: the simplest way to connect two phones is to plug "
         "both into <b>one board</b> (a two-line board), and they call each other by dialling "
         "3-2-1. When that's hard to wire, for example the phones are in different rooms, use "
@@ -4781,24 +4783,31 @@ static esp_err_t home_refresh_handler(httpd_req_t *req)
 static char s_pt_msg[VOIP_PROV_MSG_LEN];
 static bool s_pt_ok;
 
-/* SIP pass-through: per line, whether this board or the SIP server handles
- * dialed numbers (voip.h's voip_pt_get()), and the board-wide fallback. */
+/* Dialing: per line, how dialed numbers reach the SIP server (voip.h's
+ * voip_pt_get()), plus the board-wide SIP prefix, end-of-number pause
+ * (dialplan.h) and fallback. */
 static int append_dialing_mode_card(char *buf, size_t cap, int off)
 {
     int nl = (board_hw_config_get().num_lines > 1 || voip_user(1)[0]) ? 2 : 1;
+    char pfx[24];
+    html_escape(dialplan_sip_prefix(), pfx, sizeof(pfx));
     off = appendf(buf, cap, off,
         "<div class=\"card wide\" id=\"dialmode\"><h2>Dialing mode</h2>"
-        "<p class=\"hint\">With <b>This phone</b> (the default) the board plays dial tone and "
-        "matches every number itself; only 555 + an extension goes to the SIP server. With "
-        "<b>The server</b>, lifting the handset calls the server's dial tone extension and every "
-        "digit goes to the server, which plays dial tone and places the call (Asterisk "
-        "<code>DISA()</code>; the provisioner's <code>--passthrough</code> option sets it up). "
-        "The board's own dial codes are then reached by dialing the local codes prefix first. "
-        "Changes apply from the next time the handset is lifted.</p>");
+        "<p class=\"hint\">How each line's dialed numbers reach the SIP server:</p><ul class=\"hint\">"
+        "<li><b>Phone codes first</b> (the default): this phone's dial tone and dial codes; a "
+        "number starting with the SIP prefix (<b>%s</b>) goes to the server without it.</li>"
+        "<li><b>Server numbers first</b>: this phone's dial tone; every number goes to the "
+        "server, sent after the pause or when you dial #. Dial the local codes prefix first for "
+        "this phone's codes. Nothing to set up on the server.</li>"
+        "<li><b>Server dial tone (DISA)</b>: lifting the handset calls the server's dial tone "
+        "extension, and the server collects every digit and places the call (Asterisk "
+        "<code>DISA()</code>; the provisioner's <code>--passthrough</code> option sets it up). The "
+        "local codes prefix works the same way.</li></ul>"
+        "<p class=\"hint\">Changes apply from the next time the handset is lifted.</p>", pfx);
     if (payphone_enabled())
         off = appendf(buf, cap, off,
-            "<p class=\"warn-text\">Payphone mode is on, so dialing stays on this phone: the "
-            "server can't see the coins.</p>");
+            "<p class=\"warn-text\">Payphone mode is on, so every line uses phone codes first: "
+            "the server can't see the coins.</p>");
     off = appendf(buf, cap, off, "<form method=\"POST\" action=\"/voip_pt\" class=\"settings-form\">");
     for (int l = 0; l < nl; l++) {
         voip_pt_cfg_t c = voip_pt_get(l);
@@ -4806,30 +4815,47 @@ static int append_dialing_mode_card(char *buf, size_t cap, int off)
         html_escape(telephony_pt_status(l), st, sizeof(st));
         off = appendf(buf, cap, off,
             "<p><b>Line %d</b></p>"
-            "<label title=\"This phone: the board's own dial plan. The server: Asterisk gives dial "
-            "tone and collects the number. Needs VoIP on and a number for this line.\">"
-            "Who handles dialed numbers <select name=\"mode%d\">"
-            "<option value=\"local\"%s>This phone</option>"
-            "<option value=\"server\"%s>The server</option></select></label>"
-            "<label title=\"The extension on the server that answers with dial tone. Letters, "
-            "digits, - and _, up to 31.\">Dial tone extension "
+            "<label title=\"Needs VoIP on and a number for this line, except phone codes first.\">"
+            "Dialing <select name=\"mode%d\">"
+            "<option value=\"local\"%s>Phone codes first</option>"
+            "<option value=\"server\"%s>Server numbers first</option>"
+            "<option value=\"disa\"%s>Server dial tone (DISA)</option></select></label>"
+            "<label title=\"Server numbers first and DISA: dial this first to use the board's own "
+            "dial codes. Up to 7 of 0-9, * and #. Touch-tone phones can use **; a rotary phone needs "
+            "digits, and 11 works in North America, where no number starts with 1-1. It must not "
+            "start the way a number your server uses does: the board can't check that.\">"
+            "Local codes prefix <input name=\"esc%d\" value=\"%s\" maxlength=\"7\" "
+            "pattern=\"[0-9*#]{0,7}\" placeholder=\"none\" inputmode=\"tel\"></label>"
+            "<label title=\"DISA only: the extension on the server that answers with dial tone. "
+            "Letters, digits, - and _, up to 31.\">Dial tone extension "
             "<input name=\"hot%d\" value=\"%s\" maxlength=\"31\" pattern=\"[A-Za-z0-9_\\-]{1,31}\"></label>"
-            "<label title=\"Dial this first to use the board's own dial codes. Up to 7 of 0-9, * and #. "
-            "Touch-tone phones can use **; a rotary phone needs digits, and 11 works in North "
-            "America, where no number starts with 1-1. It must not start the way a number your "
-            "server uses does: the board can't check that.\">Local codes prefix "
-            "<input name=\"esc%d\" value=\"%s\" maxlength=\"7\" pattern=\"[0-9*#]{0,7}\" "
-            "placeholder=\"none\" inputmode=\"tel\"></label>"
-            "<div class=\"statusrow\"><span class=\"label\">Last server dial tone</span><span>%s</span></div>",
-            l + 1, l, c.server_dials ? "" : " selected", c.server_dials ? " selected" : "",
-            l, c.hotline, l, c.escape, st[0] ? st : "&mdash;");
+            "<div class=\"statusrow\"><span class=\"label\">Last server result</span>"
+            "<span>%s</span></div>",
+            l + 1, l,
+            c.mode == VOIP_DIAL_LOCAL ? " selected" : "", c.mode == VOIP_DIAL_SERVER ? " selected" : "",
+            c.mode == VOIP_DIAL_DISA ? " selected" : "",
+            l, c.escape, l, c.hotline, st[0] ? st : "&mdash;");
     }
     off = appendf(buf, cap, off,
-        "<label title=\"When the server can't give dial tone (line not registered, no answer "
-        "within 3 s, an error), play this phone's own dial tone and use its dial codes. Off: play "
-        "reorder instead.\"><input type=\"checkbox\" name=\"fallback\" value=\"1\"%s> "
-        "Use local dialing when the server is unreachable</label>"
+        "<p><b>All lines</b></p>"
+        "<label title=\"Phone codes first: a number starting with this goes to the server. 1 to 7 "
+        "of 0-9 and *; it can't share its start with one of this phone's dial codes.\">SIP prefix "
+        "<input name=\"sippfx\" value=\"%s\" maxlength=\"7\" pattern=\"[0-9*]{1,7}\" "
+        "inputmode=\"tel\" required></label>"
+        "<label title=\"How many digits follow the SIP prefix: the call goes as soon as they're "
+        "dialed (555 + 1005). 0: any length, sent after the pause or #.\">Digits after the SIP "
+        "prefix <input type=\"number\" name=\"sipdig\" value=\"%u\" min=\"0\" max=\"%d\"></label>"
+        "<label title=\"How long after the last digit a number counts as finished: it sends a "
+        "server number, and decides between a code and a longer one that starts the same way. "
+        "Rotary phones need about 3 s or more.\">Pause that ends a number (seconds) "
+        "<input type=\"number\" name=\"pause\" value=\"%u\" min=\"%d\" max=\"%d\"></label>"
+        "<label title=\"When the server can't be used (line not registered; for DISA also no "
+        "answer within 3 s or an error), use this phone's own dial tone and codes, no prefix "
+        "needed. Off: play reorder instead (DISA).\"><input type=\"checkbox\" name=\"fallback\" "
+        "value=\"1\"%s> Use this phone's codes when the server is unreachable</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>",
+        pfx, (unsigned)dialplan_sip_digits(), DIALPLAN_SIP_DIGITS_MAX,
+        (unsigned)dialplan_pause_s(), DIALPLAN_PAUSE_MIN_S, DIALPLAN_PAUSE_MAX_S,
         voip_pt_fallback() ? " checked" : "");
     if (s_pt_msg[0]) {
         off = append_prov_result(buf, cap, off, "dialmoderesult", s_pt_ok, s_pt_msg);
@@ -10127,37 +10153,65 @@ static esp_err_t voip_set_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=voip");
 }
 
-/* POST /voip_pt -- the Dialing mode card: mode0/hot0/esc0[/mode1/hot1/esc1]
- * and fallback=1 (checkbox). Nothing is saved unless every line's values are
- * good. Applies from the next off-hook. */
+/* POST /voip_pt -- the Dialing mode card: mode0/esc0/hot0[/mode1/esc1/hot1],
+ * sippfx, sipdig, pause and fallback=1 (checkbox). Nothing is saved unless
+ * every value is good. Applies from the next off-hook. */
+static const char *dial_mode_name(uint8_t m)
+{
+    return m == VOIP_DIAL_SERVER ? "server numbers first" :
+           m == VOIP_DIAL_DISA   ? "server dial tone" : "phone codes first";
+}
+
 static esp_err_t voip_pt_handler(httpd_req_t *req)
 {
-    char body[512];
+    char body[640];
     READ_FORM_OR_RETURN(req, body);
     int nl = (board_hw_config_get().num_lines > 1 || voip_user(1)[0]) ? 2 : 1;
     voip_pt_cfg_t cfg[2];
     const char *err = NULL;
+    static char errbuf[96];
     for (int l = 0; l < nl && !err; l++) {
         char key[8], mode[12] = "", hot[48] = "", esc[16] = "";
         snprintf(key, sizeof(key), "mode%d", l); form_field(body, key, mode, sizeof(mode));
         snprintf(key, sizeof(key), "hot%d", l);  form_field(body, key, hot, sizeof(hot));
         snprintf(key, sizeof(key), "esc%d", l);  form_field(body, key, esc, sizeof(esc));
         cfg[l] = voip_pt_get(l);
-        cfg[l].server_dials = strcmp(mode, "server") == 0;
+        cfg[l].mode = !strcmp(mode, "server") ? VOIP_DIAL_SERVER :
+                      !strcmp(mode, "disa")   ? VOIP_DIAL_DISA : VOIP_DIAL_LOCAL;
         if (!hot[0]) strlcpy(hot, "dialtone", sizeof(hot));
         if (!voip_pt_hotline_valid(hot)) {
             err = "The dial tone extension takes 1 to 31 letters, digits, - and _.";
         } else if (!voip_pt_escape_valid(esc)) {
             err = "The local codes prefix takes up to 7 of 0-9, * and #.";
-        } else if (cfg[l].server_dials && payphone_enabled()) {
-            err = "Payphone mode is on: dialing has to stay on this phone.";
-        } else if (cfg[l].server_dials && !voip_user(l)[0]) {
+        } else if (cfg[l].mode != VOIP_DIAL_LOCAL && payphone_enabled()) {
+            err = "Payphone mode is on: every line has to use phone codes first.";
+        } else if (cfg[l].mode != VOIP_DIAL_LOCAL && !voip_user(l)[0]) {
             err = l ? "Line 2 has no number on the SIP server yet: set one first."
                     : "Line 1 has no number on the SIP server yet: set one first.";
         } else {
             strlcpy(cfg[l].hotline, hot, sizeof(cfg[l].hotline));
             strlcpy(cfg[l].escape, esc, sizeof(cfg[l].escape));
         }
+    }
+    char pfx[16] = "", dig[8] = "", pause[8] = "";
+    form_field(body, "sippfx", pfx, sizeof(pfx));
+    form_field(body, "sipdig", dig, sizeof(dig));
+    form_field(body, "pause", pause, sizeof(pause));
+    dialplan_code_normalize(pfx);
+    int digits = dig[0] ? atoi(dig) : dialplan_sip_digits();
+    int pause_s = pause[0] ? atoi(pause) : dialplan_pause_s();
+    if (!err && strcmp(pfx, dialplan_sip_prefix()) != 0) {
+        const char *why = dialplan_sip_prefix_problem(pfx);
+        if (why) { snprintf(errbuf, sizeof(errbuf), "SIP prefix: %s.", why); err = errbuf; }
+    }
+    if (!err && (digits < 0 || digits > DIALPLAN_SIP_DIGITS_MAX)) {
+        snprintf(errbuf, sizeof(errbuf), "Digits after the SIP prefix: 0 to %d.", DIALPLAN_SIP_DIGITS_MAX);
+        err = errbuf;
+    }
+    if (!err && (pause_s < DIALPLAN_PAUSE_MIN_S || pause_s > DIALPLAN_PAUSE_MAX_S)) {
+        snprintf(errbuf, sizeof(errbuf), "The pause that ends a number: %d to %d seconds.",
+                 DIALPLAN_PAUSE_MIN_S, DIALPLAN_PAUSE_MAX_S);
+        err = errbuf;
     }
     if (err) {
         s_pt_ok = false;
@@ -10166,14 +10220,18 @@ static esp_err_t voip_pt_handler(httpd_req_t *req)
     }
     esp_err_t e = ESP_OK;
     for (int l = 0; l < nl && e == ESP_OK; l++) e = voip_pt_set(l, &cfg[l]);
+    if (e == ESP_OK && (strcmp(pfx, dialplan_sip_prefix()) || digits != dialplan_sip_digits()))
+        e = dialplan_sip_set(pfx, digits);
+    if (e == ESP_OK && pause_s != dialplan_pause_s()) e = dialplan_set_pause_s(pause_s);
     char fb[4] = "";
     form_field(body, "fallback", fb, sizeof(fb));
     if (e == ESP_OK) e = voip_pt_set_fallback(fb[0] == '1');
     s_pt_ok = e == ESP_OK;
     if (s_pt_ok) {
         strlcpy(s_pt_msg, "Saved. Lift the handset to use it.", sizeof(s_pt_msg));
-        activity_log("Dialing mode: line 1 %s%s", cfg[0].server_dials ? "server" : "this phone",
-                     nl > 1 ? (cfg[1].server_dials ? ", line 2 server" : ", line 2 this phone") : "");
+        activity_log("Dialing: line 1 %s%s%s; SIP prefix %s, %d s pause", dial_mode_name(cfg[0].mode),
+                     nl > 1 ? ", line 2 " : "", nl > 1 ? dial_mode_name(cfg[1].mode) : "",
+                     dialplan_sip_prefix(), dialplan_pause_s());
     } else {
         snprintf(s_pt_msg, sizeof(s_pt_msg), "Couldn't save: %s", esp_err_to_name(e));
     }
@@ -12768,7 +12826,7 @@ static esp_err_t pin_action_set_handler(httpd_req_t *req)
     if (err == ESP_ERR_INVALID_STATE) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
             "That code overlaps another dial code (a code can't be the start of another, "
-            "or start with 9 or 555).");
+            "or start with 9 or the SIP prefix).");
         return ESP_OK;
     }
     if (err != ESP_OK) {
@@ -12857,7 +12915,7 @@ static esp_err_t ha_code_set_handler(httpd_req_t *req)
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
             err == ESP_ERR_INVALID_STATE ? "That code overlaps another dial code (a code can't be "
-                                           "the start of another, or start with 9 or 555)."
+                                           "the start of another, or start with 9 or the SIP prefix)."
           : err == ESP_ERR_NO_MEM        ? "All slots are used (pin outputs and Home Assistant codes share them)."
                                          : "The code must be 2 to 6 digits.");
         return ESP_OK;
@@ -13097,8 +13155,6 @@ static int append_guide_clips(char *buf, size_t cap, int off)
     return appendf(buf, cap, off, "</div>");
 }
 
-/* 555xxxx is matched directly in dialplan_feed(), not a TABLE entry, so it
- * isn't in dialplan_list()'s output. One-shot, as above. */
 /* Pin dial codes, as a card next to the clips. One-shot like the others. */
 static bool s_guide_pins_done;
 static int append_guide_pins(char *buf, size_t cap, int off)
@@ -13162,9 +13218,10 @@ static int append_dialguide_cards(char *buf, size_t cap, int off,
      * prefix. Calls, then operator and messages, then clips, then switches
      * and Home Assistant, then settings. */
 
-    /* Calls: the other line (321-324), VoIP (555 + 4 digits) and, with a
-     * Bluetooth module, calling out through the paired phone. 9 and 555 are
-     * matched directly in dialplan_feed(), so they are synthetic rows. */
+    /* Calls: the other line (321-324), the SIP server (its prefix, then the
+     * number) and, with a Bluetooth module, calling out through the paired
+     * phone. 9 and the SIP prefix are matched directly in dialplan_feed(), so
+     * they are synthetic rows. */
     bool bt_row = board_hw_config_get().has_bt_module;
     size_t in_calls = 0;
     for (size_t i = 0; i < n; i++) if (entries[i].group == DIALPLAN_GROUP_CALLS) in_calls++;
@@ -13174,10 +13231,23 @@ static int append_dialguide_cards(char *buf, size_t cap, int off,
             if (entries[i].group != DIALPLAN_GROUP_CALLS) continue;
             off = append_guide_row(buf, cap, off, entries[i].code, entries[i].desc, 0);
         }
-        off = appendf(buf, cap, off,
-            "<div class=\"code-row\"><span class=\"code\">5-5-5-x-x-x-x</span>"
-            "%s<span class=\"desc\">Call a VoIP extension (7 digits)</span></div>",
-            voip_is_enabled() ? "<span class=\"pill on\">enabled</span>" : "<span class=\"pill off\">disabled</span>");
+        {
+            /* "5-5-5-x-x-x-x", or "5-5-5-number" for any length. */
+            char shape[64] = "";
+            size_t o = 0;
+            for (const char *q = dialplan_sip_prefix(); *q && o + 3 < sizeof(shape); q++)
+                o += (size_t)snprintf(shape + o, sizeof(shape) - o, "%s%c", o ? "-" : "", *q);
+            int nd = dialplan_sip_digits();
+            if (!nd) snprintf(shape + o, sizeof(shape) - o, "-number");
+            for (int i = 0; i < nd && o + 3 < sizeof(shape); i++)
+                o += (size_t)snprintf(shape + o, sizeof(shape) - o, "-x");
+            off = appendf(buf, cap, off,
+                "<div class=\"code-row\"><span class=\"code\">%s</span>"
+                "%s<span class=\"desc\">Call a number on the SIP server%s</span></div>",
+                shape,
+                voip_is_enabled() ? "<span class=\"pill on\">enabled</span>" : "<span class=\"pill off\">disabled</span>",
+                nd ? "" : " (# or a pause sends it)");
+        }
         /* Other phones on this network (homecall.h), dialled by their numbers. */
         homecall_peer_t hp[HOMECALL_PEERS_MAX];
         size_t nhp = homecall_peers(hp, HOMECALL_PEERS_MAX);
