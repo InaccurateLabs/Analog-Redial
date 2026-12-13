@@ -13246,7 +13246,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm"
+		(property "Footprint" "Custom:CP_Radial_D8.0mm_P3.50mm_CP_Elec_8x10.5_Hybrid"
 			(at 308.61 106.68 0)
 			(hide yes)
 			(show_name no)
@@ -18669,7 +18669,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm"
+		(property "Footprint" "Custom:CP_Radial_D8.0mm_P3.50mm_CP_Elec_8x10.5_Hybrid"
 			(at 309.88 179.07 0)
 			(hide yes)
 			(show_name no)
