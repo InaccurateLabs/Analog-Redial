@@ -197,6 +197,18 @@ def _ensure_piper_cli(auto_install: bool) -> str | None:
 
 
 
+def _venv_python() -> str:
+    """The Python to build tts_venv with. Kokoro's dependencies (onnxruntime, numpy, ...) often have no
+    wheels for the newest Python, so when this one is newer than 3.13 look for a 3.10-3.13 beside it."""
+    if sys.version_info <= (3, 13):
+        return sys.executable
+    for v in ("3.12", "3.13", "3.11", "3.10"):
+        found = shutil.which(f"python{v}")
+        if found:
+            return found
+    return sys.executable
+
+
 def _use_tts_venv(engine: str, auto_install: bool) -> None:
     """If Kokoro isn't importable here, re-run this script with the Python in
     tts_venv/, creating it (and installing Kokoro and Piper into it) the first
@@ -219,7 +231,7 @@ def _use_tts_venv(engine: str, auto_install: bool) -> None:
             return
         print(f"setting up Kokoro and Piper in {TTS_VENV_DIR} (one time, a few minutes)...")
         try:
-            subprocess.run([sys.executable, "-m", "venv", str(TTS_VENV_DIR)], check=True)
+            subprocess.run([_venv_python(), "-m", "venv", str(TTS_VENV_DIR)], check=True)
             subprocess.run([str(py), "-m", "pip", "install", "-q", "kokoro-onnx", "soundfile", "piper-tts"],
                            check=True)
         except (subprocess.CalledProcessError, OSError) as e:
@@ -586,7 +598,7 @@ def upload(path: Path, host: str, name: str) -> None:
     req = urllib.request.Request(url, data=data, method="POST",
                                   headers={"Content-Type": "audio/wav", **_auth_headers()})
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=60) as resp:
             body = resp.read().decode("utf-8", errors="replace").strip()
     except urllib.error.HTTPError as e:
         if e.code == 401:
@@ -600,8 +612,20 @@ def fetch_prompt_requests(host: str, secret: str | None) -> list[dict]:
     url = f"{_base_url(host)}/api/prompt_requests"
     if secret:
         url += f"?secret={urllib.parse.quote(secret)}"
+    # The board takes a few seconds to build this list (it checks storage for
+    # every clip), more on weak Wi-Fi or right after it wakes from power save.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except (TimeoutError, urllib.error.URLError) as e:
+            if isinstance(e, urllib.error.HTTPError):
+                break
+            if attempt == 2:
+                raise SystemExit(f"{host} didn't answer ({e}). Is it on, and on this network?") from e
+            print(f"{host} didn't answer in time; trying again...", file=sys.stderr)
     try:
-        with urllib.request.urlopen(url, timeout=15) as resp:
+        with urllib.request.urlopen(url, timeout=60) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -616,9 +640,11 @@ def fetch_prompt_requests(host: str, secret: str | None) -> list[dict]:
 def sync_prompts(host: str, secret: str | None, engine: str, piper_model: str | None,
                   espeak_voice: str, say_voice: str, rate: int, out_dir: Path,
                   only: list[str] | None, auto_install: bool = True,
-                  kokoro_voice: str = DEFAULT_KOKORO_VOICE) -> None:
+                  kokoro_voice: str = DEFAULT_KOKORO_VOICE, redo_all: bool = False) -> None:
     entries = fetch_prompt_requests(host, secret)
-    pending = [e for e in entries if e.get("pending") and e.get("text")]
+    # --only NAME remakes that clip even if the board has it; --all remakes every one.
+    pending = [e for e in entries if e.get("text") and
+               (redo_all or e.get("pending") or (only and e["name"] in only))]
     if only:
         pending = [e for e in pending if e["name"] in only]
     if not pending:
@@ -684,6 +710,9 @@ def main() -> None:
                                      "setup, etc).")
     p.add_argument("--password", help="The board's web password, if it has one (Settings -> "
                                        "General -> Web password). Default: $REDIAL_PASSWORD.")
+    p.add_argument("--all", action="store_true",
+                    help="With --sync: make every clip again, also the ones the board already has "
+                         "(say, to replace clips made with a more robotic voice)")
     p.add_argument("--only", action="append", metavar="NAME",
                     help="With --sync, only generate this clip name (repeatable). Default: everything pending.")
     p.add_argument("--no-auto-install", action="store_true",
@@ -701,7 +730,7 @@ def main() -> None:
     if args.sync:
         sync_prompts(args.sync, args.secret, args.engine, args.piper_model,
                      args.espeak_voice, args.say_voice, args.rate, Path(args.out_dir), args.only,
-                     auto_install, args.kokoro_voice)
+                     auto_install, args.kokoro_voice, args.all)
         return
 
     if args.text and args.from_file:
