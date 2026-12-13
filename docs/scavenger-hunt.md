@@ -31,7 +31,8 @@ A hunt is a list of steps, and everything in a step happens on one phone:
 | Part | What it does |
 |---|---|
 | **Phone** | The phone this step happens on: this phone, or another phone on the network (listed by name). |
-| **Starts by ringing it** (not on step 1) | The phone rings, and whoever answers hears the step. **Wait**: how long after the step before is done (seconds or minutes, up to an hour; blank uses the hunt's usual wait). **Rings up to**: how many times it rings, 15 seconds apart, if nobody answers (1 to 5, 3 by default). |
+| **Starts by ringing it** (not on step 1) | The phone rings, and whoever answers hears the step. **Wait**: how long after the step before is done (seconds or minutes, up to an hour; blank means 30 seconds). **Rings up to**: how many times it rings, 15 seconds apart, if nobody answers (1 to 5, 3 by default). |
+| **Starts right after the step before, in the same call** (not on step 1) | No ring and no number: as soon as the step before is done, the phone goes straight on to this one. Only for a step on the same phone as the one before. |
 | **Starts by dialling** | Dialling this number on the phone plays the step. Step 1 always starts this way; use **0** and "pick up and dial the operator" is all the instructions anyone needs. |
 | **It says** | Up to 240 characters. |
 | **It's a question** (optional) | The phone waits for the **Answer** in the same call. A wrong answer hears the wrong-answer message, then the question again. The right one hears **When right** ("Correct." if you leave it blank), and the step is done. |
@@ -41,11 +42,15 @@ and the players go and do what it says.
 
 **What happens next.** When a step is done for the first time, the next step
 can start. If it starts by ringing, its phone rings after its wait. If it
-starts by dialling, its number works from then on (and says "try again" before
-that, with **Clues in order** on).
+starts right after, it plays straight away in the same call. If it starts by
+dialling, its number works from then on (and says "try again" before that,
+with **Clues in order** on). A clue that another step follows in the same call
+doesn't end with the repeat sentence.
 
 **Hanging up before answering** leaves the question unanswered: dialling its
 number again asks it again, and a step that rang rings again after its wait.
+In a run of steps that follow one another in the same call, the run's number
+(or its ring) picks up at the step where the players hung up.
 
 A step's title on the page sums it up ("Step 3: maxphone rings, a question
 (answer 1000)").
@@ -58,12 +63,15 @@ other steps are saved.
 
 ### Settings
 
+**Hunt on**, at the top of the page, switches the whole hunt on or off at
+once. The hunt's numbers only answer while it's on, and turning it on starts
+the hunt from the first step. Turn it off afterwards and 0 is the operator
+again.
+
 | Setting | What it does |
 |---|---|
-| **Hunt on** | The hunt's numbers only answer while this is ticked. Turning it on starts the hunt from the beginning. Turn it off afterwards and 0 is the operator again. |
 | **Clues in order** | On (the default): a step's number only works once the step before it is done, so nobody can skip ahead by guessing. Steps already done can always be heard again. |
 | **Start over after this many hours** | 24 by default. If nobody finds a new step for this long, the hunt goes back to the start, ready for the next group. 0 means never. |
-| **Usual wait before a phone rings** | How long after the step before is done a ringing step's phone starts ringing, unless the step sets its own wait: time for the players to set off. 30 seconds by default. |
 | **Offer a repeat** | On (the default): every clue ends with "To hear that again, dial 2." (the **repeat sentence**, which you can reword), and the phone then waits 5 seconds: dial 2 to hear it again, any other digit to dial as usual. Dial tone comes back if nothing is dialled. It works on a phone that just rang, too. |
 | **Number to hear the last clue again** | Optional. Dialling it plays the last step heard on this phone again, any time during the hunt. Pick something easy to remember (737 spells REP), and tell the players. |
 | **Wrong answer** | What a wrong answer to a question says ("That's not it. Think again."), before the question is asked again. It also plays for a wrong number while the hunt is on, and for a step's number dialled before its turn. Leave it blank: a wrong answer just hears the question again, and a wrong number gets the usual message. |
@@ -127,13 +135,11 @@ All on this phone. Step 1 starts by dialling 0.
 | Step | Starts by | It says | Question: answer / when right |
 |---|---|---|---|
 | 1 | dialling 0 | "This is the operator. In what year did Elvis Presley die? Dial the year." | 1977 / "Correct!" |
-| 2 | dialling 99 | "Next: how many players does a soccer team have on the field?" | 11 / "Right again." |
-| 3 | dialling 98 | "You did it! Your prize is in the freezer, behind the peas." | |
+| 2 | right after step 1 | "Next: how many players does a soccer team have on the field?" | 11 / "Right again." |
+| 3 | right after step 2 | "You did it! Your prize is in the freezer, behind the peas." | |
 
-Steps 2 and 3 need a number to start them, but nobody has to dial it: after a
-right answer the players can simply be told it ("Correct! Now dial 99 for the
-next question."). Or chain the questions in one call by making every step a
-question whose **When right** asks the next one.
+One call runs through the whole quiz. Hanging up halfway is fine: dialling 0
+again carries on with the question that wasn't answered.
 
 **Choosing numbers.** A step's number needs at least two digits (only 0 may be
 shorter). It can't be the same as one of the board's other dial codes, and it

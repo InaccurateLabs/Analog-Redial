@@ -668,6 +668,15 @@ fieldset.step textarea { min-height: 0; }
 .startrow label.radio { margin: 0; white-space: nowrap; align-self: center; }
 .startrow .when-ring { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
 .startrow .when-ring label { margin: 0; }
-.startrow .when-ring[hidden], .startrow .when-dial[hidden], .when-q[hidden], .fieldhint[hidden] { display: none; }
+.startrow .when-ring[hidden], .startrow .when-dial[hidden], .when-follow[hidden], .when-q[hidden], .fieldhint[hidden] { display: none; }
 .starthow { align-self: center; }
+.startrow .when-dial { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.startrow .when-dial input { margin-top: 0; }
+/* The hunt's on switch, at the top of its card. */
+.huntswitch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 12px; padding: 10px 14px;
+              border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); }
+.huntswitch.off { border-color: var(--accent); background: var(--accent-bg); }
+.huntswitch label { margin: 0; font-size: 1.1em; }
+.huntswitch input[type="checkbox"] { width: 1.2em; height: 1.2em; vertical-align: -3px; }
+.huntswitch .fieldhint { flex-basis: 100%; margin: 0; }
 .qbox { margin: 4px 0 8px; }

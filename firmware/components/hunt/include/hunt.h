@@ -49,6 +49,7 @@ extern "C" {
 
 #define HUNT_CLUES_MAX  30
 #define HUNT_DELAY_DEFAULT 0xFFFF
+#define HUNT_RING_WAIT_DEFAULT 30   /* a ringing step's wait when the step leaves it blank */
 #define HUNT_DELAY_MAX     3600
 #define HUNT_TEXT_MAX   240
 #define HUNT_RX_CLIP    "hunt_rx.wav"   /* a clue fetched from another board */
@@ -69,8 +70,9 @@ typedef struct {
     uint16_t id;
     char     phone[12];  /* "" the board the hunt is set up on, or a board-to-board number */
     bool     ring;       /* starts by ringing the phone (else by dialling code on it) */
+    bool     follow;     /* starts right after the step before, in the same call (same phone; ring false, no code) */
     char     code[12];   /* dialled to start it (ring == false) */
-    uint16_t delay_s;    /* ring: after the step before finished; HUNT_DELAY_DEFAULT = the hunt's own setting */
+    uint16_t delay_s;    /* ring: after the step before finished; HUNT_DELAY_DEFAULT = HUNT_RING_WAIT_DEFAULT */
     uint8_t  rings;      /* ring: how many times if nobody answers (1-5) */
     char     answer[12]; /* "" = a clue; else a question and its answer */
 } hunt_clue_t;
@@ -101,7 +103,8 @@ void hunt_right_clip_name(uint16_t id, char *out, size_t len);
 
 /* i = -1 adds a step at the end. delay_s < 0: the hunt's usual wait. answer "" = a clue.
  * msg says what's wrong. */
-esp_err_t hunt_set_clue(int i, const char *phone, bool ring, const char *code, int delay_s, int rings,
+enum { HUNT_START_DIAL, HUNT_START_RING, HUNT_START_FOLLOW };
+esp_err_t hunt_set_clue(int i, const char *phone, int start, const char *code, int delay_s, int rings,
                         const char *text, const char *answer, const char *right, char *msg, size_t msg_len);
 /* Whether clue i's number is dialled on this board. */
 bool      hunt_clue_here(int i);
@@ -133,6 +136,7 @@ typedef struct {
     char ring[12];      /* "" or the phone to ring with step ring_clue */
     int  ring_clue;
     int  ring_delay_s;
+    int  next;          /* >= 0: the step that follows in the same call once this has played; -1: none */
 } hunt_play_t;
 /* A hunt number was dialled: idx = its step (-1: the replay code, the last step heard here). */
 void hunt_dialed(int idx, hunt_play_t *out);
@@ -141,8 +145,11 @@ void hunt_dialed(int idx, hunt_play_t *out);
 void hunt_ring_answered(int step, hunt_play_t *out);
 /* The digits dialled after step `step`'s question. */
 void hunt_answer(int step, const char *digits, hunt_play_t *out);
-/* The handset went down before step `step`'s question was answered. */
+/* The handset went down before step `step`'s question was answered (or before
+ * it started, when it was to follow in the same call). */
 void hunt_question_abandoned(int step);
+/* The step that follows in the same call (hunt_play_t.next): what to play. */
+void hunt_follow(int step, hunt_play_t *out);
 /* Rings what out->ring asks for (after hunt_dialed(), hunt_answer(), ...). */
 void hunt_play_ring(const hunt_play_t *out);
 

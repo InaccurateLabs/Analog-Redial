@@ -156,8 +156,8 @@ static int append_phrase_list_card(char *buf, size_t cap, int off, int list, boo
     return off;
 }
 
-/* A step's "wait before it rings": a number and seconds or minutes. Blank = the hunt's usual wait. */
-static int append_delay_field(char *buf, size_t cap, int off, const char *pre, unsigned delay_s, unsigned usual_s)
+/* A step's "wait before it rings": a number and seconds or minutes. Blank = HUNT_RING_WAIT_DEFAULT. */
+static int append_delay_field(char *buf, size_t cap, int off, const char *pre, unsigned delay_s)
 {
     char val[16] = "";
     bool mins = false;
@@ -167,10 +167,10 @@ static int append_delay_field(char *buf, size_t cap, int off, const char *pre, u
     }
     return appendf(buf, cap, off,
         "<label>Wait<span style=\"display:flex;gap:8px\">"
-        "<input type=\"number\" name=\"%sdval\" min=\"0\" step=\"any\" value=\"%s\" placeholder=\"usual: %u s\" style=\"width:7.5em\">"
+        "<input type=\"number\" name=\"%sdval\" min=\"0\" step=\"any\" value=\"%s\" placeholder=\"%u\" style=\"width:7.5em\">"
         "<select name=\"%sdunit\" style=\"width:auto\"><option value=\"s\"%s>seconds</option><option value=\"m\"%s>minutes</option></select>"
         "</span></label>",
-        pre, val, usual_s, pre, mins ? "" : " selected", mins ? " selected" : "");
+        pre, val, (unsigned)HUNT_RING_WAIT_DEFAULT, pre, mins ? "" : " selected", mins ? " selected" : "");
 }
 
 /* The phones a clue can name: this board's lines and the boards found on the network. */
@@ -268,7 +268,8 @@ static int append_hunt_follower(char *buf, size_t cap, int off, const char *owne
     for (int i = 0; i < n; i++) {
         hunt_clue_t c;
         if (!hunt_clue(i, &c) || !hunt_clue_here(i)) continue;
-        if (c.ring) off = appendf(buf, cap, off, "<li>Step %d: this phone rings%s</li>", i + 1, c.answer[0] ? ", with a question" : "");
+        if (c.follow) off = appendf(buf, cap, off, "<li>Step %d: here, right after step %d%s</li>", i + 1, i, c.answer[0] ? ", a question" : "");
+        else if (c.ring) off = appendf(buf, cap, off, "<li>Step %d: this phone rings%s</li>", i + 1, c.answer[0] ? ", with a question" : "");
         else off = appendf(buf, cap, off, "<li>Step %d: dial <code>%s</code> here%s</li>", i + 1, c.code,
                            c.answer[0] ? ", for a question" : "");
         shown++;
@@ -344,8 +345,13 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
 
     off = appendf(buf, cap, off,
         "<div class=\"card wide\" id=\"hunt\"><h2>Scavenger hunt <span class=\"pill busy\">Beta</span></h2>"
-        "<div class=\"statusrow\"><span class=\"label\">Hunt</span><span class=\"pill %s\">%s</span></div>"
+        "<form method=\"POST\" action=\"/hunt\" class=\"huntswitch%s\"><input type=\"hidden\" name=\"op\" value=\"power\">"
+        "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s onchange=\"this.form.submit()\"> "
+        "<b>Hunt on</b></label><span class=\"pill %s\">%s</span>"
+        "<span class=\"fieldhint\">Its numbers answer only while it's on. Turning it on starts from the first step.</span>"
+        "<noscript><button type=\"submit\">Save</button></noscript></form>"
         "<div class=\"statusrow\"><span class=\"label\">Found so far</span><span>%s</span></div>",
+        cfg.enabled ? "" : " off", cfg.enabled ? " checked" : "",
         cfg.enabled ? "on" : "off", cfg.enabled ? "On" : "Off", progress);
     off = append_games_note(buf, cap, off, 10);
     char wrong[200], ew[200 * 6];
@@ -354,13 +360,10 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/hunt\" id=\"huntcfg\"><input type=\"hidden\" name=\"op\" value=\"cfg\"></form>"
         "<div class=\"grid2\"><div class=\"settings-form\">"
-        "<label><input form=\"huntcfg\" type=\"checkbox\" name=\"enabled\" value=\"1\"%s> Hunt on (its numbers answer while it's on)</label>"
         "<label><input form=\"huntcfg\" type=\"checkbox\" name=\"order\" value=\"1\"%s> Clues in order: a clue's number only works "
         "once the one before it has been heard</label>"
         "<label>Start over after this many hours without a new clue (0 = never)"
         "<input form=\"huntcfg\" type=\"number\" name=\"timeout\" min=\"0\" max=\"720\" value=\"%u\"></label>"
-        "<label>Usual wait before a phone rings with the next clue, in seconds (a clue can set its own)"
-        "<input form=\"huntcfg\" type=\"number\" name=\"delay\" min=\"0\" max=\"3600\" value=\"%u\"></label>"
         "<label>What a wrong number says while the hunt is on"
         "<textarea form=\"huntcfg\" name=\"wrongtext\" rows=\"3\" maxlength=\"199\" placeholder=\"That's not it. Think again, and dial "
         "your answer.\">%s</textarea><span class=\"fieldhint\">Blank: the usual wrong-number message. Also "
@@ -371,8 +374,8 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<label>Repeat sentence<input form=\"huntcfg\" type=\"text\" name=\"reptext\" maxlength=\"199\" value=\"%s\"></label>"
         "<label>Number to hear the last clue again, any time (optional)<input form=\"huntcfg\" type=\"text\" name=\"replay\" "
         "maxlength=\"10\" inputmode=\"numeric\" value=\"%s\" placeholder=\"e.g. 737\"></label></div>",
-        cfg.enabled ? " checked" : "", cfg.in_order ? " checked" : "",
-        (unsigned)cfg.timeout_h, (unsigned)cfg.ring_delay_s, ew,
+        cfg.in_order ? " checked" : "",
+        (unsigned)cfg.timeout_h, ew,
         cfg.repeat_offer ? " checked" : "", erep, cfg.replay_code);
     off = append_hunt_phones_card(buf, cap, off);
     off = appendf(buf, cap, off, "</div></div>"
@@ -401,9 +404,11 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         /* Enter in a field submits with the form's first button: make that "save", not step 1's Move down. */
         "<button type=\"submit\" name=\"act\" value=\"save\" tabindex=\"-1\" aria-hidden=\"true\" "
         "style=\"position:absolute;left:-9999px\">Save all</button>"
-        "<script>function huntShow(f){var r=f.querySelector('input[value=ring]:checked'),q=f.querySelector('.qbox input[type=checkbox]');"
+        "<script>function huntShow(f){var r=f.querySelector('input[value=ring]:checked'),w=f.querySelector('input[value=follow]:checked'),"
+        "q=f.querySelector('.qbox input[type=checkbox]');"
         "f.querySelectorAll('.when-ring').forEach(function(e){e.hidden=!r;});"
-        "f.querySelectorAll('.when-dial').forEach(function(e){e.hidden=!!r;});"
+        "f.querySelectorAll('.when-follow').forEach(function(e){e.hidden=!w;});"
+        "f.querySelectorAll('.when-dial').forEach(function(e){e.hidden=!!(r||w);});"
         "f.querySelectorAll('.when-q').forEach(function(e){e.hidden=!(q&&q.checked);});}</script>");
     for (int i = 0; i <= n && i < HUNT_CLUES_MAX; i++) {
         bool fresh = i == n;   /* the empty box for a new step */
@@ -420,7 +425,8 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         phone_name(c.phone, po, npo, nm, sizeof(nm));
         int l = snprintf(legend, sizeof(legend), fresh ? "New step %d" : "Step %d", i + 1);
         if (!fresh) {
-            if (c.ring) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s rings", nm);
+            if (c.follow) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s, straight after step %d", nm, i);
+            else if (c.ring) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s rings", nm);
             else l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": dial %s on %s", c.code, nm);
             if (l < (int)sizeof(legend))
                 l += snprintf(legend + l, sizeof(legend) - (size_t)l, question ? ", a question (answer %s)" : ", a clue", c.answer);
@@ -441,7 +447,7 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
             strlcpy(text, d->text, sizeof(text));
             strlcpy(right, d->right, sizeof(right));
         }
-        if (i == 0) c.ring = false;
+        if (i == 0) { c.ring = false; c.follow = false; }
         char el[sizeof(legend) * 6], et[HUNT_TEXT_MAX * 6], er[HUNT_TEXT_MAX * 6];
         html_escape(legend, el, sizeof(el));
         html_escape(text, et, sizeof(et));
@@ -464,22 +470,26 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
             off = appendf(buf, cap, off,
                 "<div class=\"startrow\"><label class=\"radio\"><input type=\"radio\" name=\"%show\" value=\"ring\"%s> Starts by ringing it</label>"
                 "<span class=\"when-ring\"%s>", pre, c.ring ? " checked" : "", c.ring ? "" : " hidden");
-            off = append_delay_field(buf, cap, off, pre, c.delay_s, cfg.ring_delay_s);
+            off = append_delay_field(buf, cap, off, pre, c.delay_s);
             off = appendf(buf, cap, off, "<label>Rings up to<select name=\"%srings\" style=\"width:auto\">", pre);
             for (int k = 1; k <= HUNT_RINGS_MAX; k++)
                 off = appendf(buf, cap, off, "<option value=\"%d\"%s>%d time%s</option>", k,
                               (c.rings ? c.rings : HUNT_RINGS_DEFAULT) == k ? " selected" : "", k, k == 1 ? "" : "s");
             off = appendf(buf, cap, off, "</select></label></span></div>"
+                "<div class=\"startrow\"><label class=\"radio\"><input type=\"radio\" name=\"%show\" value=\"follow\"%s> "
+                "Starts right after step %d, in the same call</label><span class=\"fieldhint when-follow\"%s>Only when step %d "
+                "is on the same phone.</span></div>"
                 "<div class=\"startrow\"><label class=\"radio\"><input type=\"radio\" name=\"%show\" value=\"dial\"%s> Starts by dialling</label>",
-                pre, c.ring ? "" : " checked");
+                pre, c.follow ? " checked" : "", i, c.follow ? "" : " hidden", i,
+                pre, c.ring || c.follow ? "" : " checked");
         }
         off = appendf(buf, cap, off,
             "<span class=\"when-dial\"%s><input type=\"text\" name=\"%scode\" maxlength=\"10\" inputmode=\"numeric\" "
             "value=\"%s\" placeholder=\"%s\" style=\"width:9em\"> on it</span></div>",
-            c.ring ? " hidden" : "", pre, c.code, i == 0 ? "0" : "the number");
+            c.ring || c.follow ? " hidden" : "", pre, c.code, i == 0 ? "0" : "the number");
         if (i > 0)
             off = appendf(buf, cap, off, "<span class=\"fieldhint when-ring\"%s>The wait starts when step %d is done. "
-                          "Blank: the hunt's usual wait.</span>", c.ring ? "" : " hidden", i);
+                          "Blank: %d seconds.</span>", c.ring ? "" : " hidden", i, HUNT_RING_WAIT_DEFAULT);
         off = appendf(buf, cap, off, "</div>"
             "<label>It says<textarea name=\"%stext\" rows=\"2\" maxlength=\"%d\" placeholder=\"%s\">%s</textarea></label>"
             "<div class=\"qbox\"><label><input type=\"checkbox\" name=\"%sq\" value=\"1\"%s> It's a question</label>"
@@ -644,7 +654,7 @@ static esp_err_t phrases_handler(httpd_req_t *req)
     return redirect_to(req, loc);
 }
 
-/* POST /hunt -- op = cfg | wrong | speak | reset | send | clear (the steps: POST /hunt_steps). */
+/* POST /hunt -- op = cfg | power | wrong | speak | reset | send | clear (the steps: POST /hunt_steps). */
 static esp_err_t hunt_handler(httpd_req_t *req)
 {
     char *body = read_big_form(req, 4096);
@@ -659,15 +669,15 @@ static esp_err_t hunt_handler(httpd_req_t *req)
         op[0] = '\0';
     }
     if (strcmp(op, "cfg") == 0) {
-        char en[4] = {0}, order[4] = {0}, tmo[8] = {0}, delay[8] = {0}, rp[4] = {0}, reptext[200] = {0};
-        form_field(body, "enabled", en, sizeof(en));
+        char order[4] = {0}, tmo[8] = {0}, rp[4] = {0}, reptext[200] = {0};
+        hunt_cfg_t cur;
+        hunt_get_cfg(&cur);
         form_field(body, "order", order, sizeof(order));
         form_field(body, "timeout", tmo, sizeof(tmo));
-        form_field(body, "delay", delay, sizeof(delay));
         form_field(body, "repeat", rp, sizeof(rp));
         form_field(body, "reptext", reptext, sizeof(reptext));
-        hunt_cfg_t c = { .enabled = en[0] == '1', .in_order = order[0] == '1',
-                         .timeout_h = (uint16_t)atoi(tmo), .ring_delay_s = (uint16_t)atoi(delay),
+        hunt_cfg_t c = { .enabled = cur.enabled, .in_order = order[0] == '1',
+                         .timeout_h = (uint16_t)atoi(tmo), .ring_delay_s = cur.ring_delay_s,
                          .repeat_offer = rp[0] == '1' };
         form_field(body, "replay", c.replay_code, sizeof(c.replay_code));
         char wrongtxt[200] = {0}, wrong_old[200];
@@ -689,6 +699,16 @@ static esp_err_t hunt_handler(httpd_req_t *req)
                 if (speech_available(NULL, 0) && hunt_speak() == ESP_OK) strlcat(msg, ": remaking the audio", sizeof(msg));
             }
         }
+    } else if (strcmp(op, "power") == 0) {
+        char en[4] = {0};
+        form_field(body, "enabled", en, sizeof(en));
+        hunt_cfg_t c;
+        hunt_get_cfg(&c);
+        bool was = c.enabled;
+        c.enabled = en[0] == '1';
+        ok = hunt_set_cfg(&c, msg, sizeof(msg)) == ESP_OK;
+        if (ok) snprintf(msg, sizeof(msg), "%s", c.enabled == was ? (was ? "Hunt already on" : "Hunt already off")
+                         : c.enabled ? "Hunt on: starting from the first step" : "Hunt off");
     } else if (strcmp(op, "wrong") == 0) {
         char text[200] = {0};
         form_field(body, "text", text, sizeof(text));
@@ -755,7 +775,7 @@ static void step_flush(steps_ctx_t *x)
     if (st->idx == -2) return;
     int i = st->idx;
     st->idx = -2;
-    int delay = -1;   /* blank: the hunt's usual wait */
+    int delay = -1;   /* blank: HUNT_RING_WAIT_DEFAULT */
     bool bad_delay = false;
     if (st->dval[0]) {
         double dv = atof(st->dval) * (st->dunit[0] == 'm' ? 60.0 : 1.0);
@@ -763,7 +783,8 @@ static void step_flush(steps_ctx_t *x)
         else delay = (int)(dv + 0.5);
     }
     int rings = st->rings[0] ? atoi(st->rings) : HUNT_RINGS_DEFAULT;
-    bool ring = strcmp(st->how, "ring") == 0;
+    bool ring = strcmp(st->how, "ring") == 0, follow = strcmp(st->how, "follow") == 0;
+    int start = ring ? HUNT_START_RING : follow ? HUNT_START_FOLLOW : HUNT_START_DIAL;
     bool question = st->q[0] == '1';
     const char *answer = question ? st->answer : "";
     char msg[160];
@@ -782,7 +803,8 @@ static void step_flush(steps_ctx_t *x)
             bool same_phone = strcmp(st->phone, c.phone) == 0 || (!c.phone[0] && mine);
             int cur_delay = c.delay_s == HUNT_DELAY_DEFAULT ? -1 : c.delay_s;
             int cur_rings = c.rings >= 1 && c.rings <= HUNT_RINGS_MAX ? c.rings : HUNT_RINGS_DEFAULT;
-            bool same_start = ring == c.ring && (ring ? (delay == cur_delay && rings == cur_rings) : strcmp(code, c.code) == 0);
+            bool same_start = ring == c.ring && follow == c.follow &&
+                              (ring ? (delay == cur_delay && rings == cur_rings) : follow || strcmp(code, c.code) == 0);
             bool same_q = strcmp(ans, c.answer) == 0 && (!ans[0] || strcmp(st->right[0] ? st->right : "Correct.", rt) == 0);
             if (!bad_delay && same_phone && same_start && same_q && strcmp(st->text, t) == 0) return;
         }
@@ -790,7 +812,7 @@ static void step_flush(steps_ctx_t *x)
     bool ok;
     if (bad_delay) { ok = false; snprintf(msg, sizeof(msg), "The wait can be 0 to 60 minutes (3600 seconds)"); }
     else if (question && !st->answer[0]) { ok = false; snprintf(msg, sizeof(msg), "Type the question's answer"); }
-    else ok = hunt_set_clue(i, st->phone, ring, st->code, delay, rings, st->text, answer, st->right, msg, sizeof(msg)) == ESP_OK;
+    else ok = hunt_set_clue(i, st->phone, start, st->code, delay, rings, st->text, answer, st->right, msg, sizeof(msg)) == ESP_OK;
     if (ok) { x->saved++; return; }
     x->failed++;
     if (x->first_fail == -2) x->first_fail = i;
@@ -798,6 +820,7 @@ static void step_flush(steps_ctx_t *x)
     if (!d) return;
     strlcpy(d->c.phone, st->phone, sizeof(d->c.phone));
     d->c.ring = ring;
+    d->c.follow = follow;
     strlcpy(d->c.code, st->code, sizeof(d->c.code));
     d->c.delay_s = bad_delay || delay < 0 ? HUNT_DELAY_DEFAULT : (uint16_t)delay;
     d->c.rings = (uint8_t)rings;

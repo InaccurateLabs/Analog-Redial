@@ -123,13 +123,17 @@ static void save_progress(void)
 
 #define ROW_MAX (2 * HUNT_TEXT_MAX + 96)
 
+/* How a step starts, as stored and sent: 0 dial, 1 ring, 2 follow. */
+#define START_OF(c) ((c).follow ? 2 : (c).ring ? 1 : 0)
+static void set_start(hunt_clue_t *c, int v) { c->ring = v == 1; c->follow = v == 2; }
+
 /* One row per step: id phone ring code delay rings answer text right */
 static esp_err_t save_clues(void)
 {
     size_t total = 0;
     char *row = malloc(ROW_MAX);
     if (!row) return ESP_ERR_NO_MEM;
-#define ROW_ARGS(i) (unsigned)s_clue[i].c.id, s_clue[i].c.phone, s_clue[i].c.ring ? 1 : 0, s_clue[i].c.code, \
+#define ROW_ARGS(i) (unsigned)s_clue[i].c.id, s_clue[i].c.phone, START_OF(s_clue[i].c), s_clue[i].c.code, \
                     (unsigned)s_clue[i].c.delay_s, (unsigned)s_clue[i].c.rings, s_clue[i].c.answer, s_clue[i].text, \
                     s_clue[i].right ? s_clue[i].right : ""
     for (int i = 0; i < s_n; i++)
@@ -174,7 +178,7 @@ static void register_codes(void)
     dialplan_extra_t x[HUNT_CLUES_MAX + 1];
     size_t n = 0;
     for (int i = 0; s_cfg.enabled && i < s_n; i++) {
-        if (s_clue[i].c.ring || !s_clue[i].c.code[0] || !is_here(s_clue[i].c.phone)) continue;
+        if (s_clue[i].c.ring || s_clue[i].c.follow || !s_clue[i].c.code[0] || !is_here(s_clue[i].c.phone)) continue;
         memset(&x[n], 0, sizeof(x[n]));
         snprintf(x[n].code, sizeof(x[n].code), "%s", s_clue[i].c.code);
         x[n].kind = ACT_HUNT;
@@ -330,7 +334,7 @@ static void load_clues(int fmt, const char *start_code_in, const char *start_at_
                 memset(c, 0, sizeof(*c));
                 c->c.id = (uint16_t)id;
                 snprintf(c->c.phone, sizeof(c->c.phone), "%s", f[1]);
-                c->c.ring = atoi(f[2]) != 0;
+                set_start(&c->c, atoi(f[2]));
                 snprintf(c->c.code, sizeof(c->c.code), "%s", f[3]);
                 c->c.delay_s = (uint16_t)strtoul(f[4], NULL, 10);
                 c->c.rings = (uint8_t)strtoul(f[5], NULL, 10);
@@ -440,7 +444,7 @@ static const char *code_trouble(const char *c, int skip, bool replay)
 {
     const char *why = strcmp(c, "0") == 0 ? NULL : dialplan_code_problem(c, DIALPLAN_OWNER_HUNT);
     for (int k = 0; !why && k < s_n; k++)
-        if (k != skip && !s_clue[k].c.ring && strcmp(c, s_clue[k].c.code) == 0) why = "Another step starts with that number";
+        if (k != skip && !s_clue[k].c.ring && !s_clue[k].c.follow && strcmp(c, s_clue[k].c.code) == 0) why = "Another step starts with that number";
     if (!why && !replay && strcmp(c, s_cfg.replay_code) == 0) why = "The replay number is that";
     return why;
 }
@@ -516,7 +520,17 @@ static bool valid_number(const char *r)
     return digits;
 }
 
-esp_err_t hunt_set_clue(int i, const char *phone, bool ring, const char *code, int delay_s, int rings,
+/* After a delete or move. The first step starts with its number (it keeps the
+ * one it had, or is left without one to fill in); a step that follows in the
+ * same call but now comes after another phone's step rings instead. Lock held. */
+static void fix_starts(void)
+{
+    if (s_n > 0) { s_clue[0].c.ring = false; s_clue[0].c.follow = false; }
+    for (int i = 1; i < s_n; i++)
+        if (s_clue[i].c.follow && strcmp(s_clue[i].c.phone, s_clue[i - 1].c.phone) != 0) set_start(&s_clue[i].c, 1);
+}
+
+esp_err_t hunt_set_clue(int i, const char *phone, int start, const char *code, int delay_s, int rings,
                         const char *text, const char *answer, const char *right, char *msg, size_t msg_len)
 {
     char ph[12], c[12], a[12], t[HUNT_TEXT_MAX], rt[HUNT_TEXT_MAX];
@@ -548,8 +562,13 @@ esp_err_t hunt_set_clue(int i, const char *phone, bool ring, const char *code, i
         return ESP_ERR_INVALID_ARG;
     }
     int pos = i < 0 ? s_n : i;
-    if (pos == 0) ring = false;   /* the first step starts with a number */
-    if (ring) {
+    if (pos == 0) start = HUNT_START_DIAL;   /* the first step starts with a number */
+    if (start == HUNT_START_FOLLOW && strcmp(s_clue[pos - 1].c.phone, ph) != 0) {
+        unlock();
+        snprintf(msg, msg_len, "Only a step on the same phone as step %d can follow it in the same call", pos);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (start != HUNT_START_DIAL) {
         c[0] = '\0';
     } else {
         if (!c[0]) { unlock(); snprintf(msg, msg_len, "Type the number that starts this step (0 takes over the operator)"); return ESP_ERR_INVALID_ARG; }
@@ -576,7 +595,7 @@ esp_err_t hunt_set_clue(int i, const char *phone, bool ring, const char *code, i
     rc->right = nr;
     if (!nr) { char clip[24]; hunt_right_clip_name(rc->c.id, clip, sizeof(clip)); storage_delete(clip); }
     snprintf(rc->c.phone, sizeof(rc->c.phone), "%s", ph);
-    rc->c.ring = ring;
+    set_start(&rc->c, start);
     snprintf(rc->c.code, sizeof(rc->c.code), "%s", c);
     snprintf(rc->c.answer, sizeof(rc->c.answer), "%s", a);
     rc->c.delay_s = delay_s < 0 || delay_s > HUNT_DELAY_MAX ? HUNT_DELAY_DEFAULT : (uint16_t)delay_s;
@@ -598,7 +617,7 @@ esp_err_t hunt_delete_clue(int i)
     rec_free(&s_clue[i]);
     memmove(&s_clue[i], &s_clue[i + 1], (size_t)(s_n - i - 1) * sizeof(rec_t));
     s_n--;
-    if (s_n > 0) s_clue[0].c.ring = false;   /* whatever is first now starts with its number */
+    fix_starts();
     if (s_progress >= s_n) s_progress = s_n - 1;
     s_dirty = true;
     save_cfg();
@@ -616,7 +635,7 @@ esp_err_t hunt_move_clue(int i, int dir)
     rec_t tmp = s_clue[i];
     s_clue[i] = s_clue[j];
     s_clue[j] = tmp;
-    s_clue[0].c.ring = false;
+    fix_starts();
     s_dirty = true;
     save_cfg();
     esp_err_t err = save_clues();
@@ -717,9 +736,19 @@ static int clip_seconds(const char *clip)
     return rate ? (int)((size + rate - 1) / rate) : 0;
 }
 
+/* Whether the step after i follows it in the same call (then i's audio has no repeat sentence). */
+static bool chained(int i) { return i + 1 < s_n && s_clue[i + 1].c.follow; }
+
+/* The first step of the run of same-call steps that i belongs to. */
+static int chain_head(int i)
+{
+    while (i > 0 && s_clue[i].c.follow) i--;
+    return i;
+}
+
 static int delay_of(int i)
 {
-    return s_clue[i].c.delay_s != HUNT_DELAY_DEFAULT ? s_clue[i].c.delay_s : s_cfg.ring_delay_s;
+    return s_clue[i].c.delay_s != HUNT_DELAY_DEFAULT ? s_clue[i].c.delay_s : HUNT_RING_WAIT_DEFAULT;
 }
 
 static bool clip_exists(const char *clip)
@@ -736,6 +765,7 @@ static void finished(int i, const char *last_clip, hunt_play_t *out)
     if (i <= s_progress) return;   /* heard again: the next step is already under way */
     note_progress(i);
     if (i + 1 >= s_n) { activity_log("Scavenger hunt: the last step is done"); return; }
+    if (s_clue[i + 1].c.follow) { out->next = i + 1; return; }   /* straight on, in this call */
     if (!s_clue[i + 1].c.ring) return;   /* the next one starts with its number */
     snprintf(out->ring, sizeof(out->ring), "%s", s_clue[i + 1].c.phone[0] ? s_clue[i + 1].c.phone
                                                   : (homecall_number(0)[0] ? homecall_number(0) : homecall_number(1)));
@@ -754,7 +784,7 @@ static void deliver(int idx, hunt_play_t *out)
         out->question = idx;
         out->answer_len = (int)strlen(st->c.answer);
     } else {
-        out->repeat = s_cfg.repeat_offer;
+        out->repeat = s_cfg.repeat_offer && !chained(idx);
         finished(idx, out->clip, out);
     }
 }
@@ -763,6 +793,7 @@ void hunt_dialed(int idx, hunt_play_t *out)
 {
     memset(out, 0, sizeof(*out));
     out->question = -1;
+    out->next = -1;
     lock();
     check_timeout();
     if (!s_cfg.enabled) { unlock(); out->too_early = true; return; }
@@ -774,7 +805,7 @@ void hunt_dialed(int idx, hunt_play_t *out)
                 out->question = last;
                 out->answer_len = (int)strlen(s_clue[last].c.answer);
             } else {
-                out->repeat = s_cfg.repeat_offer && !s_clue[last].c.answer[0];
+                out->repeat = s_cfg.repeat_offer && !s_clue[last].c.answer[0] && !chained(last);
             }
         }
         unlock();
@@ -789,6 +820,9 @@ void hunt_dialed(int idx, hunt_play_t *out)
         activity_log("Scavenger hunt: step %d's number dialled too early (done so far: %d)", idx + 1, s_progress + 1);
         return;
     }
+    /* A run of same-call steps left unfinished (hung up): its number picks up where it stopped. */
+    if (idx <= s_progress && s_progress + 1 < s_n && s_clue[s_progress + 1].c.follow &&
+        chain_head(s_progress + 1) == idx) idx = s_progress + 1;
     deliver(idx, out);
     unlock();
     activity_log("Scavenger hunt: step %d of %d", idx + 1, s_n);
@@ -798,6 +832,7 @@ void hunt_ring_answered(int step, hunt_play_t *out)
 {
     memset(out, 0, sizeof(*out));
     out->question = -1;
+    out->next = -1;
     lock();
     if (step < 0 || step >= s_n) { unlock(); return; }
     deliver(step, out);
@@ -809,6 +844,7 @@ void hunt_answer(int step, const char *digits, hunt_play_t *out)
 {
     memset(out, 0, sizeof(*out));
     out->question = -1;
+    out->next = -1;
     lock();
     if (step < 0 || step >= s_n || !s_clue[step].c.answer[0]) { unlock(); return; }
     if (strcmp(digits, s_clue[step].c.answer) != 0) {
@@ -831,18 +867,30 @@ void hunt_question_abandoned(int step)
     hunt_play_t p;
     memset(&p, 0, sizeof(p));
     lock();
-    bool again = step >= 0 && step < s_n && step > s_progress && s_clue[step].c.ring;
-    if (again) {   /* it came as a call: call again */
+    int head = step >= 0 && step < s_n ? chain_head(step) : -1;
+    bool again = head >= 0 && step > s_progress && s_clue[head].c.ring;
+    if (again) {   /* it came as a call: call again, starting where it stopped */
         snprintf(p.ring, sizeof(p.ring), "%s", s_clue[step].c.phone[0] ? s_clue[step].c.phone
                                                : (s_follower ? s_owner_num : homecall_number(0)));
         p.ring_clue = step;
-        p.ring_delay_s = delay_of(step);
+        p.ring_delay_s = delay_of(head);
     }
     unlock();
     if (again) {
         activity_log("Scavenger hunt: step %d hung up before the answer: it rings again", step + 1);
         hunt_play_ring(&p);
     }
+}
+
+void hunt_follow(int step, hunt_play_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->question = -1;
+    out->next = -1;
+    lock();
+    if (step >= 0 && step < s_n) deliver(step, out);
+    unlock();
+    if (out->clip[0]) activity_log("Scavenger hunt: step %d follows on", step + 1);
 }
 
 void hunt_play_ring(const hunt_play_t *out)
@@ -937,7 +985,7 @@ void hunt_ring(const char *number, int clue, int delay_s)
     uint32_t hid = s_hid;
     if (ok) {
         hunt_clip_name(s_clue[clue].c.id, clip, sizeof(clip));
-        repeat = s_cfg.repeat_offer && !s_clue[clue].c.answer[0];
+        repeat = s_cfg.repeat_offer && !s_clue[clue].c.answer[0] && !chained(clue);
         rings = rings_of(&s_clue[clue].c);
     }
     unlock();
@@ -1286,7 +1334,7 @@ bool hunt_export_line(int k, char *out, size_t len)
         hunt_right_clip_name(c->c.id, clip, sizeof(clip));
         if (!c->right || storage_where(clip, &rsz) == STORAGE_WHERE_NONE) rsz = 0;
         snprintf(out, len, "S\t%u\t%s\t%d\t%s\t%u\t%u\t%s\t%u\t%u\t%s\t%s\n", (unsigned)c->c.id,
-                 c->c.phone[0] ? c->c.phone : own_number(), c->c.ring ? 1 : 0, c->c.code,
+                 c->c.phone[0] ? c->c.phone : own_number(), START_OF(c->c), c->c.code,
                  (unsigned)c->c.delay_s, (unsigned)rings_of(&c->c), c->c.answer, (unsigned)sz, (unsigned)rsz,
                  c->text, c->right ? c->right : "");
     } else {
@@ -1363,7 +1411,7 @@ static void pull_line(pull_t *p, char *line)
         if (id <= 0 || id > 65535) return;
         c->c.id = (uint16_t)id;
         snprintf(c->c.phone, sizeof(c->c.phone), "%s", f[2]);
-        c->c.ring = atoi(f[3]) != 0;
+        set_start(&c->c, atoi(f[3]));
         snprintf(c->c.code, sizeof(c->c.code), "%s", f[4]);
         c->c.delay_s = (uint16_t)strtoul(f[5], NULL, 10);
         c->c.rings = (uint8_t)strtoul(f[6], NULL, 10);
@@ -1612,7 +1660,9 @@ static bool speak_item(int i, char *name, size_t name_len, char *text, size_t te
         return true;
     }
     if (!hunt_clue_text(k, text, text_len)) return false;
-    if (hunt_repeat_offered() && !c.answer[0]) {   /* a clue ends with "To hear that again, dial 2." */
+    hunt_clue_t nx;
+    bool followed = hunt_clue(k + 1, &nx) && nx.follow;
+    if (hunt_repeat_offered() && !c.answer[0] && !followed) {   /* a clue ends with "To hear that again, dial 2." */
         char rep[WRONG_MAX];
         hunt_repeat_text(rep, sizeof(rep));
         size_t l = strlen(text);
