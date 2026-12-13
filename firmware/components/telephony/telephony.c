@@ -244,6 +244,13 @@ typedef struct {
      * playing, 2 = it ended and the phone waits until rep_until_us for a 2
      * (which plays it again); any other digit dials as usual. */
     uint8_t              rep_stage;
+    /* A scavenger hunt question (hunt.h): hq_stage 1 = it's being asked,
+     * 2 = listening for the answer (hq_buf), 3 = the wrong-answer message
+     * (then it's asked again), 4 = the "when right" text. hq_step = step + 1. */
+    uint8_t              hq_stage, hq_step, hq_want, hq_len, hq_idle;
+    char                 hq_buf[12];
+    int64_t              hq_last_us;
+    char                 hq_clip[STORAGE_MAX_NAME];
     int64_t              rep_until_us;
     char                 rep_clip[STORAGE_MAX_NAME];
     bool                 wifi_setup;       /* 888 was dialled: restart into Wi-Fi setup when its message ends */
@@ -488,6 +495,7 @@ static void enter_dialtone(int line)
     /* 888's message (or tone) is over: restart into Wi-Fi setup. */
     if (s_line[line].wifi_setup) wifi_setup_go(line);
     s_line[line].rep_stage = 0;
+    s_line[line].hq_stage = 0;
     /* A readback digit finishing now would silence the dial tone below. */
     if (s_line[line].rb_clip) { player_stop_and_wait(line, 150); s_line[line].rb_clip = false; }
     ESP_LOGD(TAG, "line %d: %s -> DIALTONE", line, telephony_state_name(s_line[line].state));
@@ -1875,6 +1883,92 @@ static struct { bool set; char clip[STORAGE_MAX_NAME]; int delay_s; bool repeat;
 
 #define REPEAT_WAIT_US (5LL * 1000000)   /* after a hunt clue: how long a 2 still repeats it */
 
+/* ---- a scavenger hunt question: the phone listens for its answer ---- */
+
+#define HQ_IDLE_US    (15LL * 1000000)   /* no digit this long: ask again (twice, then dial tone) */
+
+static void hq_ask(int line)
+{
+    line_t *L = &s_line[line];
+    L->hq_len = 0;
+    L->hq_buf[0] = '\0';
+    audio_tx_silence(line);
+    if (play_clip_any_ext(line, L->hq_clip) == ESP_OK) {
+        L->state = TEL_PLAYING;
+        L->hq_stage = 1;
+    } else {
+        L->hq_stage = 2;   /* no audio: just listen */
+        L->hq_last_us = esp_timer_get_time();
+    }
+}
+
+/* Step `step`'s question has just started playing (clip): listen for its answer afterwards. */
+static void hq_begin(int line, int step, const char *clip, int answer_len)
+{
+    line_t *L = &s_line[line];
+    L->hq_step = (uint8_t)(step + 1);
+    L->hq_want = (uint8_t)(answer_len > 0 && answer_len < (int)sizeof(L->hq_buf) ? answer_len : sizeof(L->hq_buf) - 1);
+    L->hq_len = 0;
+    L->hq_buf[0] = '\0';
+    L->hq_idle = 0;
+    L->hq_stage = 1;
+    L->rep_stage = 0;
+    snprintf(L->hq_clip, sizeof(L->hq_clip), "%s", clip);
+}
+
+static void hq_check(int line)
+{
+    line_t *L = &s_line[line];
+    hunt_play_t hp;
+    hunt_answer((int)L->hq_step - 1, L->hq_buf, &hp);
+    L->hq_len = 0;
+    L->hq_buf[0] = '\0';
+    player_stop_and_wait(line, 150);
+    audio_tx_silence(line);
+    if (hp.wrong) {
+        /* The wrong-answer message, then the question again (straight away if there's no message). */
+        if (hp.clip[0] && play_clip_any_ext(line, hp.clip) == ESP_OK) { L->state = TEL_PLAYING; L->hq_stage = 3; }
+        else hq_ask(line);
+        return;
+    }
+    L->hq_stage = 0;
+    if (hp.clip[0] && play_clip_any_ext(line, hp.clip) == ESP_OK) {
+        L->state = TEL_PLAYING;
+        L->hq_stage = 4;
+    } else {
+        play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+    }
+    hunt_play_ring(&hp);
+}
+
+static void hq_digit(int line, char ch)
+{
+    line_t *L = &s_line[line];
+    if (L->hq_stage == 1) {   /* answering while it's still being asked */
+        player_stop_and_wait(line, 150);
+        audio_tx_silence(line);
+        L->hq_stage = 2;
+    }
+    if (L->hq_stage != 2) return;
+    L->hq_last_us = esp_timer_get_time();
+    if (ch == '#') { if (L->hq_len) hq_check(line); return; }
+    if (ch < '0' || ch > '9') return;
+    if (L->hq_len < sizeof(L->hq_buf) - 1) { L->hq_buf[L->hq_len++] = ch; L->hq_buf[L->hq_len] = '\0'; }
+    if (L->hq_len >= L->hq_want) hq_check(line);
+}
+
+static void hq_tick(int line, int64_t now)
+{
+    line_t *L = &s_line[line];
+    if (L->hq_stage != 2) return;
+    if (L->hq_len && now - L->hq_last_us >= (int64_t)board_number_pause_get() * 1000000) {
+        hq_check(line);
+    } else if (!L->hq_len && now - L->hq_last_us >= HQ_IDLE_US) {
+        if (++L->hq_idle <= 2) hq_ask(line);
+        else { L->hq_stage = 0; enter_dialtone(line); }
+    }
+}
+
 /* A hunt clue starts playing: offer its repeat when it ends. */
 static void rep_begin(int line, const char *clip)
 {
@@ -1917,6 +2011,7 @@ void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat, i
 static void cbk_tick(int line, int64_t now)
 {
     line_t *L = &s_line[line];
+    hq_tick(line, now);
     bool req = false, repeat = false;
     char clip[STORAGE_MAX_NAME];
     int delay = 0, rings = 6, step = -1;
@@ -1952,7 +2047,12 @@ static void cbk_tick(int line, int64_t now)
             activity_log("Line %d: answered the ring: played %s", line, L->cbk_clip);
             int step = (int)L->cbk_step - 1;
             L->cbk_step = 0;
-            if (step >= 0) hunt_ring_answered(step);   /* the hunt carries on from this step */
+            if (step >= 0) {   /* the hunt carries on from this step: its question, or the next step */
+                hunt_play_t hp;
+                hunt_ring_answered(step, &hp);
+                if (hp.question >= 0) hq_begin(line, hp.question, L->cbk_clip, hp.answer_len);
+                hunt_play_ring(&hp);
+            }
         } else {
             play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
         }
@@ -2278,12 +2378,13 @@ static void handle_action(int line, const dialplan_action_t *a)
             }
             if (hp.clip[0] && play_clip_any_ext(line, hp.clip) == ESP_OK) {
                 s_line[line].state = TEL_PLAYING;
-                if (hp.repeat) rep_begin(line, hp.clip);
+                if (hp.question >= 0) hq_begin(line, hp.question, hp.clip, hp.answer_len);
+                else if (hp.repeat) rep_begin(line, hp.clip);
             } else {
-                /* The answer is right and the next step comes as a call (or the hunt is over): a short confirm tone. */
+                /* No audio for it yet: a short confirm tone. */
                 play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
             }
-            if (hp.ring[0]) hunt_ring(hp.ring, hp.ring_clue, hp.ring_delay_s);
+            hunt_play_ring(&hp);
             break;
         }
 
@@ -2318,6 +2419,10 @@ static void process_digit(int line, char ch)
     }
     if (st == TEL_PLAYING && s_line[line].msg_active) {
         msg_key(line, ch);
+        return;
+    }
+    if (st == TEL_PLAYING && s_line[line].hq_stage) {
+        hq_digit(line, ch);   /* the answer to a hunt question */
         return;
     }
     if (st == TEL_PLAYING && s_line[line].rep_stage) {
@@ -2516,6 +2621,13 @@ static void on_onhook(int line)
      * would otherwise wait out its 3 seconds and be lost. */
     if (s_line[line].state == TEL_TIMER_ENTRY) timer_hung_up(line);
     s_line[line].rep_stage = 0;
+    if (s_line[line].hq_stage && s_line[line].hq_stage != 4) {
+        /* Hung up before answering: the step stays open (it rings again if it came as a call). */
+        int step = (int)s_line[line].hq_step - 1;
+        s_line[line].hq_stage = 0;
+        hunt_question_abandoned(step);
+    }
+    s_line[line].hq_stage = 0;
     /* Hung up during 888's message: it was dialled, so go ahead. */
     if (s_line[line].wifi_setup) { player_stop(line); wifi_setup_go(line); }
     /* A ring-back asked for while the handset was up starts counting now. */
@@ -2689,6 +2801,7 @@ static void fsm_task(void *arg)
                         }
                         s_line[e.line].coin_tail_until_us = esp_timer_get_time() + (int64_t)COIN_TAIL_MS * 1000;
                     }
+                    if (s_line[e.line].hq_stage == 4) s_line[e.line].hq_stage = 0;   /* "when right" said: dial tone as usual */
                     /* Ignore if we've already moved on (e.g. hung up mid-clip --
                      * end_call() already handled state via player_stop()). */
                     if (s_line[e.line].state == TEL_COIN_WAIT) {
@@ -2703,6 +2816,15 @@ static void fsm_task(void *arg)
                         s_line[e.line].seq_playing = false;
                         s_line[e.line].seq_next_us = esp_timer_get_time() +
                             seq_gap_us(s_line[e.line].seq, s_line[e.line].seq_i);
+                    } else if (s_line[e.line].state == TEL_PLAYING && s_line[e.line].hq_stage == 1 &&
+                               line_offhook(e.line)) {
+                        /* The question has been asked: listen for the answer. */
+                        s_line[e.line].hq_stage = 2;
+                        s_line[e.line].hq_last_us = esp_timer_get_time();
+                        audio_tx_silence(e.line);
+                    } else if (s_line[e.line].state == TEL_PLAYING && s_line[e.line].hq_stage == 3 &&
+                               line_offhook(e.line)) {
+                        hq_ask(e.line);   /* after the wrong-answer message: the question again */
                     } else if (s_line[e.line].state == TEL_PLAYING && s_line[e.line].rep_stage == 1 &&
                                line_offhook(e.line)) {
                         /* A hunt clue ended: a few quiet seconds in which 2 plays it again. */

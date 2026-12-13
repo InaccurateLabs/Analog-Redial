@@ -1,45 +1,40 @@
 /* hunt.h -- the scavenger hunt (Settings -> Scavenger hunt).
  *
- * A list of steps. A step is one thing a phone says (spoken by text-to-speech,
- * stored as hunt_<id>.wav), how it reaches the players, and what they dial next:
- *   - ring (optional, not on the first step): the step comes as a call. That
- *     phone (another board's board-to-board number, or one of this board's
- *     own lines) rings delay_s after the step before finished, up to `rings`
- *     times, and whoever answers hears the step.
- *   - code + at (optional): the answer. Dialling it on the phone "at" finishes
- *     the step: the next step plays there at once, or (if the next step
- *     rings) its phone rings after its wait.
- * A step without an answer finishes as soon as it has been spoken; if the
- * next step rings, it rings then ("Good job, I'll call you soon").
- * The first step starts when start_code is dialled on start_at (usually 0,
- * taking over the operator while the hunt is on). The last step is the one
- * nothing follows.
+ * A list of steps. Everything in a step happens on one phone ("phone": "" =
+ * the board the hunt is set up on, else a board-to-board number):
+ *   - how it starts: the phone rings (ring: after delay_s, up to `rings`
+ *     times; not on the first step), or someone dials `code` on it;
+ *   - what it says (hunt_<id>.wav);
+ *   - optionally a question: the phone then listens for `answer` in the same
+ *     call. Wrong: the wrong-answer message, then the question again. Right:
+ *     the "when right" text (hunt_<id>c.wav), and the step is finished.
+ * A step without a question is a clue: finished once it has been spoken.
+ * When a step finishes for the first time, the next step can start: if it
+ * rings, its phone rings after its wait; if it starts by dialling, its number
+ * works from then on. Hanging up before answering leaves the step unfinished:
+ * dialling its number again asks again, and a step that rang rings again.
  *
- * Phones ("at", "ring", start_at): "" = the board the hunt is set up on,
- * "*" = every phone in the hunt, "@" (at only) = the phone the step is heard
- * on, else a phone's board-to-board number.
+ * Progress is the furthest step finished. With in_order on, a step's number
+ * only works once the step before it is finished. After timeout_h hours
+ * without progress the hunt starts over. A wrong number while the hunt is on
+ * can play its own "try again" message. The board's other dial codes keep
+ * working.
  *
- * Progress is the furthest step reached. With in_order on, a step's answer
- * only works once that step has been reached. After timeout_h hours without a
- * new step the hunt starts over. A wrong number while the hunt is on can play
- * its own "try again" message. The board's other dial codes keep working.
- *
- * Repeats: with repeat_offer on, a step that has an answer ends with the
- * repeat sentence ("To hear that again, dial 2."), and the phone then waits a
- * few seconds for a 2 (telephony.c). replay_code, if set, plays the last step
- * heard on this board again at any time.
+ * Repeats: with repeat_offer on, a clue ends with the repeat sentence ("To
+ * hear that again, dial 2.") and the phone waits a few seconds for a 2
+ * (telephony.c). replay_code, if set, plays the last step heard here again.
  *
  * Ringing another board: POST /hunt_ring (n = number, d = delay, t = one-time
  * token, s = the clip's size, r = repeat, c = rings, h = hunt id, k = step);
  * that board fetches the step's audio (GET /hunt_audio?t=token), rings, plays
- * it when answered, and (if it has the same hunt) carries on from that step.
+ * it when answered and, with the same hunt, asks its question and carries on.
  *
  * Several phones: hunt_send() tells each phone in the hunt (POST /hunt_peer
  * op=sync, with a one-time token); each fetches the hunt (GET /hunt_export)
- * and the audio of the steps it can set off, then reports back (op=synced).
- * Such a board is a follower: its hunt can only be changed where it was set
- * up. Progress is shared (op=progress: hunt id, epoch, progress, on/off), and
- * "start over" bumps the epoch so older news is ignored.
+ * and the audio it needs, then reports back (op=synced). Such a board is a
+ * follower: its hunt can only be changed where it was set up. Progress is
+ * shared (op=progress), and "start over" bumps the epoch so older news is
+ * ignored.
  */
 #pragma once
 
@@ -65,8 +60,6 @@ typedef struct {
     uint16_t ring_delay_s;   /* before a "ring" clue's phone rings */
     bool     repeat_offer;   /* each clue ends with the repeat sentence; 2 replays it */
     char     replay_code[12];/* "" or a number that replays the last clue heard here */
-    char     start_code[12]; /* dialled to start the first step */
-    char     start_at[12];   /* where: "" the hunt's own board, "*" any phone, or a number */
 } hunt_cfg_t;
 
 #define HUNT_RINGS_DEFAULT 3
@@ -74,11 +67,12 @@ typedef struct {
 
 typedef struct {
     uint16_t id;
-    char     code[12];   /* the answer: "" = none, the step finishes once spoken */
-    char     at[12];     /* where the answer is dialled: "" the hunt's own board, "*" any phone, "@" where the step is heard, or a number */
-    char     ring[12];   /* "" or the phone that rings with this step */
-    uint16_t delay_s;    /* after the step before finished; HUNT_DELAY_DEFAULT = the hunt's own setting */
-    uint8_t  rings;      /* how many times it rings if nobody answers (1-5) */
+    char     phone[12];  /* "" the board the hunt is set up on, or a board-to-board number */
+    bool     ring;       /* starts by ringing the phone (else by dialling code on it) */
+    char     code[12];   /* dialled to start it (ring == false) */
+    uint16_t delay_s;    /* ring: after the step before finished; HUNT_DELAY_DEFAULT = the hunt's own setting */
+    uint8_t  rings;      /* ring: how many times if nobody answers (1-5) */
+    char     answer[12]; /* "" = a clue; else a question and its answer */
 } hunt_clue_t;
 
 #define HUNT_PEERS_MAX 8
@@ -100,16 +94,15 @@ esp_err_t hunt_set_cfg(const hunt_cfg_t *cfg, char *msg, size_t msg_len);
 int  hunt_count(void);
 bool hunt_clue(int i, hunt_clue_t *out);
 bool hunt_clue_text(int i, char *out, size_t len);
+/* What a question's step says when the answer is right ("" if none). */
+bool hunt_clue_right(int i, char *out, size_t len);
 void hunt_clip_name(uint16_t id, char *out, size_t len);
+void hunt_right_clip_name(uint16_t id, char *out, size_t len);
 
-/* i = -1 adds a step at the end. delay_s < 0: the hunt's usual wait. msg says what's wrong. */
-esp_err_t hunt_set_clue(int i, const char *code, const char *at, const char *ring, int delay_s, int rings,
-                        const char *text, char *msg, size_t msg_len);
-/* The number that starts the first step, and where it's dialled. */
-esp_err_t hunt_set_start(const char *code, const char *at, char *msg, size_t msg_len);
-/* The phone step i is heard on, and the phone its answer is dialled on ("" this hunt's board, "*" any). */
-void      hunt_step_place(int i, char *out, size_t len);
-void      hunt_step_answer_place(int i, char *out, size_t len);
+/* i = -1 adds a step at the end. delay_s < 0: the hunt's usual wait. answer "" = a clue.
+ * msg says what's wrong. */
+esp_err_t hunt_set_clue(int i, const char *phone, bool ring, const char *code, int delay_s, int rings,
+                        const char *text, const char *answer, const char *right, char *msg, size_t msg_len);
 /* Whether clue i's number is dialled on this board. */
 bool      hunt_clue_here(int i);
 /* Deletes every clue and forgets a hunt received from another board. */
@@ -129,25 +122,34 @@ int     hunt_progress(void);
 int64_t hunt_progress_time(void);
 void    hunt_reset(void);
 
-/* What dialling a hunt number does: idx = the step it sets off (s_n: the end
- * of the hunt; -1: the replay code, the last step heard here). */
+/* What a hunt number or an answer does. */
 typedef struct {
-    char clip[32];      /* what to play ("" = nothing here) */
-    bool repeat;        /* offer the repeat after it */
+    char clip[32];      /* what to play ("" = nothing: a short tone) */
+    bool repeat;        /* a clue: offer the repeat after it */
     bool too_early;     /* clues in order, and not reached yet: the "try again" path */
-    bool done;          /* the last answer: the hunt is over */
+    int  question;      /* >= 0: the step whose question this is (listen for its answer); -1: none */
+    int  answer_len;
+    bool wrong;         /* hunt_answer(): wrong (clip = the wrong-answer message, "" if none) */
     char ring[12];      /* "" or the phone to ring with step ring_clue */
     int  ring_clue;
     int  ring_delay_s;
 } hunt_play_t;
+/* A hunt number was dialled: idx = its step (-1: the replay code, the last step heard here). */
 void hunt_dialed(int idx, hunt_play_t *out);
-/* A rung line was answered and played step `step` (telephony): carry on from it. */
-void hunt_ring_answered(int step);
+/* A rung line was answered and played step `step` (telephony). Fills out->question for a
+ * question (listen for the answer); a clue carries the hunt on. */
+void hunt_ring_answered(int step, hunt_play_t *out);
+/* The digits dialled after step `step`'s question. */
+void hunt_answer(int step, const char *digits, hunt_play_t *out);
+/* The handset went down before step `step`'s question was answered. */
+void hunt_question_abandoned(int step);
+/* Rings what out->ring asks for (after hunt_dialed(), hunt_answer(), ...). */
+void hunt_play_ring(const hunt_play_t *out);
 
 /* A wrong number while the hunt is on: its "try again" clip, if one is set up. */
 bool hunt_wrong_clip(char *out, size_t len);
 
-/* Rings `number` (own line or another board) with step `clue`, after delay_s. */
+/* Rings step `clue`'s phone (own line or another board), after delay_s. */
 void hunt_ring(const char *number, int clue, int delay_s);
 
 /* How this board rings one of its own lines with a clip: set by telephony.
@@ -176,7 +178,9 @@ bool      hunt_follower(char *owner_name, size_t name_len, char *owner_ip, size_
 esp_err_t hunt_accept_sync(const char *src_ip, const char *token);   /* INVALID_STATE: has its own hunt */
 esp_err_t hunt_peer_progress(const char *src_ip, uint32_t hid, uint32_t epoch, int prog, bool enabled);
 void      hunt_sync_report(const char *src_ip, bool ok, const char *msg);
-/* GET /hunt_export: the hunt as text, line by line, and a step's audio (id 0: the wrong-answer message). */
+/* GET /hunt_export: the hunt as text, line by line, and a step's audio (id 0: the wrong-answer message,
+ * id + HUNT_RIGHT_CLIP_ID: the step's "when right" text). */
+#define HUNT_RIGHT_CLIP_ID 0x10000u
 bool      hunt_export_line(int k, char *out, size_t len);
 bool      hunt_export_clip(unsigned id, char *clip, size_t len);
 

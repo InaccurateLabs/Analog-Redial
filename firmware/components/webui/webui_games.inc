@@ -20,10 +20,9 @@ static int  s_games_at = -1;   /* which card the message belongs to: list 0-3, 1
 typedef struct draft {
     struct draft *next;
     int  i;              /* the step's index, -1 the new-step box */
-    char code[16], at[16], ring[16], text[HUNT_TEXT_MAX], msg[160];
-    char start[16], start_at[16];   /* step 1's start number */
-    int  delay;          /* seconds, -1 = the hunt's usual wait */
-    int  rings;
+    hunt_clue_t c;       /* phone, ring, code, delay_s, rings, answer as typed */
+    bool question;
+    char text[HUNT_TEXT_MAX], right[HUNT_TEXT_MAX], msg[160];
 } draft_t;
 static draft_t *s_drafts;
 
@@ -167,8 +166,8 @@ static int append_delay_field(char *buf, size_t cap, int off, const char *pre, u
         snprintf(val, sizeof(val), "%u", mins ? delay_s / 60 : delay_s);
     }
     return appendf(buf, cap, off,
-        "<label>After<span style=\"display:flex;gap:8px\">"
-        "<input type=\"number\" name=\"%sdval\" min=\"0\" step=\"any\" value=\"%s\" placeholder=\"usual: %u s\" style=\"flex:1;min-width:0\">"
+        "<label>Wait<span style=\"display:flex;gap:8px\">"
+        "<input type=\"number\" name=\"%sdval\" min=\"0\" step=\"any\" value=\"%s\" placeholder=\"usual: %u s\" style=\"width:7.5em\">"
         "<select name=\"%sdunit\" style=\"width:auto\"><option value=\"s\"%s>seconds</option><option value=\"m\"%s>minutes</option></select>"
         "</span></label>",
         pre, val, usual_s, pre, mins ? "" : " selected", mins ? " selected" : "");
@@ -210,12 +209,6 @@ static int append_phone_select(char *buf, size_t cap, int off, const char *name,
 {
     off = appendf(buf, cap, off, "<select name=\"%s\">", name);
     bool found = false;
-    if (!ring && strcmp(name + strlen(name) - 2, "at") == 0 && strstr(name, "start") == NULL) {
-        /* an answer: usually dialled where the step was heard */
-        bool sel = strcmp(cur, "@") == 0;
-        found = sel;
-        off = appendf(buf, cap, off, "<option value=\"@\"%s>The phone it's heard on</option>", sel ? " selected" : "");
-    }
     if (ring) {
         off = appendf(buf, cap, off, "<option value=\"\"%s>Nobody</option>", cur[0] ? "" : " selected");
         found = !cur[0];
@@ -231,11 +224,6 @@ static int append_phone_select(char *buf, size_t cap, int off, const char *name,
         char e[sizeof(o[i].label) * 6];
         html_escape(o[i].label, e, sizeof(e));
         off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s</option>", o[i].num, sel ? " selected" : "", e);
-    }
-    if (!ring) {
-        bool sel = strcmp(cur, "*") == 0;
-        found |= sel;
-        off = appendf(buf, cap, off, "<option value=\"*\"%s>Any phone in the hunt</option>", sel ? " selected" : "");
     }
     if (!found)
         off = appendf(buf, cap, off, "<option value=\"%s\" selected>%s (not on the network now)</option>", cur, cur);
@@ -277,24 +265,15 @@ static int append_hunt_follower(char *buf, size_t cap, int off, const char *owne
         "<a href=\"http://%s/settings?tab=hunt#hunt\">open it on %s</a>, then press <b>Send to the other "
         "phones</b> there.</p><ul class=\"dial-summary-list\">", eo, owner_ip, eo);
     int shown = 0;
-    if (cfg.start_code[0] && (strcmp(cfg.start_at, "*") == 0 || strcmp(cfg.start_at, homecall_number(0)) == 0 ||
-                              strcmp(cfg.start_at, homecall_number(1)) == 0)) {
-        off = appendf(buf, cap, off, "<li>Start: dial <code>%s</code> here</li>", cfg.start_code);
-        shown++;
-    }
     for (int i = 0; i < n; i++) {
         hunt_clue_t c;
-        if (!hunt_clue(i, &c)) continue;
-        if (c.ring[0] && (strcmp(c.ring, homecall_number(0)) == 0 || strcmp(c.ring, homecall_number(1)) == 0)) {
-            off = appendf(buf, cap, off, "<li>Step %d: this phone rings with it</li>", i + 1);
-            shown++;
-        }
-        if (hunt_clue_here(i) && c.code[0]) {
-            off = appendf(buf, cap, off, "<li>Step %d's answer, <code>%s</code>, is dialled here</li>", i + 1, c.code);
-            shown++;
-        }
+        if (!hunt_clue(i, &c) || !hunt_clue_here(i)) continue;
+        if (c.ring) off = appendf(buf, cap, off, "<li>Step %d: this phone rings%s</li>", i + 1, c.answer[0] ? ", with a question" : "");
+        else off = appendf(buf, cap, off, "<li>Step %d: dial <code>%s</code> here%s</li>", i + 1, c.code,
+                           c.answer[0] ? ", for a question" : "");
+        shown++;
     }
-    if (!shown) off = appendf(buf, cap, off, "<li>No number is dialled on, and no step rings, this phone.</li>");
+    if (!shown) off = appendf(buf, cap, off, "<li>No step happens on this phone.</li>");
     return appendf(buf, cap, off,
         "</ul><form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
         "<button type=\"submit\" name=\"op\" value=\"reset\">Start over now (every phone)</button>"
@@ -411,103 +390,108 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
     phone_opt_t *po = malloc(sizeof(phone_opt_t) * PHONE_OPTS_MAX);
     int npo = po ? phone_options(po, PHONE_OPTS_MAX) : 0;
     off = appendf(buf, cap, off, "<div class=\"card wide\" id=\"steps\"><h2>Steps</h2>"
-        "<p class=\"hint\">Each step is one thing a phone says: a question, \"correct, go to the next phone\", or the "
-        "ending. A step can come as a call (<b>Ring a phone first</b>) and can have an <b>answer</b>: dialling it plays "
-        "the next step, or sets off its ring. A step without an answer leads straight on to the next one, which "
-        "should ring. The first step starts with its own number, usually 0 (the operator). "
-        "<b>Save all</b> saves every step at once; Move and Delete save your other edits too.</p>");
+        "<p class=\"hint\">Everything in a step happens on one phone. It starts by ringing that phone, or by someone "
+        "dialling a number on it; then the phone says something. If it's a question, the phone waits for the answer "
+        "in the same call: a wrong one gets the wrong-answer message and the question again, the right one gets "
+        "<b>When right</b>, and the next step can start. Without a question, the step is a clue: done once spoken. "
+        "The first step starts with a number, usually 0 (the operator). <b>Save all</b> saves every step at once; "
+        "Move and Delete save your other edits too.</p>");
     off = append_games_note(buf, cap, off, 11);
     off = appendf(buf, cap, off, "<form method=\"POST\" action=\"/hunt_steps\">"
         /* Enter in a field submits with the form's first button: make that "save", not step 1's Move down. */
         "<button type=\"submit\" name=\"act\" value=\"save\" tabindex=\"-1\" aria-hidden=\"true\" "
-        "style=\"position:absolute;left:-9999px\">Save all</button>");
+        "style=\"position:absolute;left:-9999px\">Save all</button>"
+        "<script>function huntShow(f){var r=f.querySelector('input[value=ring]:checked'),q=f.querySelector('.qbox input[type=checkbox]');"
+        "f.querySelectorAll('.when-ring').forEach(function(e){e.hidden=!r;});"
+        "f.querySelectorAll('.when-dial').forEach(function(e){e.hidden=!!r;});"
+        "f.querySelectorAll('.when-q').forEach(function(e){e.hidden=!(q&&q.checked);});}</script>");
     for (int i = 0; i <= n && i < HUNT_CLUES_MAX; i++) {
         bool fresh = i == n;   /* the empty box for a new step */
-        hunt_clue_t c = { .delay_s = HUNT_DELAY_DEFAULT, .rings = HUNT_RINGS_DEFAULT, .at = "@" };
-        char text[HUNT_TEXT_MAX] = "";
+        hunt_clue_t c = { .delay_s = HUNT_DELAY_DEFAULT, .rings = HUNT_RINGS_DEFAULT };
+        char text[HUNT_TEXT_MAX] = "", right[HUNT_TEXT_MAX] = "";
         if (!fresh && (!hunt_clue(i, &c) || !hunt_clue_text(i, text, sizeof(text)))) continue;
+        if (!fresh) hunt_clue_right(i, right, sizeof(right));
+        bool question = c.answer[0] != '\0';
         char pre[8];
         if (fresh) snprintf(pre, sizeof(pre), "n_");
         else snprintf(pre, sizeof(pre), "c%d_", i);
-        /* The legend: how the step arrives, and what it asks for. */
-        char legend[220];
+        /* The title: where, how it starts, what it asks for. */
+        char legend[200], nm[48];
+        phone_name(c.phone, po, npo, nm, sizeof(nm));
         int l = snprintf(legend, sizeof(legend), fresh ? "New step %d" : "Step %d", i + 1);
         if (!fresh) {
-            char heard[16], ans[16], nm[48], clip[24];
-            hunt_step_place(i, heard, sizeof(heard));
-            hunt_step_answer_place(i, ans, sizeof(ans));
-            phone_name(heard, po, npo, nm, sizeof(nm));
-            if (i == 0) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": dial %s on %s", cfg.start_code, nm);
-            else if (c.ring[0]) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s rings", nm);
-            else l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": heard on %s", nm);
-            if (c.code[0] && l < (int)sizeof(legend)) {
-                phone_name(ans, po, npo, nm, sizeof(nm));
-                l += snprintf(legend + l, sizeof(legend) - (size_t)l, ", answer %s on %s", c.code, nm);
-            } else if (i == n - 1 && l < (int)sizeof(legend)) {
-                l += snprintf(legend + l, sizeof(legend) - (size_t)l, " (the end)");
-            }
+            if (c.ring) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s rings", nm);
+            else l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": dial %s on %s", c.code, nm);
+            if (l < (int)sizeof(legend))
+                l += snprintf(legend + l, sizeof(legend) - (size_t)l, question ? ", a question (answer %s)" : ", a clue", c.answer);
+            if (i == n - 1 && l < (int)sizeof(legend)) l += snprintf(legend + l, sizeof(legend) - (size_t)l, " (the end)");
+            char clip[24];
             size_t sz = 0;
             hunt_clip_name(c.id, clip, sizeof(clip));
-            if (storage_where(clip, &sz) == STORAGE_WHERE_NONE && l < (int)sizeof(legend))
-                l += snprintf(legend + l, sizeof(legend) - (size_t)l, " (no audio yet)");
-            hunt_clue_t nx;
-            if (!c.code[0] && i + 1 < n && hunt_clue(i + 1, &nx) && !nx.ring[0] && l < (int)sizeof(legend))
-                snprintf(legend + l, sizeof(legend) - (size_t)l, ": give it an answer, or make step %d ring", i + 2);
+            bool audio = storage_where(clip, &sz) != STORAGE_WHERE_NONE;
+            if (question && right[0]) { hunt_right_clip_name(c.id, clip, sizeof(clip)); audio = audio && storage_where(clip, &sz) != STORAGE_WHERE_NONE; }
+            if (!audio && l < (int)sizeof(legend)) snprintf(legend + l, sizeof(legend) - (size_t)l, " (no audio yet)");
         }
         const draft_t *d = find_draft(fresh ? -1 : i);
         if (d) {
-            strlcpy(c.code, d->code, sizeof(c.code));
-            strlcpy(c.at, d->at, sizeof(c.at));
-            strlcpy(c.ring, d->ring, sizeof(c.ring));
-            c.delay_s = d->delay < 0 ? HUNT_DELAY_DEFAULT : (uint16_t)d->delay;
-            c.rings = (uint8_t)d->rings;
+            uint16_t id = c.id;
+            c = d->c;
+            c.id = id;
+            question = d->question;
             strlcpy(text, d->text, sizeof(text));
+            strlcpy(right, d->right, sizeof(right));
         }
-        char el[sizeof(legend) * 6], et[HUNT_TEXT_MAX * 6];
+        if (i == 0) c.ring = false;
+        char el[sizeof(legend) * 6], et[HUNT_TEXT_MAX * 6], er[HUNT_TEXT_MAX * 6];
         html_escape(legend, el, sizeof(el));
         html_escape(text, et, sizeof(et));
+        html_escape(right, er, sizeof(er));
         char fid[12];
         if (fresh) snprintf(fid, sizeof(fid), "newclue");
         else snprintf(fid, sizeof(fid), "clue%d", i);
-        off = appendf(buf, cap, off, "<fieldset class=\"settings-form step\" id=\"%s\"><legend>%s</legend>", fid, el);
+        off = appendf(buf, cap, off, "<fieldset class=\"settings-form step\" id=\"%s\" onchange=\"huntShow(this)\"><legend>%s</legend>",
+                      fid, el);
         off = append_draft_note(buf, cap, off, d);
-        char nm[16];
+        char fld[16];
+        snprintf(fld, sizeof(fld), "%sphone", pre);
+        off = appendf(buf, cap, off, "<label>Phone");
+        off = append_phone_select(buf, cap, off, fld, c.phone, false, po, npo);
+        off = appendf(buf, cap, off, "</label><div class=\"ringbox\">");
         if (i == 0) {
-            /* The first step starts with its own number. */
-            const draft_t *sd = find_draft(-2);
-            if (sd) off = append_draft_note(buf, cap, off, sd);
-            off = appendf(buf, cap, off,
-                "<div class=\"grid2\"><label>Number to start<input type=\"text\" name=\"start\" maxlength=\"10\" "
-                "inputmode=\"numeric\" value=\"%s\" placeholder=\"0\"></label><label>Dial it on",
-                sd ? sd->start : cfg.start_code);
-            off = append_phone_select(buf, cap, off, "start_at", sd ? sd->start_at : cfg.start_at, false, po, npo);
-            off = appendf(buf, cap, off, "</label></div>");
+            off = appendf(buf, cap, off, "<input type=\"hidden\" name=\"%show\" value=\"dial\">"
+                          "<div class=\"startrow\"><span class=\"starthow\">Starts by dialling</span>", pre);
         } else {
-            off = appendf(buf, cap, off, "<div class=\"ringbox\"><div class=\"ringrow\"><label>Ring a phone first (optional)");
-            snprintf(nm, sizeof(nm), "%sring", pre);
-            off = append_phone_select(buf, cap, off, nm, c.ring, true, po, npo);
-            off = appendf(buf, cap, off, "</label>");
-            off = append_delay_field(buf, cap, off, pre, c.delay_s, cfg.ring_delay_s);
             off = appendf(buf, cap, off,
-                "<label>Rings up to<select name=\"%srings\" style=\"width:auto\">", pre);
+                "<div class=\"startrow\"><label class=\"radio\"><input type=\"radio\" name=\"%show\" value=\"ring\"%s> Starts by ringing it</label>"
+                "<span class=\"when-ring\"%s>", pre, c.ring ? " checked" : "", c.ring ? "" : " hidden");
+            off = append_delay_field(buf, cap, off, pre, c.delay_s, cfg.ring_delay_s);
+            off = appendf(buf, cap, off, "<label>Rings up to<select name=\"%srings\" style=\"width:auto\">", pre);
             for (int k = 1; k <= HUNT_RINGS_MAX; k++)
                 off = appendf(buf, cap, off, "<option value=\"%d\"%s>%d time%s</option>", k,
                               (c.rings ? c.rings : HUNT_RINGS_DEFAULT) == k ? " selected" : "", k, k == 1 ? "" : "s");
-            off = appendf(buf, cap, off, "</select></label></div>"
-                "<span class=\"fieldhint\">The wait starts when step %d is answered (or, if it has no answer, once "
-                "it has been spoken). Blank: the hunt's usual wait.</span></div>", i);
+            off = appendf(buf, cap, off, "</select></label></span></div>"
+                "<div class=\"startrow\"><label class=\"radio\"><input type=\"radio\" name=\"%show\" value=\"dial\"%s> Starts by dialling</label>",
+                pre, c.ring ? "" : " checked");
         }
         off = appendf(buf, cap, off,
-            "<label>What the phone says<textarea name=\"%stext\" rows=\"2\" maxlength=\"%d\" placeholder=\"%s\">%s</textarea></label>"
-            "<div class=\"grid2\"><label>Answer (optional)<input type=\"text\" name=\"%scode\" maxlength=\"10\" "
-            "inputmode=\"numeric\" value=\"%s\" placeholder=\"none: it leads straight on\"></label><label>Dial it on",
+            "<span class=\"when-dial\"%s><input type=\"text\" name=\"%scode\" maxlength=\"10\" inputmode=\"numeric\" "
+            "value=\"%s\" placeholder=\"%s\" style=\"width:9em\"> on it</span></div>",
+            c.ring ? " hidden" : "", pre, c.code, i == 0 ? "0" : "the number");
+        if (i > 0)
+            off = appendf(buf, cap, off, "<span class=\"fieldhint when-ring\"%s>The wait starts when step %d is done. "
+                          "Blank: the hunt's usual wait.</span>", c.ring ? "" : " hidden", i);
+        off = appendf(buf, cap, off, "</div>"
+            "<label>It says<textarea name=\"%stext\" rows=\"2\" maxlength=\"%d\" placeholder=\"%s\">%s</textarea></label>"
+            "<div class=\"qbox\"><label><input type=\"checkbox\" name=\"%sq\" value=\"1\"%s> It's a question</label>"
+            "<div class=\"when-q\"%s><div class=\"grid2\"><label>Answer<input type=\"text\" name=\"%sanswer\" maxlength=\"10\" "
+            "inputmode=\"numeric\" value=\"%s\"></label><span class=\"fieldhint\">A wrong answer hears the wrong-answer "
+            "message, then the question again.</span></div>"
+            "<label>When right<textarea name=\"%sright\" rows=\"2\" maxlength=\"%d\" placeholder=\"Correct.\">%s</textarea></label>"
+            "</div></div>",
             pre, HUNT_TEXT_MAX - 1,
             i == 0 ? "This is the operator. Your first question: in what year did Elvis Presley die? Dial the year." :
-                     "Correct! Now find the phone you have to pay to use...",
-            et, pre, c.code);
-        snprintf(nm, sizeof(nm), "%sat", pre);
-        off = append_phone_select(buf, cap, off, nm, c.at, false, po, npo);
-        off = appendf(buf, cap, off, "</label></div>");
+                     "Go to the phone you have to pay to use, and wait for it to ring.",
+            et, pre, question ? " checked" : "", question ? "" : " hidden", pre, c.answer, pre, HUNT_TEXT_MAX - 1, er);
         if (!fresh) {
             off = appendf(buf, cap, off,
                 "<div class=\"toolbar sub\">"
@@ -744,15 +728,13 @@ static esp_err_t hunt_handler(httpd_req_t *req)
 
 typedef struct {
     int  idx;            /* -2 nothing yet, -1 the new-step box, else the step */
-    char code[16], at[16], ring[16], dval[16], dunit[4], rings[4];
-    char text[STEP_VAL_MAX];
+    char phone[16], how[8], code[16], dval[16], dunit[4], rings[4], q[4], answer[16];
+    char text[STEP_VAL_MAX], right[STEP_VAL_MAX];
 } step_in_t;
 
 typedef struct {
     step_in_t st;
     char      act[16];
-    char      start[16], start_at[16];
-    bool      have_start;
     int       saved, failed, first_fail;
     bool      oom;
 } steps_ctx_t;
@@ -781,48 +763,54 @@ static void step_flush(steps_ctx_t *x)
         else delay = (int)(dv + 0.5);
     }
     int rings = st->rings[0] ? atoi(st->rings) : HUNT_RINGS_DEFAULT;
+    bool ring = strcmp(st->how, "ring") == 0;
+    bool question = st->q[0] == '1';
+    const char *answer = question ? st->answer : "";
     char msg[160];
     if (i < 0) {
-        if (!st->code[0] && !st->text[0] && !st->ring[0]) return;   /* the empty new-step box */
+        if (!st->code[0] && !st->text[0] && !st->answer[0]) return;   /* the empty new-step box */
     } else {
         /* Unchanged: leave it alone (no rewrite, no "changed since sent"). */
         hunt_clue_t c;
-        char t[HUNT_TEXT_MAX];
+        char t[HUNT_TEXT_MAX], rt[HUNT_TEXT_MAX];
         if (hunt_clue(i, &c) && hunt_clue_text(i, t, sizeof(t))) {
-            char code[16], ring[16];
+            hunt_clue_right(i, rt, sizeof(rt));
+            char code[16], ans[16];
             snprintf(code, sizeof(code), "%s", st->code); dialplan_code_normalize(code);
-            snprintf(ring, sizeof(ring), "%s", st->ring);
-            bool mine_at = strcmp(st->at, homecall_number(0)) == 0 || strcmp(st->at, homecall_number(1)) == 0;
-            bool same_at = strcmp(st->at, c.at) == 0 || (!c.at[0] && mine_at);
+            snprintf(ans, sizeof(ans), "%s", answer); dialplan_code_normalize(ans);
+            bool mine = strcmp(st->phone, homecall_number(0)) == 0 || strcmp(st->phone, homecall_number(1)) == 0;
+            bool same_phone = strcmp(st->phone, c.phone) == 0 || (!c.phone[0] && mine);
             int cur_delay = c.delay_s == HUNT_DELAY_DEFAULT ? -1 : c.delay_s;
             int cur_rings = c.rings >= 1 && c.rings <= HUNT_RINGS_MAX ? c.rings : HUNT_RINGS_DEFAULT;
-            if (!bad_delay && strcmp(code, c.code) == 0 && same_at && strcmp(ring, c.ring) == 0 &&
-                (!ring[0] || (delay == cur_delay && rings == cur_rings)) && strcmp(st->text, t) == 0)
-                return;
+            bool same_start = ring == c.ring && (ring ? (delay == cur_delay && rings == cur_rings) : strcmp(code, c.code) == 0);
+            bool same_q = strcmp(ans, c.answer) == 0 && (!ans[0] || strcmp(st->right[0] ? st->right : "Correct.", rt) == 0);
+            if (!bad_delay && same_phone && same_start && same_q && strcmp(st->text, t) == 0) return;
         }
     }
     bool ok;
     if (bad_delay) { ok = false; snprintf(msg, sizeof(msg), "The wait can be 0 to 60 minutes (3600 seconds)"); }
-    else ok = hunt_set_clue(i, st->code, st->at, st->ring, delay, rings, st->text, msg, sizeof(msg)) == ESP_OK;
+    else if (question && !st->answer[0]) { ok = false; snprintf(msg, sizeof(msg), "Type the question's answer"); }
+    else ok = hunt_set_clue(i, st->phone, ring, st->code, delay, rings, st->text, answer, st->right, msg, sizeof(msg)) == ESP_OK;
     if (ok) { x->saved++; return; }
     x->failed++;
     if (x->first_fail == -2) x->first_fail = i;
     draft_t *d = new_draft(x, i);
     if (!d) return;
-    strlcpy(d->code, st->code, sizeof(d->code));
-    strlcpy(d->at, st->at, sizeof(d->at));
-    strlcpy(d->ring, st->ring, sizeof(d->ring));
+    strlcpy(d->c.phone, st->phone, sizeof(d->c.phone));
+    d->c.ring = ring;
+    strlcpy(d->c.code, st->code, sizeof(d->c.code));
+    d->c.delay_s = bad_delay || delay < 0 ? HUNT_DELAY_DEFAULT : (uint16_t)delay;
+    d->c.rings = (uint8_t)rings;
+    strlcpy(d->c.answer, st->answer, sizeof(d->c.answer));
+    d->question = question;
     strlcpy(d->text, st->text, sizeof(d->text));
+    strlcpy(d->right, st->right, sizeof(d->right));
     strlcpy(d->msg, msg, sizeof(d->msg));
-    d->delay = bad_delay ? -1 : delay;
-    d->rings = rings;
 }
 
 /* One decoded field. */
 static void step_field(steps_ctx_t *x, const char *key, const char *val)
 {
-    if (strcmp(key, "start") == 0) { strlcpy(x->start, val, sizeof(x->start)); x->have_start = true; return; }
-    if (strcmp(key, "start_at") == 0) { strlcpy(x->start_at, val, sizeof(x->start_at)); return; }
     if (strcmp(key, "act") == 0) { snprintf(x->act, sizeof(x->act), "%s", val); return; }
     int idx;
     const char *f;
@@ -840,8 +828,11 @@ static void step_field(steps_ctx_t *x, const char *key, const char *val)
     }
     step_in_t *st = &x->st;
     if (!strcmp(f, "code")) strlcpy(st->code, val, sizeof(st->code));
-    else if (!strcmp(f, "at")) strlcpy(st->at, val, sizeof(st->at));
-    else if (!strcmp(f, "ring")) strlcpy(st->ring, val, sizeof(st->ring));
+    else if (!strcmp(f, "phone")) strlcpy(st->phone, val, sizeof(st->phone));
+    else if (!strcmp(f, "how")) strlcpy(st->how, val, sizeof(st->how));
+    else if (!strcmp(f, "q")) strlcpy(st->q, val, sizeof(st->q));
+    else if (!strcmp(f, "answer")) strlcpy(st->answer, val, sizeof(st->answer));
+    else if (!strcmp(f, "right")) strlcpy(st->right, val, sizeof(st->right));
     else if (!strcmp(f, "dval")) strlcpy(st->dval, val, sizeof(st->dval));
     else if (!strcmp(f, "dunit")) strlcpy(st->dunit, val, sizeof(st->dunit));
     else if (!strcmp(f, "rings")) strlcpy(st->rings, val, sizeof(st->rings));
@@ -912,19 +903,6 @@ static esp_err_t hunt_steps_handler(httpd_req_t *req)
     step_flush(x);
     free(chunk);
     free(val);
-    if (x->have_start) {
-        char m[160];
-        if (hunt_set_start(x->start, x->start_at, m, sizeof(m)) != ESP_OK) {
-            x->failed++;
-            if (x->first_fail == -2) x->first_fail = 0;
-            draft_t *d = new_draft(x, -2);   /* shown in step 1's box */
-            if (d) {
-                strlcpy(d->start, x->start, sizeof(d->start));
-                strlcpy(d->start_at, x->start_at, sizeof(d->start_at));
-                strlcpy(d->msg, m, sizeof(d->msg));
-            }
-        }
-    }
 
     char msg[160];
     bool ok = x->failed == 0;

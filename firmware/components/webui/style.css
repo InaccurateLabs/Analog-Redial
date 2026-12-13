@@ -661,7 +661,13 @@ details.info .info-body p:last-child { margin-bottom: 0; }
 fieldset.step { margin: 12px 0; }
 fieldset.step textarea { min-height: 0; }
 .ringbox { border: 1px dashed var(--border); border-radius: 8px; padding: 2px 12px; margin: 10px 0; }
-.ringrow { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
-@media (max-width: 600px) { .ringrow { grid-template-columns: 1fr; } }
 .sticky-save { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin: 0; z-index: 5;
                border-top: 1px solid var(--border); }
+/* A step's start: ringing (wait, rings) or dialling a number, one choice per row. */
+.startrow { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 14px; margin: 6px 0; }
+.startrow label.radio { margin: 0; white-space: nowrap; align-self: center; }
+.startrow .when-ring { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: end; }
+.startrow .when-ring label { margin: 0; }
+.startrow .when-ring[hidden], .startrow .when-dial[hidden], .when-q[hidden], .fieldhint[hidden] { display: none; }
+.starthow { align-self: center; }
+.qbox { margin: 4px 0 8px; }
