@@ -205,7 +205,7 @@ static void page_stream_send(const char *data, size_t len)
 {
     if (s_ps->failed || len == 0) return;
     if (!s_ps->first_us) s_ps->first_us = esp_timer_get_time();
-    if (httpd_resp_send_chunk(s_ps->req, data, len) != ESP_OK) s_ps->failed = true;
+    if (httpd_resp_send_chunk(s_ps->req, data, len) != ESP_OK) { s_ps->failed = true; wifi_link_send_failed(); }
     else { s_ps->sent += len; g_webui_progress++; }
 }
 
@@ -1922,7 +1922,8 @@ static const settings_tab_t SETTINGS_TABS[] = {
     { "phone",      "Lines",                  "settings.tab.lines",     0, 0 },
     { "dialcodes",  "Dial codes",             "settings.tab.dialcodes", 0, 0 },
     { "clock",      "Timer, alarm & weather", "settings.tab.clock",     1, 0 },
-    { "games",      "Games",                  "settings.tab.games",     1, 0 },
+    { "games",      "Phrase lists",           "settings.tab.games",     1, 0 },
+    { "hunt",       "Scavenger hunt (beta)",  "settings.tab.hunt",      1, 0 },
     { "payphone",   "Payphone",               "settings.tab.payphone",  1, 0 },
     { "voip",       "VoIP",                   "settings.tab.voip",      2, 1 },
     { "bluetooth",  "Bluetooth",              "settings.tab.bluetooth", 2, 1 },
@@ -3010,6 +3011,17 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
             "works (dial 888 to reach Wi-Fi setup). Off by default, since a board works without Wi-Fi.</p></div>",
             nw ? " checked" : "");
     }
+
+    off = appendf(buf, cap, off,
+        "<div class=\"card\" id=\"numpause\"><h2>Pause that ends a number</h2>"
+        "<form method=\"POST\" action=\"/number_pause\" class=\"settings-form\">"
+        "<label>Seconds <input type=\"number\" name=\"seconds\" min=\"%d\" max=\"%d\" value=\"%u\"></label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
+        "<p class=\"hint\">When the digits dialled so far already make a complete number but a longer one starts "
+        "the same way (a scavenger hunt's 12 and the weather's 1212), the phone waits this long for more digits "
+        "before it takes the shorter one. %d seconds by default. Too short, and a slow rotary dialler pausing "
+        "mid-number gets the shorter one. On a touch-tone phone, # after the number skips the wait.</p></div>",
+        BOARD_NUM_PAUSE_MIN_S, BOARD_NUM_PAUSE_MAX_S, (unsigned)board_number_pause_get(), BOARD_NUM_PAUSE_DEFAULT_S);
 
     dialplan_modes_t *m = dialplan_modes();
     off = append_mode_card_hint(buf, cap, off, i18n_str("general.readback.title", "Digit readback"),
@@ -8219,6 +8231,7 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
         off = append_weather_card(buf, cap, off);
     }
     else if (strcmp(tab, "games") == 0) off = append_games_tab(buf, cap, off);
+    else if (strcmp(tab, "hunt") == 0) off = append_hunt_tab(buf, cap, off);
     else if (strcmp(tab, "home") == 0) {
         off = append_feature_bar(buf, cap, off, "Home Assistant", ha_feature_on(), "/ha_enable",
             "Tells Home Assistant about pickups, hang-ups, dial codes and rings, over MQTT "
@@ -13689,6 +13702,22 @@ static esp_err_t prompt_requests_json_handler(httpd_req_t *req)
         cJSON_AddItemToArray(arr, e);
     }
     free(list);
+    /* Phrase lists and scavenger hunt clues: made on the computer like the prompts, then uploaded
+     * under their clip names (pending = no audio on the board yet). */
+    for (int src = 0; src < 2; src++) {
+        int cnt = src ? hunt_speech_count() : phrases_speech_count();
+        for (int i = 0; i < cnt; i++) {
+            char name[32], text[HUNT_TEXT_MAX + 240];
+            bool ok = src ? hunt_speech_item(i, name, sizeof(name), text, sizeof(text))
+                          : phrases_speech_item(i, name, sizeof(name), text, sizeof(text));
+            if (!ok || !text[0]) continue;
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "name", name);
+            cJSON_AddStringToObject(e, "text", text);
+            cJSON_AddBoolToObject(e, "pending", storage_where(name, NULL) == STORAGE_WHERE_NONE);
+            cJSON_AddItemToArray(arr, e);
+        }
+    }
     char *out = cJSON_PrintUnformatted(arr);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, out ? out : "[]");
@@ -14370,6 +14399,8 @@ esp_err_t webui_start(void)
         { .uri = "/hunt_export",            .method = HTTP_GET,  .handler = hunt_export_handler },
         { .uri = "/hunt_audio",             .method = HTTP_GET,  .handler = hunt_audio_handler },
         { .uri = "/nowifi_tone",            .method = HTTP_POST, .handler = nowifi_tone_handler },
+        { .uri = "/number_pause",           .method = HTTP_POST, .handler = number_pause_handler },
+        { .uri = "/hunt_steps",             .method = HTTP_POST, .handler = hunt_steps_handler },
         { .uri = "/wifi_ap_lock",           .method = HTTP_POST, .handler = wifi_ap_lock_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },

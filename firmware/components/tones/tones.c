@@ -236,6 +236,7 @@ void progress_tone_start(progress_tone_t *p, uint32_t sample_rate, call_progress
     float amp = 0.6f;
     if (kind == TONE_ANSWERING_BEEP) amp = 0.2f; /* a clear "go" cue, not a loud one: one pure 1 kHz tone sounds much louder than the same peak split across two */
     if (kind == TONE_CONFIRM) amp = 0.3f;
+    if (kind == TONE_INTERCEPT) amp = 0.3f;   /* one pure tone at a time: at 0.6 it was much louder than the voice after it */
     tone_osc_init(&p->osc, sample_rate, f1, f2, amp);
 }
 

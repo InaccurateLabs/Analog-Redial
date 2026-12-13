@@ -79,8 +79,8 @@ defaults:
 | **899** | Record this line's answering-machine greeting |
 | **811** | Ring back: hang up, and two seconds later the phone rings (up to four times). For testing the bell, or calling someone to the phone |
 | **888** | Wi-Fi setup: the board restarts as its own Wi-Fi network, the same as holding BOOT for 3 seconds ([§8](#8-the-boot-button-rescue-and-reset)). Refused while the other line is in use |
-| A phrase list's code | The list's next phrase (Settings → Games): in order, or at random |
-| The scavenger hunt's numbers | While a hunt is on, 0 and each clue's number play its clues (Settings → Games, [Scavenger hunt](scavenger-hunt.md)) |
+| A phrase list's code | The list's next phrase (Settings → Phrase lists): in order, or at random |
+| The scavenger hunt's numbers | While a hunt is on, 0 and each clue's number play its clues (Settings → Scavenger hunt, [Scavenger hunt](scavenger-hunt.md)) |
 
 Add your own codes with your own audio in Settings → Dial Codes. The built-in codes above can be given other codes there too (Built-in codes card); clear a box to put the original back.
 
@@ -183,14 +183,16 @@ Click any picture for the full page.
   </tr>
 </table>
 
-**Settings → Games** holds four **phrase lists** and the **scavenger hunt**.
-A phrase list is a name, a dial code and a box of phrases, one per line:
-dialling the code plays the next phrase, in order (looping back to the start)
-or at random (each once before any repeats). Use it for charades, fortunes or
-compliments. The [scavenger hunt](scavenger-hunt.md) is a chain of spoken clues,
-each reached by dialling an answer or by another phone ringing. The board has
-your VoIP provisioner speak every phrase and clue, so both need its
-text-to-speech ([VoIP setup](voip-setup.md)).
+**Settings → Phrase lists** has two **phrase lists** (List 1 starts with
+magic 8-ball answers, at random; List 2 with three sample fortunes). A list is
+a dial code and a box of phrases, one per line: dialling the code plays the
+next phrase, in order (looping back to the start) or at random (each once
+before any repeats). Use it for fortunes, charades or compliments; the (i) on a
+list has more ideas. **Settings → Scavenger hunt** is a
+[chain of spoken clues](scavenger-hunt.md), each reached by dialling an answer
+or by another phone ringing. Your VoIP provisioner speaks every phrase and
+clue ([VoIP setup](voip-setup.md)), or, without one, a script on your laptop
+makes the audio and uploads it (the page shows the command).
 
 Optional features (VoIP, Bluetooth, Home Assistant, Payphone) always have their tab, so
 you can read how they work first. A bar at the top says whether the feature

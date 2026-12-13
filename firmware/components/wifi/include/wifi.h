@@ -99,6 +99,10 @@ void wifi_live_name(char *out, size_t len);
 void wifi_live_hostname(char *out, size_t len);
 
 bool        wifi_is_connected(void);
+/* After Wi-Fi power save ends: ping the router, rejoin if it doesn't answer. */
+void        wifi_check_link(void);
+/* A web send failed: within 2 minutes of power save ending, rejoin Wi-Fi. */
+void        wifi_link_send_failed(void);
 int8_t      wifi_rssi(void);                       /* dBm; 0 if not connected */
 void        wifi_get_ip_str(char *buf, size_t buf_len); /* "0.0.0.0" if not connected */
 const char *wifi_get_ssid(void);                   /* configured SSID, "" if none */

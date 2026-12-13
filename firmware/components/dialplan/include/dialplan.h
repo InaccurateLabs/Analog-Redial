@@ -147,6 +147,8 @@ const char *dialplan_home_number_problem(const char *number);
 
 /* Inter-digit timeout to use (ms). */
 uint32_t dialplan_interdigit_ms(void);
+/* How long to wait after the last digit: shorter when the digits already make a whole code. */
+uint32_t dialplan_wait_ms(const dialplan_collector_t *c);
 
 /* ---- Introspection (web UI / bring-up) ----
  * Reflects the same table dialplan_feed()/dialplan_timeout() actually match

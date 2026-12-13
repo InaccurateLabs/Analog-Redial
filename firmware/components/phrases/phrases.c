@@ -129,7 +129,34 @@ static bool load_id(uint16_t id, const char *text, void *ctx)
     return true;
 }
 
-static const char *const DEFAULT_NAMES[PHRASES_LISTS] = { "Charades", "Fortunes", "List 3", "List 4" };
+static const char *const DEFAULT_NAMES[PHRASES_LISTS] = { "List 1", "List 2" };
+
+/* First start: list 1 gets the magic 8-ball answers (random), list 2 three sample fortunes. A list
+ * that already has phrases (a board updated from earlier firmware) is left alone. */
+static void seed_samples(void)
+{
+    static const char *const SAMPLES[PHRASES_LISTS] = {
+        "It is certain.\nIt is decidedly so.\nWithout a doubt.\nYes, definitely.\nYou may rely on it.\n"
+        "As I see it, yes.\nMost likely.\nOutlook good.\nYes.\nSigns point to yes.\n"
+        "Reply hazy, try again.\nAsk again later.\nBetter not tell you now.\nCannot predict now.\n"
+        "Concentrate and ask again.\nDon't count on it.\nMy reply is no.\nMy sources say no.\n"
+        "Outlook not so good.\nVery doubtful.\n",
+        "A pleasant surprise is waiting for you.\nYou will soon find something you thought was lost.\n"
+        "Good news is on its way from an unexpected place.\n",
+    };
+    char msg[80];
+    for (int i = 0; i < PHRASES_LISTS; i++) {
+        if (s_list[i].info.count > 0) continue;
+        phrases_set_text(i, SAMPLES[i], msg, sizeof(msg));
+        if (i == 0) phrases_set_list(0, NULL, s_list[0].info.code, true, msg, sizeof(msg));
+    }
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "seeded", 1);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
 
 void phrases_init(void)
 {
@@ -145,9 +172,7 @@ void phrases_init(void)
         snprintf(l->info.name, sizeof(l->info.name), "%s", DEFAULT_NAMES[i]);
         if (open) {
             char k[8];
-            size_t len = sizeof(l->info.name);
-            key(k, sizeof(k), 'n', i); nvs_get_str(h, k, l->info.name, &len);
-            len = sizeof(l->info.code);
+            size_t len = sizeof(l->info.code);
             key(k, sizeof(k), 'c', i); nvs_get_str(h, k, l->info.code, &len);
             uint8_t m = 0;
             key(k, sizeof(k), 'm', i); nvs_get_u8(h, k, &m);
@@ -159,10 +184,11 @@ void phrases_init(void)
         read_lines(i, load_id, l);
         if (l->info.pos >= l->info.count) l->info.pos = 0;
     }
-    if (open) nvs_close(h);
+    uint8_t seeded = 0;
+    if (open) { nvs_get_u8(h, "seeded", &seeded); nvs_close(h); }
     register_codes();
-    ESP_LOGI(TAG, "%d/%d/%d/%d phrases", s_list[0].info.count, s_list[1].info.count,
-             s_list[2].info.count, s_list[3].info.count);
+    if (!seeded) seed_samples();
+    ESP_LOGI(TAG, "%d/%d phrases", s_list[0].info.count, s_list[1].info.count);
 }
 
 void phrases_info(int list, phrases_info_t *out)
@@ -185,14 +211,14 @@ esp_err_t phrases_set_list(int list, const char *name, const char *code, bool ra
         const char *why = dialplan_code_problem(c, DIALPLAN_OWNER_PHRASES);
         for (int i = 0; !why && i < PHRASES_LISTS; i++) {
             if (i == list || !s_list[i].info.code[0]) continue;
-            size_t a = strlen(c), b = strlen(s_list[i].info.code);
-            if (strncmp(c, s_list[i].info.code, a < b ? a : b) == 0) why = "Another list already uses that code";
+            if (strcmp(c, s_list[i].info.code) == 0) why = "Another list already uses that code";
         }
         if (why) { snprintf(msg, msg_len, "%s: %s", c, why); return ESP_ERR_INVALID_STATE; }
     }
     lock();
     list_t *l = &s_list[list];
-    snprintf(l->info.name, sizeof(l->info.name), "%s", name && name[0] ? name : DEFAULT_NAMES[list]);
+    (void)name;   /* the lists are called List 1 and List 2 */
+    snprintf(l->info.name, sizeof(l->info.name), "%s", DEFAULT_NAMES[list]);
     snprintf(l->info.code, sizeof(l->info.code), "%s", c);
     if (l->info.random != random) {
         l->info.random = random;
@@ -451,4 +477,18 @@ int phrases_missing_audio(int list)
     miss_ctx_t m = { 0 };
     phrases_each(list, miss_cb, &m);
     return m.missing;
+}
+
+/* Every phrase of every list, for a host-side script that makes the audio (/api/prompt_requests). */
+int phrases_speech_count(void)
+{
+    int total = 0;
+    for (int l = 0; l < PHRASES_LISTS; l++) total += s_list[l].info.count;
+    return total;
+}
+
+bool phrases_speech_item(int i, char *name, size_t name_len, char *text, size_t text_len)
+{
+    speak_ctx_t all = { 0, PHRASES_LISTS - 1 };
+    return speak_item(i, name, name_len, text, text_len, &all);
 }

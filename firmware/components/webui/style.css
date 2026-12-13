@@ -645,3 +645,23 @@ button.linkbtn:hover { color: var(--accent); }
   .side-menu > summary { display: block; cursor: pointer; font-size: 14px; padding: 4px 2px; }
   .side-menu[open] > summary { margin-bottom: 8px; }
 }
+
+/* Sidebar: pages sit indented under their group heading. */
+.side-link { margin-left: 14px; }
+
+/* The (i) on a phrase list: opens its how-to text. */
+details.info { display: inline-block; vertical-align: middle; margin-left: 6px; font-size: 13px; font-weight: 400; }
+details.info > summary { cursor: pointer; list-style: none; color: var(--accent); font-size: 18px; line-height: 1; user-select: none; }
+details.info > summary::-webkit-details-marker { display: none; }
+details.info[open] > .info-body { display: block; margin-top: 8px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
+details.info .info-body p { margin: 0 0 8px; }
+details.info .info-body p:last-child { margin-bottom: 0; }
+
+/* Scavenger hunt steps: one form, the ring-back grouped in its own box, Save all always in reach. */
+fieldset.step { margin: 12px 0; }
+fieldset.step textarea { min-height: 0; }
+.ringbox { border: 1px dashed var(--border); border-radius: 8px; padding: 2px 12px; margin: 10px 0; }
+.ringrow { display: grid; grid-template-columns: 3fr 2fr; gap: 14px; }
+@media (max-width: 600px) { .ringrow { grid-template-columns: 1fr; } }
+.sticky-save { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin: 0; z-index: 5;
+               border-top: 1px solid var(--border); }

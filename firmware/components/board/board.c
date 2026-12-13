@@ -725,6 +725,35 @@ esp_err_t board_nowifi_tone_set(bool on)
     return err;
 }
 
+static uint8_t s_num_pause;   /* 0 = not read yet */
+
+uint8_t board_number_pause_get(void)
+{
+    if (s_num_pause) return s_num_pause;
+    uint8_t v = 0;
+    nvs_handle_t h;
+    if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, "num_pause", &v);
+        nvs_close(h);
+    }
+    if (v < BOARD_NUM_PAUSE_MIN_S || v > BOARD_NUM_PAUSE_MAX_S) v = BOARD_NUM_PAUSE_DEFAULT_S;
+    s_num_pause = v;
+    return v;
+}
+
+esp_err_t board_number_pause_set(uint8_t seconds)
+{
+    if (seconds < BOARD_NUM_PAUSE_MIN_S || seconds > BOARD_NUM_PAUSE_MAX_S) return ESP_ERR_INVALID_ARG;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(BOARD_NAME_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, "num_pause", seconds);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) s_num_pause = seconds;
+    return err;
+}
+
 board_intercom_t board_intercom_get(void)
 {
     board_intercom_t cfg = { .enabled = false, .seconds = 4 };

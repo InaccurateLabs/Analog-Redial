@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "lwip/sockets.h"
+#include "ping/ping_sock.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1049,6 +1050,8 @@ void wifi_get_ip_str(char *buf, size_t buf_len)
 
 const char *wifi_get_ssid(void) { return s_ssid; }
 
+static int64_t s_ps_off_us;   /* when power save last ended */
+
 void wifi_set_power_save(bool eco)
 {
     /* Only called by idle_power.c, and only once the system's been fully
@@ -1061,6 +1064,61 @@ void wifi_set_power_save(bool eco)
      * to sleep between DTIM beacons for). */
     if (eco && !s_connected) return;
     esp_wifi_set_ps(eco ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+    if (!eco) s_ps_off_us = esp_timer_get_time();
+}
+
+/* ---- after power save: is the link still good? ----
+ * Seen on the payphone 2026-12-12: after 50 min of power save the board heard
+ * the web request that woke it but every send then timed out, for a minute,
+ * until Wi-Fi dropped on its own (beacon timeout) and rejoined. So right after
+ * power save ends, ping the router; if it doesn't answer, rejoin at once. And
+ * for a while after, a failed web send also rejoins. */
+#define LINK_SUSPECT_WINDOW_US (120LL * 1000000)
+#define LINK_KICK_GAP_US       (30LL * 1000000)
+static int64_t s_last_link_kick_us;
+
+static void link_kick(const char *why)
+{
+    int64_t now = esp_timer_get_time();
+    if (!s_connected || (s_last_link_kick_us && now - s_last_link_kick_us < LINK_KICK_GAP_US)) return;
+    s_last_link_kick_us = now;
+    ESP_LOGW(TAG, "%s after power save: rejoining Wi-Fi", why);
+    manager_kick();
+}
+
+static void link_ping_end(esp_ping_handle_t h, void *arg)
+{
+    uint32_t got = 0, sent = 0;
+    esp_ping_get_profile(h, ESP_PING_PROF_REPLY, &got, sizeof(got));
+    esp_ping_get_profile(h, ESP_PING_PROF_REQUEST, &sent, sizeof(sent));
+    if (got == 0) link_kick("no answer from the router");
+    else ESP_LOGI(TAG, "router answered %u of %u pings after power save", (unsigned)got, (unsigned)sent);
+    esp_ping_delete_session(h);
+}
+
+void wifi_check_link(void)
+{
+    if (!s_connected) return;
+    esp_netif_t *nif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip;
+    if (!nif || esp_netif_get_ip_info(nif, &ip) != ESP_OK || ip.gw.addr == 0) return;
+    esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
+    cfg.target_addr.type = IPADDR_TYPE_V4;
+    cfg.target_addr.u_addr.ip4.addr = ip.gw.addr;
+    cfg.count = 4;
+    cfg.interval_ms = 500;
+    cfg.timeout_ms = 1000;
+    cfg.task_stack_size = 2560;
+    esp_ping_callbacks_t cbs = { .on_ping_end = link_ping_end };
+    esp_ping_handle_t h;
+    if (esp_ping_new_session(&cfg, &cbs, &h) != ESP_OK) return;
+    if (esp_ping_start(h) != ESP_OK) esp_ping_delete_session(h);
+}
+
+void wifi_link_send_failed(void)
+{
+    if (s_ps_off_us && esp_timer_get_time() - s_ps_off_us < LINK_SUSPECT_WINDOW_US)
+        link_kick("a web page couldn't be sent");
 }
 
 static int scan_rssi_cmp(const void *a, const void *b)

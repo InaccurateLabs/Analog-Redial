@@ -1,6 +1,7 @@
 /* phrases.h -- phrase lists (Settings -> Games): dial a list's code and hear
- * its next phrase. For charades, fortunes, compliments, words of
- * encouragement.
+ * its next phrase. Two lists, List 1 (starts with magic 8-ball answers, random)
+ * and List 2 (three sample fortunes); use them for fortunes, charades,
+ * compliments, words of encouragement.
  *
  * Each list has a name, a dial code and a mode: in order (loops back to the
  * start after the last phrase, and remembers its place through a restart) or
@@ -25,7 +26,7 @@
 extern "C" {
 #endif
 
-#define PHRASES_LISTS     4
+#define PHRASES_LISTS     2
 #define PHRASES_MAX       200   /* phrases per list */
 #define PHRASE_TEXT_MAX   160   /* characters per phrase, with the NUL */
 #define PHRASES_NAME_MAX  32
@@ -72,6 +73,10 @@ esp_err_t phrases_speak(int list);
 /* How many phrases of `list` have no current audio (reads each file's tag:
  * call from a page, not a hot path). */
 int phrases_missing_audio(int list);
+
+/* All phrases of all lists as speech items (name, text), for a script on a computer. */
+int  phrases_speech_count(void);
+bool phrases_speech_item(int i, char *name, size_t name_len, char *text, size_t text_len);
 
 #ifdef __cplusplus
 }

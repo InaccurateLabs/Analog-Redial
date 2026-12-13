@@ -248,6 +248,13 @@ board_offhook_alert_t board_offhook_alert_get(void);
  * default: a board can be used without Wi-Fi). Dialling still works. */
 bool      board_nowifi_tone_get(void);
 esp_err_t board_nowifi_tone_set(bool on);
+/* Seconds of quiet that end a number when the digits already make a whole code
+ * but a longer one starts the same way (12 and 1212). Cached after the first read. */
+#define BOARD_NUM_PAUSE_MIN_S     2
+#define BOARD_NUM_PAUSE_MAX_S     10
+#define BOARD_NUM_PAUSE_DEFAULT_S 4
+uint8_t   board_number_pause_get(void);
+esp_err_t board_number_pause_set(uint8_t seconds);
 /* ESP_ERR_INVALID_ARG outside BOARD_OFFHOOK_ALERT_MIN_S..MAX_S. Takes effect
  * on the next dial tone -- no reboot (the FSM reads this when it starts the
  * dwell timer). */

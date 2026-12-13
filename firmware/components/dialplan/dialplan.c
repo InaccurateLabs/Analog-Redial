@@ -413,6 +413,7 @@ dialplan_modes_t *dialplan_modes(void) { return &s_modes; }
  * timeouts are several seconds, so this gives a caller room to pause. */
 uint32_t dialplan_interdigit_ms(void) { return 15000; }
 
+
 void dialplan_collector_reset(dialplan_collector_t *c)
 {
     c->buf[0] = '\0';
@@ -672,7 +673,7 @@ static int extra_match(const char *buf, dialplan_extra_t *out)
 
 /* True if `code` equals or shares a prefix with a code another owner holds
  * (owner < 0: any owner). */
-static bool extra_conflicts(const char *code, int owner)
+static bool extra_conflicts_which(const char *code, int owner, bool exact, char *other, size_t other_len)
 {
     bool hit = false;
     size_t cl = strlen(code);
@@ -680,11 +681,16 @@ static bool extra_conflicts(const char *code, int owner)
     for (size_t i = 0; i < s_extra_n && !hit; i++) {
         if (owner >= 0 && s_extra[i].owner == owner) continue;
         size_t el = strlen(s_extra[i].e.code);
-        if (strncmp(s_extra[i].e.code, code, cl < el ? cl : el) == 0) hit = true;
+        if (exact ? strcmp(s_extra[i].e.code, code) == 0 : strncmp(s_extra[i].e.code, code, cl < el ? cl : el) == 0) {
+            hit = true;
+            if (other) snprintf(other, other_len, "%s", s_extra[i].e.code);
+        }
     }
     portEXIT_CRITICAL(&s_extra_lock);
     return hit;
 }
+
+static bool extra_conflicts(const char *code, int owner) { return extra_conflicts_which(code, owner, false, NULL, 0); }
 
 static dialplan_action_t fire_extra(const dialplan_extra_t *x)
 {
@@ -802,6 +808,19 @@ dialplan_action_t dialplan_feed(dialplan_collector_t *c, int line, char digit)
         return make(ACT_WRONG_NUMBER, 0, 0);
     }
     return make(ACT_NONE, 0, 0);
+}
+
+/* What's been dialled is already a whole code, but a longer code starts the
+ * same way (scavenger hunt 12 and weather 1212): a short pause (Settings ->
+ * Phone, 4 s by default) means the shorter one. A partial number keeps the
+ * full inter-digit wait. */
+uint32_t dialplan_wait_ms(const dialplan_collector_t *c)
+{
+    if (c->len == 0 || strncmp(c->buf, "555", 3) == 0 ||
+        (s_bt_dialout && c->buf[0] == DIALPLAN_BT_PREFIX)) return dialplan_interdigit_ms();
+    if (extra_match(c->buf, NULL) & 1 || exact_match(c->buf) || clip_exact_match(c->buf) ||
+        pin_exact_match(c->buf) || (home_match(c->buf) & 1)) return board_number_pause_get() * 1000u;
+    return dialplan_interdigit_ms();
 }
 
 dialplan_action_t dialplan_timeout(dialplan_collector_t *c, int line)
@@ -977,6 +996,28 @@ static bool code_conflicts_fx(const char *code, int except_idx, int except_pin, 
     return own;
 }
 
+/* The reason text names the complete code it clashes with, so it can be fixed. The buffer is reused:
+ * callers use the answer at once. */
+static char s_why[160];
+
+static const char *why_clash(const char *code, const char *what, const char *other, const char *desc)
+{
+    bool same = strcmp(code, other) == 0;
+    snprintf(s_why, sizeof(s_why), same ? "Already used by %s %s%s%s%s" : "Starts with %s %s%s%s%s, which takes the digits dialled after it",
+             what, other, desc && desc[0] ? " (" : "", desc && desc[0] ? desc : "", desc && desc[0] ? ")" : "");
+    return s_why;
+}
+
+/* A hunt or phrase number may share its start with another code: the shorter
+ * one answers after a short pause (dialplan_wait_ms()). Refused: the very same
+ * number, and a number that begins with a code that reads the digits after it
+ * (timer, alarm), since it could never be reached. */
+static bool code_blocks(const char *code, const char *other, bool takes_digits)
+{
+    size_t ol = strlen(other);
+    return strcmp(code, other) == 0 || (takes_digits && strlen(code) > ol && strncmp(code, other, ol) == 0);
+}
+
 const char *dialplan_code_problem(const char *code, int owner)
 {
     size_t clen = strlen(code);
@@ -989,27 +1030,26 @@ const char *dialplan_code_problem(const char *code, int owner)
     if (code[0] == DIALPLAN_BT_PREFIX) return "Can't start with 9 (kept for Bluetooth dial-out)";
     for (size_t i = 0; i < TABLE_N; i++) {
         if (hunt_zero && TABLE[i].kind == ACT_OPERATOR_HELP) continue;
-        size_t tl = strlen(fcode(i));
-        if (strncmp(fcode(i), code, clen < tl ? clen : tl) == 0) return "Clashes with a built-in dial code";
+        bool takes = TABLE[i].kind == ACT_TIMER || TABLE[i].kind == ACT_ALARM;
+        if (code_blocks(code, fcode(i), takes)) return why_clash(code, "the built-in code", fcode(i), TABLE[i].desc);
     }
     for (int i = 0; i < DIALPLAN_MAX_CLIP_ENTRIES; i++) {
-        size_t ul = strlen(s_clips[i].code);
-        if (ul && strncmp(s_clips[i].code, code, clen < ul ? clen : ul) == 0) return "Clashes with a dial code on the Dial Codes tab";
+        if (s_clips[i].code[0] && code_blocks(code, s_clips[i].code, false)) return why_clash(code, "the code", s_clips[i].code, "on the Dial Codes page");
     }
     for (int i = 0; i < DIALPLAN_MAX_PIN_ACTIONS; i++) {
-        size_t pl = strlen(s_pin_actions[i].code);
-        if (pl && strncmp(s_pin_actions[i].code, code, clen < pl ? clen : pl) == 0) return "Clashes with a pin or Home Assistant code";
+        if (s_pin_actions[i].code[0] && code_blocks(code, s_pin_actions[i].code, false)) return why_clash(code, "the pin or Home Assistant code", s_pin_actions[i].code, "");
     }
-    if (extra_conflicts(code, owner))
-        return owner == DIALPLAN_OWNER_HUNT ? "Clashes with a phrase list's code" : "Clashes with a scavenger hunt answer";
+    char oc[16];
+    if (extra_conflicts_which(code, owner, true, oc, sizeof(oc)))
+        return why_clash(code, owner == DIALPLAN_OWNER_HUNT ? "the phrase list code" : "the scavenger hunt number", oc, "");
     portENTER_CRITICAL(&s_home_lock);
     bool own = false;
+    char ownnum[DIALPLAN_HOME_NUM_MAX] = "";
     for (int i = 0; i < 2; i++) {
-        size_t hl = strlen(s_home_own[i]);
-        if (hl && strncmp(s_home_own[i], code, clen < hl ? clen : hl) == 0) own = true;
+        if (s_home_own[i][0] && code_blocks(code, s_home_own[i], false)) { own = true; snprintf(ownnum, sizeof(ownnum), "%s", s_home_own[i]); }
     }
     portEXIT_CRITICAL(&s_home_lock);
-    if (own) return "Clashes with this phone's board-to-board number";
+    if (own) return why_clash(code, "this phone's board-to-board number", ownnum, "");
     return NULL;
 }
 

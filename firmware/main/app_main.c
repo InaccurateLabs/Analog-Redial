@@ -120,6 +120,26 @@ static void power_event_cb(void *arg)
     webhook_event("power", 0, "restarted after a brownout");
 }
 
+/* Clips every board must have, built into the firmware itself. The default
+ * audio lives in the "bundled" partition, which only a USB flash writes: a
+ * board updated over the air keeps the bundled audio it was first flashed
+ * with, so a clip added later is missing there. A missing one is copied into
+ * storage at boot. */
+extern const uint8_t wrong_number_wav_start[] asm("_binary_wrong_number_wav_start");
+extern const uint8_t wrong_number_wav_end[]   asm("_binary_wrong_number_wav_end");
+
+static void install_essential_clips(void)
+{
+    static const struct { const char *name; const uint8_t *start, *end; } clips[] = {
+        { WRONG_NUMBER_CLIP, wrong_number_wav_start, wrong_number_wav_end },   /* the error message */
+    };
+    for (size_t i = 0; i < sizeof(clips) / sizeof(clips[0]); i++) {
+        if (storage_where(clips[i].name, NULL) != STORAGE_WHERE_NONE) continue;
+        esp_err_t e = storage_write(clips[i].name, clips[i].start, (size_t)(clips[i].end - clips[i].start));
+        ESP_LOGI(TAG, "%s was missing: %s the built-in copy", clips[i].name, e == ESP_OK ? "installed" : "couldn't install");
+    }
+}
+
 void app_main(void)
 {
     /* Before anything else logs, so the ring buffer catches the whole boot
@@ -281,6 +301,7 @@ void app_main(void)
         ESP_LOGW(TAG, "storage_init failed: %s", esp_err_to_name(err));
         board_led_set_state(BOARD_LED_ERROR);
     } else {
+        install_essential_clips();
         telephony_check_clip_files();
     }
     prompts_init();   /* after storage: the prompt texts are a file there */

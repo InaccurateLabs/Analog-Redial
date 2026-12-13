@@ -187,7 +187,7 @@ esp_err_t telephony_bell_pattern(int line, board_ring_pattern_t p, bool respect_
  * tone) to whoever answers. The ring-back code (811) and the scavenger hunt
  * use it. `repeat`: after the clip, wait a few seconds for a 2 that plays it
  * again (scavenger hunt clues). Safe from any task. */
-void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat);
+void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat, int rings, int step);
 
 /* The spoken message 888 plays before restarting into Wi-Fi setup. */
 #define WIFI_SETUP_CLIP "wifi_setup.wav"

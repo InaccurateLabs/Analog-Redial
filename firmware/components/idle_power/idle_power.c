@@ -234,6 +234,7 @@ static void wake_fully(int num_lines)
     if (s_wifi_eco) {
         wifi_set_power_save(false);
         s_wifi_eco = false;
+        wifi_check_link();
     }
     if (s_sleeping) {
         int64_t slept = esp_timer_get_time() - s_sleep_started_us;

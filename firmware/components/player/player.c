@@ -6,6 +6,9 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/stream_buffer.h"
+#include "freertos/semphr.h"
+#include "esp_timer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -180,6 +183,70 @@ static bool play_mp3(int line, storage_reader_t *rd, uint8_t *buf, size_t have,
 }
 #endif /* CONFIG_PLAYER_MP3 */
 
+/* ---- reading ahead ----
+ * The line's audio queue holds only 80 ms. A storage read that stalls longer
+ * gaps the audio: on SPIFFS (256-byte pages) a file's first index page covers
+ * about 25 KB, and finding the next one means searching the partition -- on a
+ * full "storage" partition long enough to be heard, 1.6 s into a 16-bit clip
+ * ("the number you ... dialed"). So a WAV is read by its own small task into
+ * PREFETCH_BYTES of buffer while the player plays from it. */
+#define PREFETCH_BYTES 6144
+#define PREFETCH_STACK 5120
+#define SLOW_READ_MS   60
+/* Below the player (tskIDLE_PRIORITY + 3). A SPIFFS index search is CPU work,
+ * not waiting: a reader above the player kept it off the CPU for the whole
+ * ~200 ms search, and the line ran dry anyway ("we're sorry <gap> the number"). */
+#define PREFETCH_PRIORITY (tskIDLE_PRIORITY + 2)
+/* Let this much be read before the sound starts (or the whole clip, if shorter). */
+#define PREFILL_BYTES  2048
+
+typedef struct {
+    storage_reader_t    *rd;
+    size_t               remaining;
+    StreamBufferHandle_t sb;
+    volatile bool       *stop;
+    volatile bool        eof;
+    SemaphoreHandle_t    done;
+    int                  line;
+} prefetch_t;
+
+static void prefetch_task(void *arg)
+{
+    prefetch_t *pf = arg;
+    uint8_t tmp[512];
+    size_t at = 0;
+    while (pf->remaining > 0 && !*pf->stop) {
+        size_t want = pf->remaining < sizeof(tmp) ? pf->remaining : sizeof(tmp);
+        int64_t t0 = esp_timer_get_time();
+        size_t got = storage_read_chunk(pf->rd, tmp, want);
+        int64_t ms = (esp_timer_get_time() - t0) / 1000;
+        if (ms >= SLOW_READ_MS)
+            ESP_LOGI(TAG, "line %d: storage read took %lld ms at %u bytes into the audio (read ahead covers it)",
+                     pf->line, (long long)ms, (unsigned)at);
+        if (got == 0) break;
+        pf->remaining -= got;
+        at += got;
+        for (size_t sent = 0; sent < got && !*pf->stop; )
+            sent += xStreamBufferSend(pf->sb, tmp + sent, got - sent, pdMS_TO_TICKS(50));
+    }
+    pf->eof = true;
+    xSemaphoreGive(pf->done);
+    vTaskDelete(NULL);
+}
+
+/* Fills dst with `want` bytes from the read-ahead buffer; fewer only at the end of the audio. */
+static size_t prefetch_read(prefetch_t *pf, uint8_t *dst, size_t want)
+{
+    size_t have = 0;
+    while (have < want && !*pf->stop) {
+        bool eof = pf->eof;
+        size_t n = xStreamBufferReceive(pf->sb, dst + have, want - have, pdMS_TO_TICKS(20));
+        have += n;
+        if (n == 0 && eof && xStreamBufferBytesAvailable(pf->sb) == 0) break;
+    }
+    return have;
+}
+
 /* Finds a WAV's "fmt " and "data" chunks by reading chunk headers and
  * seeking past everything else, so a big filler chunk costs nothing. Leaves
  * the reader at the start of the audio. */
@@ -292,7 +359,30 @@ static void play_task(void *arg)
             free(resampled);
             goto out;
         }
+        /* Read ahead for a whole clip (segment playback is short and seeks around: it reads directly). */
+        prefetch_t pf = { .rd = &rd, .remaining = wav.data_bytes, .stop = &s_line[line].stop_requested, .line = line };
+        bool prefetching = false;
+        if (!a->segs) {
+            pf.sb = xStreamBufferCreate(PREFETCH_BYTES, 1);
+            pf.done = xSemaphoreCreateBinary();
+            prefetching = pf.sb && pf.done &&
+                          xTaskCreate(prefetch_task, "player_rd", PREFETCH_STACK, &pf, PREFETCH_PRIORITY, NULL) == pdPASS;
+            if (!prefetching) {
+                ESP_LOGW(TAG, "line %d: no memory to read ahead: reading directly", line);
+                if (pf.sb) vStreamBufferDelete(pf.sb);
+                if (pf.done) vSemaphoreDelete(pf.done);
+                pf.sb = NULL; pf.done = NULL;
+            }
+        }
+        if (prefetching) {
+            for (int w = 0; w < 30 && !pf.eof && xStreamBufferBytesAvailable(pf.sb) < PREFILL_BYTES &&
+                            !s_line[line].stop_requested; w++)
+                vTaskDelay(pdMS_TO_TICKS(10));
+        }
         audio_tx_external(line, true);
+        uint32_t gaps = audio_ext_underruns(line);
+        size_t played = 0;   /* data bytes handed to the line, for where a gap happened */
+        uint32_t bytes_per_s = wav.sample_rate * (ulaw ? 1 : 2);
         player_seg_t whole = { 0, wav.data_bytes, 0 };
         const player_seg_t *segs = a->segs ? a->segs : &whole;
         size_t nsegs = a->segs ? a->nsegs : 1;
@@ -307,9 +397,17 @@ static void play_task(void *arg)
                 size_t cap = ulaw ? PLAYBACK_CHUNK_BYTES / 2 : PLAYBACK_CHUNK_BYTES;
                 size_t want = (remaining < cap) ? remaining : cap;
                 uint8_t *dst = ulaw ? buf + PLAYBACK_CHUNK_BYTES / 2 : buf;
-                size_t got = storage_read_chunk(&rd, dst, want);
+                size_t got = prefetching ? prefetch_read(&pf, dst, want) : storage_read_chunk(&rd, dst, want);
                 if (got == 0) break; /* short file vs. its own data_bytes header field */
                 remaining -= got;
+                played += got;
+                uint32_t g = audio_ext_underruns(line);
+                if (g != gaps) {
+                    /* The line ran out of audio: heard as a hiccup. Say where, to tell a slow read from anything else. */
+                    ESP_LOGW(TAG, "line %d: '%s' ran dry for %u frame%s near %u ms", line, a->name, (unsigned)(g - gaps),
+                             g - gaps == 1 ? "" : "s", bytes_per_s ? (unsigned)((uint64_t)played * 1000 / bytes_per_s) : 0);
+                    gaps = g;
+                }
 
                 size_t in_total;
                 if (ulaw) {
@@ -339,6 +437,16 @@ static void play_task(void *arg)
                 }
             }
             write_silence(line, segs[si].gap_ms);
+        }
+        if (prefetching) {
+            /* The reader must be done with `rd` before it's closed: stop it if it's still going. */
+            if (xSemaphoreTake(pf.done, 0) != pdTRUE) {
+                volatile bool halt = true;
+                pf.stop = &halt;
+                xSemaphoreTake(pf.done, portMAX_DELAY);   /* its send times out within 50 ms and sees the stop */
+            }
+            vStreamBufferDelete(pf.sb);
+            vSemaphoreDelete(pf.done);
         }
         free(resampled);
         bool stopped = s_line[line].stop_requested;

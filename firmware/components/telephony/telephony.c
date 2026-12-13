@@ -239,6 +239,7 @@ typedef struct {
     uint8_t              cbk_max_rounds;
     char                 cbk_clip[STORAGE_MAX_NAME];
     bool                 cbk_repeat;       /* the clip is a hunt clue: offer a repeat after it */
+    uint8_t              cbk_step;         /* a scavenger hunt step + 1 (hunt_ring_answered() once it plays); 0 = none */
     /* A scavenger hunt clue's repeat (hunt.h): rep_stage 1 = the clue is
      * playing, 2 = it ended and the phone waits until rep_until_us for a 2
      * (which plays it again); any other digit dials as usual. */
@@ -1870,7 +1871,7 @@ static void timer_tick(int line, int64_t now)
 #define CBK_RING_PAUSE_US  (15LL * 1000000)
 
 static portMUX_TYPE s_cbk_lock = portMUX_INITIALIZER_UNLOCKED;
-static struct { bool set; char clip[STORAGE_MAX_NAME]; int delay_s; bool repeat; } s_cbk_req[NLINES];
+static struct { bool set; char clip[STORAGE_MAX_NAME]; int delay_s; bool repeat; int rings; int step; } s_cbk_req[NLINES];
 
 #define REPEAT_WAIT_US (5LL * 1000000)   /* after a hunt clue: how long a 2 still repeats it */
 
@@ -1885,6 +1886,7 @@ static void cbk_schedule(int line, const char *clip, int delay_s, int rounds)
 {
     line_t *L = &s_line[line];
     L->cbk_repeat = false;
+    L->cbk_step = 0;
     snprintf(L->cbk_clip, sizeof(L->cbk_clip), "%s", clip ? clip : "");
     L->cbk_delay_us = (int64_t)delay_s * 1000000;
     L->cbk_ringing = false;
@@ -1899,12 +1901,14 @@ static void cbk_schedule(int line, const char *clip, int delay_s, int rounds)
     }
 }
 
-void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat)
+void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat, int rings, int step)
 {
     if (line < 0 || line >= NLINES) return;
     portENTER_CRITICAL(&s_cbk_lock);
     s_cbk_req[line].set = true;
     s_cbk_req[line].repeat = repeat;
+    s_cbk_req[line].rings = rings;
+    s_cbk_req[line].step = step;
     snprintf(s_cbk_req[line].clip, sizeof(s_cbk_req[line].clip), "%s", clip ? clip : "");
     s_cbk_req[line].delay_s = delay_s;
     portEXIT_CRITICAL(&s_cbk_lock);
@@ -1915,7 +1919,7 @@ static void cbk_tick(int line, int64_t now)
     line_t *L = &s_line[line];
     bool req = false, repeat = false;
     char clip[STORAGE_MAX_NAME];
-    int delay = 0;
+    int delay = 0, rings = 6, step = -1;
     portENTER_CRITICAL(&s_cbk_lock);
     if (s_cbk_req[line].set) {
         req = true;
@@ -1923,11 +1927,14 @@ static void cbk_tick(int line, int64_t now)
         memcpy(clip, s_cbk_req[line].clip, sizeof(clip));
         delay = s_cbk_req[line].delay_s;
         repeat = s_cbk_req[line].repeat;
+        rings = s_cbk_req[line].rings > 0 ? s_cbk_req[line].rings : 6;
+        step = s_cbk_req[line].step;
     }
     portEXIT_CRITICAL(&s_cbk_lock);
     if (req) {
-        cbk_schedule(line, clip, delay, 6);
+        cbk_schedule(line, clip, delay, rings);
         L->cbk_repeat = repeat;
+        L->cbk_step = step >= 0 && step < 255 ? (uint8_t)(step + 1) : 0;
     }
 
     /* A hunt clue ended a while ago and no 2 came: dial tone. */
@@ -1943,6 +1950,9 @@ static void cbk_tick(int line, int64_t now)
             L->state = TEL_PLAYING;
             if (L->cbk_repeat) rep_begin(line, L->cbk_clip);
             activity_log("Line %d: answered the ring: played %s", line, L->cbk_clip);
+            int step = (int)L->cbk_step - 1;
+            L->cbk_step = 0;
+            if (step >= 0) hunt_ring_answered(step);   /* the hunt carries on from this step */
         } else {
             play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
         }
@@ -2259,20 +2269,21 @@ static void handle_action(int line, const dialplan_action_t *a)
             hunt_play_t hp;
             hunt_dialed(a->arg, &hp);
             char wclip[STORAGE_MAX_NAME];
-            if (!hp.clip[0]) {   /* too early (clues in order): the "try again" message or a wrong number */
+            if (hp.too_early) {   /* clues in order, not reached yet: the "try again" message or a wrong number */
                 if (hunt_wrong_clip(wclip, sizeof(wclip)) && play_clip_any_ext(line, wclip) == ESP_OK)
                     s_line[line].state = TEL_PLAYING;
                 else
                     start_wrong_number(line);
                 break;
             }
-            if (play_clip_any_ext(line, hp.clip) == ESP_OK) {
+            if (hp.clip[0] && play_clip_any_ext(line, hp.clip) == ESP_OK) {
                 s_line[line].state = TEL_PLAYING;
-                if (hunt_repeat_offered()) rep_begin(line, hp.clip);
+                if (hp.repeat) rep_begin(line, hp.clip);
             } else {
+                /* The answer is right and the next step comes as a call (or the hunt is over): a short confirm tone. */
                 play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
             }
-            if (hp.ring[0]) hunt_ring(hp.ring, hp.ring_clue);
+            if (hp.ring[0]) hunt_ring(hp.ring, hp.ring_clue, hp.ring_delay_s);
             break;
         }
 
@@ -2804,7 +2815,7 @@ static void fsm_task(void *arg)
             cbk_tick(line, now);
             /* inter-digit timeout */
             if (s_line[line].dialing &&
-                (now - s_line[line].last_digit_us) / 1000 >= dialplan_interdigit_ms()) {
+                (now - s_line[line].last_digit_us) / 1000 >= dialplan_wait_ms(&s_line[line].coll)) {
                 dialplan_set_bt_dialout(line == bt_companion_line() && bt_companion_active() &&
                                         bt_companion_can_dial());
                 dialplan_action_t a = dialplan_timeout(&s_line[line].coll, line);
