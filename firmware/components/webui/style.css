@@ -679,4 +679,6 @@ fieldset.step textarea { min-height: 0; }
 .huntswitch label { margin: 0; font-size: 1.1em; }
 .huntswitch input[type="checkbox"] { width: 1.2em; height: 1.2em; vertical-align: -3px; }
 .huntswitch .fieldhint { flex-basis: 100%; margin: 0; }
+.huntswitch .huntfound { margin-left: auto; color: var(--muted); }
+.huntswitch .huntfound b { color: var(--text); font-weight: 600; }
 .qbox { margin: 4px 0 8px; }

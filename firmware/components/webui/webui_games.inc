@@ -287,11 +287,11 @@ static int append_hunt_phones_card(char *buf, size_t cap, int off)
 {
     hunt_peer_t p[HUNT_PEERS_MAX];
     int n = hunt_peers(p, HUNT_PEERS_MAX);
-    off = appendf(buf, cap, off, "<div class=\"settings-form\" id=\"huntphones\" style=\"margin-top:18px\"><h3>Phones in this hunt</h3>");
+    off = appendf(buf, cap, off, "<div class=\"settings-form\" id=\"huntphones\"><h3 style=\"margin-top:10px\">Phones in this hunt</h3>");
     if (n == 0) {
         return appendf(buf, cap, off,
-            "<p class=\"hint\">Just this one. To spread the hunt over several phones, pick another phone under "
-            "<b>Dial it on</b> or <b>Then ring</b> in a clue, then send the hunt to it from here. Every phone "
+            "<p class=\"hint\">Just this one. To spread the hunt over several phones, pick another phone as a "
+            "step's <b>Phone</b>, then send the hunt to it from here. Every phone "
             "needs firmware with the scavenger hunt and must be on the same network.</p></div>");
     }
     off = appendf(buf, cap, off, "<table class=\"variant-table\"><tr><th>Phone</th><th>Last send</th></tr>");
@@ -348,9 +348,9 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<form method=\"POST\" action=\"/hunt\" class=\"huntswitch%s\"><input type=\"hidden\" name=\"op\" value=\"power\">"
         "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s onchange=\"this.form.submit()\"> "
         "<b>Hunt on</b></label><span class=\"pill %s\">%s</span>"
+        "<span class=\"huntfound\">Found so far: <b>%s</b></span>"
         "<span class=\"fieldhint\">Its numbers answer only while it's on. Turning it on starts from the first step.</span>"
-        "<noscript><button type=\"submit\">Save</button></noscript></form>"
-        "<div class=\"statusrow\"><span class=\"label\">Found so far</span><span>%s</span></div>",
+        "<noscript><button type=\"submit\">Save</button></noscript></form>",
         cfg.enabled ? "" : " off", cfg.enabled ? " checked" : "",
         cfg.enabled ? "on" : "off", cfg.enabled ? "On" : "Off", progress);
     off = append_games_note(buf, cap, off, 10);
@@ -368,18 +368,18 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<textarea form=\"huntcfg\" name=\"wrongtext\" rows=\"3\" maxlength=\"199\" placeholder=\"That's not it. Think again, and dial "
         "your answer.\">%s</textarea><span class=\"fieldhint\">Blank: the usual wrong-number message. Also "
         "plays when a clue's number is dialled before its turn.</span></label>"
-        "</div><div><div class=\"settings-form\">"
         "<label><input form=\"huntcfg\" type=\"checkbox\" name=\"repeat\" value=\"1\"%s> Offer a repeat: each clue ends with "
         "the sentence below, and dialling 2 within 5 seconds plays the clue again</label>"
         "<label>Repeat sentence<input form=\"huntcfg\" type=\"text\" name=\"reptext\" maxlength=\"199\" value=\"%s\"></label>"
         "<label>Number to hear the last clue again, any time (optional)<input form=\"huntcfg\" type=\"text\" name=\"replay\" "
-        "maxlength=\"10\" inputmode=\"numeric\" value=\"%s\" placeholder=\"e.g. 737\"></label></div>",
+        "maxlength=\"10\" inputmode=\"numeric\" value=\"%s\" placeholder=\"e.g. 737\"></label>"
+        "<div class=\"toolbar sub\"><button form=\"huntcfg\" type=\"submit\" class=\"primary\">Save</button></div>"
+        "</div><div>",
         cfg.in_order ? " checked" : "",
         (unsigned)cfg.timeout_h, ew,
         cfg.repeat_offer ? " checked" : "", erep, cfg.replay_code);
     off = append_hunt_phones_card(buf, cap, off);
     off = appendf(buf, cap, off, "</div></div>"
-        "<div class=\"toolbar sub\"><button form=\"huntcfg\" type=\"submit\" class=\"primary\">Save</button></div>"
         "<form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
         "<button type=\"submit\" name=\"op\" value=\"reset\">Start over now</button>"
         "<button type=\"submit\" name=\"op\" value=\"speak\"%s>Make missing audio</button>"
@@ -547,23 +547,20 @@ static int append_laptop_audio_card(char *buf, size_t cap, int off, const char *
     return appendf(buf, cap, off,
         "<pre class=\"cmd\" style=\"user-select:all\">%s</pre>"
         "<p class=\"hint\">One clip only: add <code>--only ph_12.wav</code> (a phrase) or <code>--only hunt_3.wav</code> "
-        "(step 3); the clip names are in the audio list under Settings &rarr; Storage. Works on macOS, Linux and Windows.</p></div>",
+        "(step 3); the clip names are in the audio list under Settings &rarr; Storage. Works on macOS, Linux and Windows.</p>"
+        "<p class=\"hint\">Have your own VoIP server? With the <a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/"
+        "server/voip-provisioner/README.md\" target=\"_blank\" rel=\"noopener\">VoIP provisioner</a> installed with "
+        "text-to-speech and set up on the VOIP tab, the audio is made by itself whenever you save, no command needed.</p></div>",
         ecmd);
 }
 
 static int append_games_tab(char *buf, size_t cap, int off)
 {
-    char why[200];
-    bool can_speak = speech_available(why, sizeof(why));
+    bool can_speak = speech_available(NULL, 0);
     off = appendf(buf, cap, off,
         "<div class=\"card wide\"><p class=\"hint\">Two lists of phrases: dial a list's code and hear its next "
         "phrase. The phone speaks them in your VoIP server's voice, or in the voice of a script on your computer "
         "(below). Press the &#9432; on a list for ideas.</p>");
-    if (!can_speak) {
-        char e[sizeof(why) * 6];
-        html_escape(why, e, sizeof(e));
-        off = appendf(buf, cap, off, "<p class=\"hint\" style=\"color:var(--red)\">%s</p>", e);
-    }
     off = appendf(buf, cap, off, "</div>");
     off = append_speech_line(buf, cap, off);
     for (int l = 0; l < PHRASES_LISTS; l++) off = append_phrase_list_card(buf, cap, off, l, can_speak);
@@ -572,13 +569,7 @@ static int append_games_tab(char *buf, size_t cap, int off)
 
 static int append_hunt_tab(char *buf, size_t cap, int off)
 {
-    char why[200];
-    bool can_speak = speech_available(why, sizeof(why));
-    if (!can_speak) {
-        char e[sizeof(why) * 6];
-        html_escape(why, e, sizeof(e));
-        off = appendf(buf, cap, off, "<div class=\"card wide\"><p class=\"hint\" style=\"color:var(--red)\">%s</p></div>", e);
-    }
+    bool can_speak = speech_available(NULL, 0);
     off = append_speech_line(buf, cap, off);
     off = append_hunt_cards(buf, cap, off, can_speak);
     if (hunt_follower(NULL, 0, NULL, 0)) return off;   /* its audio comes from the phone the hunt is set up on */
