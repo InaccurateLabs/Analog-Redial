@@ -366,7 +366,9 @@ void app_main(void)
      * own doc comment above. After ag1170_init() so line 1's SLIC (if
      * configured) has already claimed its GPIO before this might power it
      * back down/up. */
-    xTaskCreate(sd_line1_conflict_task, "sd_line1_guard", 3072, NULL, tskIDLE_PRIORITY + 1, NULL);
+    /* 2.5 KB: it used ~250 bytes on a bench board; the margin covers the I2C power switch and logs of
+     * the conflict branch, which a test doesn't reach. */
+    xTaskCreate(sd_line1_conflict_task, "sd_line1_guard", 2560, NULL, tskIDLE_PRIORITY + 1, NULL);
 
     /* Confirms this image is good, canceling CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE's
      * pending auto-revert -- everything that could plausibly fail to come up

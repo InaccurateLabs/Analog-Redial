@@ -104,7 +104,32 @@ static uint32_t s_results_seen;
 
 static void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
-static inline void wake_task(void) { if (s_task) xTaskNotifyGive(s_task); }
+static void coinboard_task(void *arg);
+
+/* The task starts only once it has something to do: at boot when a coin board is set up, else the
+ * first time it's woken (turned on in Settings, a test). Most boards have no coin board, and its idle
+ * task kept ~3.4 KB of memory on every one of them. */
+static void start_task(void)
+{
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    static bool started;
+    bool go = false;
+    portENTER_CRITICAL(&mux);
+    if (!started) { started = go = true; }
+    portEXIT_CRITICAL(&mux);
+    if (go && xTaskCreate(coinboard_task, "coinboard", 3072, NULL, configMAX_PRIORITIES - 6, &s_task) != pdPASS) {
+        ESP_LOGE(TAG, "task create failed");
+        portENTER_CRITICAL(&mux);
+        started = false;
+        portEXIT_CRITICAL(&mux);
+    }
+}
+
+static void wake_task(void)
+{
+    start_task();
+    if (s_task) xTaskNotifyGive(s_task);
+}
 
 /* ---- conversions ---- */
 
@@ -885,7 +910,5 @@ void coinboard_init(void)
     }
     ESP_LOGI(TAG, "coin board %s", s_cfg.enabled ? "enabled" : "not enabled");
 
-    BaseType_t ok = xTaskCreate(coinboard_task, "coinboard", 3072, NULL,
-                                configMAX_PRIORITIES - 6, &s_task);
-    if (ok != pdPASS) ESP_LOGE(TAG, "task create failed");
+    if (s_cfg.enabled) start_task();
 }

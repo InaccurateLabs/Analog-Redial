@@ -123,6 +123,27 @@ static void set_status(const char *fmt, ...)
     ESP_LOGI(TAG, "%s", msg);
 }
 
+static void autoupdate_task(void *arg);
+
+/* The 6 KB task starts only once it has something to do: at boot when automatic updates are on, else
+ * when they're turned on or Check now is pressed. Off is the default, and the idle task kept 6 KB on
+ * every board. Once started it stays (turning updates off again just makes it idle). */
+static void start_task(void)
+{
+    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+    static bool started;
+    bool go = false;
+    portENTER_CRITICAL(&mux);
+    if (!started) { started = go = true; }
+    portEXIT_CRITICAL(&mux);
+    if (go && xTaskCreate(autoupdate_task, "autoupd", 6144, NULL, tskIDLE_PRIORITY + 1, &s_task) != pdPASS) {
+        ESP_LOGE(TAG, "task create failed");
+        portENTER_CRITICAL(&mux);
+        started = false;
+        portEXIT_CRITICAL(&mux);
+    }
+}
+
 esp_err_t autoupdate_set(bool enabled, int hour)
 {
     if (hour < 0 || hour > 23) return ESP_ERR_INVALID_ARG;
@@ -139,12 +160,14 @@ esp_err_t autoupdate_set(bool enabled, int hour)
     s_done_day = -1;      /* a changed hour counts from now */
     s_tries = 0;
     ESP_LOGI(TAG, "automatic updates %s, at %02d:00", enabled ? "on" : "off", hour);
+    if (enabled) start_task();
     return ESP_OK;
 }
 
 void autoupdate_check_now(void)
 {
     s_now = true;
+    start_task();
     if (s_task) xTaskNotifyGive(s_task);
 }
 
@@ -604,6 +627,6 @@ void autoupdate_update_boot_run(void)
 void autoupdate_init(void)
 {
     load_cfg();
-    xTaskCreate(autoupdate_task, "autoupd", 6144, NULL, tskIDLE_PRIORITY + 1, &s_task);
+    if (s_cfg.enabled) start_task();
     if (s_cfg.enabled) ESP_LOGI(TAG, "automatic updates on, at %02d:00 local time", s_cfg.hour);
 }
