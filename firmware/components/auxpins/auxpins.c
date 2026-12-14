@@ -38,6 +38,11 @@ static esp_timer_handle_t  s_timer[AUXPINS_COUNT];
 
 static int slot_of(int gpio)
 {
+#ifdef BOARD_ETH_W5500
+    if (gpio == BOARD_EXP_BIT_SPARE0 + BOARD_ETH_RST_EXP_BIT) return -1;
+#endif
+#ifdef BOARD_ETH_W5500
+#endif
     for (int i = 0; i < AUXPINS_COUNT; i++) if (s_pins[i] == gpio) return i;
     return -1;
 }
@@ -45,7 +50,11 @@ static int slot_of(int gpio)
 size_t auxpins_list(int *out, size_t max)
 {
     size_t n = 0;
-    for (int i = 0; i < AUXPINS_COUNT && n < max; i++) out[n++] = s_pins[i];
+    for (int i = 0; i < AUXPINS_COUNT && n < max; i++) {
+#ifdef BOARD_ETH_W5500
+#endif
+        out[n++] = s_pins[i];
+    }
     return n;
 }
 

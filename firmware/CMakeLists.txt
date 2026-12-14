@@ -27,7 +27,7 @@ if(GIT_EXECUTABLE)
         ERROR_QUIET
     )
     if(GIT_VERSION_STRING)
-        file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" "${GIT_VERSION_STRING}")
+        file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" "w5500-${GIT_VERSION_STRING}")
     endif()
 endif()
 

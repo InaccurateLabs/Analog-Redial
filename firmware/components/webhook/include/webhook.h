@@ -39,6 +39,7 @@ void webhook_eventf(const char *event, int line, const char *fmt, ...)
  * block. NULL removes it. */
 typedef void (*webhook_tap_t)(const char *event, int line, const char *detail);
 void webhook_set_tap(webhook_tap_t tap);
+void webhook_set_tap2(webhook_tap_t tap);
 
 void webhook_url_get(char *out, size_t len);
 /* "" turns webhooks off. ESP_ERR_INVALID_ARG unless it starts with http://. */

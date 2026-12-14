@@ -9,9 +9,13 @@
 #pragma once
 
 #include "esp_err.h"
+#include "esp_netif_types.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+
+void      wifi_eth_mac_str(char *out, size_t len);
+int       wifi_eth_discover_peers(char *out, size_t len);
 
 #ifdef __cplusplus
 extern "C" {
@@ -103,6 +107,10 @@ bool        wifi_is_connected(void);
 void        wifi_check_link(void);
 /* A web send failed: within 2 minutes of power save ending, rejoin Wi-Fi. */
 void        wifi_link_send_failed(void);
+bool        wifi_eth_is_connected(void);
+void        wifi_get_active_ip_info(esp_ip4_addr_t *ip, esp_ip4_addr_t *netmask);
+void        wifi_eth_fallback_get(char *ip, size_t ip_len, char *mask, size_t mask_len, char *gw, size_t gw_len);
+esp_err_t   wifi_eth_fallback_set(const char *ip, const char *mask, const char *gw);
 int8_t      wifi_rssi(void);                       /* dBm; 0 if not connected */
 void        wifi_get_ip_str(char *buf, size_t buf_len); /* "0.0.0.0" if not connected */
 const char *wifi_get_ssid(void);                   /* configured SSID, "" if none */

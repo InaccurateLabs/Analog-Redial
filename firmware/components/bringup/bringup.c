@@ -1,5 +1,7 @@
 #include "weather.h"
 #include "bringup.h"
+#include "osc_bridge.h"
+#include "esp_app_desc.h"
 #include "board.h"
 #include "board_pins.h"
 #include "board_config.h"
@@ -39,6 +41,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_sleep.h"
 #include "soc/lp_aon_reg.h"
 #include "soc/soc.h"
 #include "argtable3/argtable3.h"
@@ -303,6 +306,8 @@ static int cmd_board_info(int argc, char **argv)
      * flash_board.py reads these to pick the right build before reflashing. */
     char recorded[16];
     board_type_recorded(recorded, sizeof(recorded));
+    const esp_app_desc_t *app = esp_app_get_description();
+    printf("build: %s (%s %s)\n", app->version, app->date, app->time);
     printf("pcb: %s\n", board_pcb_variant_name());
     printf("pcb_recorded: %s\n", recorded[0] ? recorded : "-");
     /* What the bus says, whatever this build is for: v6 has U6 at 0x38. */
@@ -316,11 +321,100 @@ static int cmd_board_info(int argc, char **argv)
     wifi_setup_ap_name(ap, sizeof(ap));
     wifi_live_hostname(host, sizeof(host));
     wifi_get_ip_str(ip, sizeof(ip));
+    printf("eth: %s\n", wifi_eth_is_connected() ? "connected (W5500)" : "disconnected");
     printf("wifi: %s\n", wifi_is_provisioning() ? "setup"
                          : wifi_is_connected() ? "connected" : "connecting");
     printf("setup_ap: %s\n", ap);
     printf("host: %s.local\n", host);
     printf("ip: %s\n", ip);
+    return 0;
+}
+
+static int cmd_eth_status(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    char ip[16];
+    wifi_get_ip_str(ip, sizeof(ip));
+    esp_ip4_addr_t aip = {0}, mask = {0};
+    wifi_get_active_ip_info(&aip, &mask);
+    printf("eth_connected: %s\n", wifi_eth_is_connected() ? "yes (W5500)" : "no");
+    printf("active_route: %s\n", wifi_eth_is_connected() ? "Ethernet (prio 100)" : "Wi-Fi (prio 50)");
+    printf("active_ip: %s (mask " IPSTR ")\n", ip, IP2STR(&mask));
+    char fb_ip[16], fb_mask[16], fb_gw[16];
+    wifi_eth_fallback_get(fb_ip, sizeof(fb_ip), fb_mask, sizeof(fb_mask), fb_gw, sizeof(fb_gw));
+    printf("dhcp_fallback: %s (mask %s, gw %s)\n", fb_ip, fb_mask, fb_gw);
+#ifdef BOARD_ETH_W5500
+    printf("pins: CS=GPIO%d INT=GPIO%d RST=U6.P%d (J10 pin 5)\n",
+           BOARD_ETH_CS, BOARD_ETH_INT, 4 + BOARD_ETH_RST_EXP_BIT);
+#endif
+    return 0;
+}
+
+static int cmd_osc_status(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    char ip[40], last_rx[64]; uint16_t tp = 0, lp = 0; uint32_t tx = 0, rx = 0;
+    osc_bridge_get_config(ip, sizeof(ip), &tp, &lp);
+    osc_bridge_stats(&tx, &rx, last_rx, sizeof(last_rx));
+    printf("osc_enabled: %s\n", osc_bridge_is_enabled() ? "yes" : "no");
+    printf("target: %s:%u\n", ip[0] ? ip : "(none)", (unsigned)tp);
+    printf("listen_port: %u\n", (unsigned)lp);
+    printf("packets: tx=%lu rx=%lu (last_rx='%s')\n", (unsigned long)tx, (unsigned long)rx, last_rx[0] ? last_rx : "-");
+    printf("RX addresses: /phone/<line>/ring <0|1>, /phone/<line>/play <wav>, /phone/<line>/tone <dialtone|ringback|busy|stop>, /phone/<line>/stop, /phone/j10/<0..2> <0|1>\n");
+    return 0;
+}
+
+static int cmd_osc_set(int argc, char **argv)
+{
+    if (argc < 2) { printf("Usage: osc_set <td_ip> <td_port> [listen_port] | osc_set listen [port] | osc_set off\n"); return 1; }
+    if (!strcmp(argv[1], "off")) { osc_bridge_disable(); printf("OSC bridge disabled\n"); return 0; }
+    if (!strcmp(argv[1], "listen")) {
+        uint16_t lp = argc > 2 ? (uint16_t)atoi(argv[2]) : 8000;
+        osc_bridge_set("", 9000, lp);
+        printf("OSC bridge listening on UDP :%u (outbound target cleared)\n", (unsigned)lp);
+        return 0;
+    }
+    if (argc < 3) { printf("Usage: osc_set <td_ip> <td_port> [listen_port]\n"); return 1; }
+    uint16_t tp = (uint16_t)atoi(argv[2]);
+    uint16_t lp = argc > 3 ? (uint16_t)atoi(argv[3]) : 8000;
+    osc_bridge_set(argv[1], tp, lp);
+    printf("OSC bridge enabled: TX -> %s:%u, RX <- UDP :%u\n", argv[1], (unsigned)tp, (unsigned)lp);
+    return 0;
+}
+
+static int cmd_osc_test(int argc, char **argv)
+{
+    const char *ev = argc > 1 ? argv[1] : "test";
+    int line = argc > 2 ? atoi(argv[2]) : 0;
+    const char *det = argc > 3 ? argv[3] : "hello_td";
+    if (!osc_bridge_is_enabled()) { printf("OSC bridge is off -- enable first with: osc_set <td_ip> <td_port>\n"); return 1; }
+    osc_bridge_send_event(ev, line, det);
+    printf("Sent test OSC /phone/%d/%s '%s'\n", line, ev, det);
+    return 0;
+}
+
+static int cmd_eth_fallback(int argc, char **argv)
+{
+    if (argc == 1) {
+        char ip[16], mask[16], gw[16];
+        wifi_eth_fallback_get(ip, sizeof(ip), mask, sizeof(mask), gw, sizeof(gw));
+        printf("Ethernet static fallback (after 30s DHCP timeout): %s (mask %s, gw %s)\n", ip, mask, gw);
+        printf("Usage: eth_fallback <ip> [netmask] [gateway] | eth_fallback reset\n");
+        return 0;
+    }
+    if (strcmp(argv[1], "reset") == 0) {
+        wifi_eth_fallback_set(NULL, NULL, NULL);
+        printf("Ethernet static fallback reset to default (10.0.0.2 / 255.255.255.0 / 10.0.0.1)\n");
+        return 0;
+    }
+    esp_err_t err = wifi_eth_fallback_set(argv[1], argc > 2 ? argv[2] : NULL, argc > 3 ? argv[3] : NULL);
+    if (err != ESP_OK) {
+        printf("Invalid IP/mask/gateway (%s)\n", esp_err_to_name(err));
+        return 1;
+    }
+    char ip[16], mask[16], gw[16];
+    wifi_eth_fallback_get(ip, sizeof(ip), mask, sizeof(mask), gw, sizeof(gw));
+    printf("Saved Ethernet static fallback: %s (mask %s, gw %s)\n", ip, mask, gw);
     return 0;
 }
 
@@ -890,6 +984,19 @@ static int cmd_reboot(int argc, char **argv)
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
+    return 0;
+}
+
+static int cmd_shutdown(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    printf("shutting down (press RESET or power-cycle to wake)...\n");
+    fflush(stdout);
+    ag1170_set_power(0, false);
+    ag1170_set_power(1, false);
+    esp_wifi_stop();
+    vTaskDelay(pdMS_TO_TICKS(150));
+    esp_deep_sleep_start();
     return 0;
 }
 
@@ -1955,17 +2062,39 @@ static int cmd_weather(int argc, char **argv)
     printf("voice pack: %s, %u of %u bytes%s %s\n", PS[st.pack], (unsigned)st.pack_done, (unsigned)st.pack_bytes,
            st.pack_on_sd ? " (microSD)" : "", st.pack_msg);
     if (st.fetched) {
-        struct tm lt;
-        char when[32];
-        localtime_r(&st.fetched, &lt);
-        strftime(when, sizeof(when), "%a %H:%M", &lt);
-        printf("forecast from %s %s\n", when, st.fetch_msg);
+        if (st.fetched > 1700000000) {
+            struct tm lt;
+            char when[48];
+            localtime_r(&st.fetched, &lt);
+            strftime(when, sizeof(when), "%a %d %b %Y %H:%M", &lt);
+            printf("forecast from %s %s\n", when, st.fetch_msg);
+        } else {
+            printf("forecast %s\n", st.fetch_msg);
+        }
     } else {
         printf("no forecast %s\n", st.fetch_msg);
     }
     char text[512];
     weather_report_text(text, sizeof(text));
     printf("says: %s\n", text);
+    return 0;
+}
+
+static int cmd_time(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    time_t now = time(NULL);
+    if (now <= 1700000000) {
+        printf("time: unsynced (waiting for NTP)\n");
+        return 0;
+    }
+    struct tm lt, ut;
+    char lbuf[64], ubuf[64];
+    localtime_r(&now, &lt);
+    gmtime_r(&now, &ut);
+    strftime(lbuf, sizeof(lbuf), "%a %d %b %Y %H:%M:%S %Z", &lt);
+    strftime(ubuf, sizeof(ubuf), "%Y-%m-%d %H:%M:%S UTC", &ut);
+    printf("local: %s\nutc:   %s\nepoch: %lld\n", lbuf, ubuf, (long long)now);
     return 0;
 }
 
@@ -3324,6 +3453,11 @@ void bringup_console_start(void)
     register_cmd("help", "This list", cmd_help);
 
     register_cmd("board_info", "Print detected board type and pin map", cmd_board_info);
+    register_cmd("eth_status", "Print W5500 Ethernet link, route priority, and IP status", cmd_eth_status);
+    register_cmd("eth_fallback", "Show or set Ethernet 30s DHCP-timeout fallback IP: eth_fallback <ip> [mask] [gw]", cmd_eth_fallback);
+    register_cmd("osc_status", "Print 2-way TouchDesigner UDP/OSC status, counters, and address map", cmd_osc_status);
+    register_cmd("osc_set", "Configure 2-way TouchDesigner UDP/OSC: osc_set <td_ip> <td_port> [listen_port] | listen [port] | off", cmd_osc_set);
+    register_cmd("osc_test", "Send a test OSC packet to TouchDesigner: osc_test [event] [line] [detail]", cmd_osc_test);
 #if BOARD_LINE1_ON_EXPANDER
     register_cmd("line_exp", "Line 1 I/O expander's state; 'line_exp detect': is line 1's SLIC fitted?", cmd_line_exp);
     register_cmd("v6check", "Check v6's own parts (codec, U6, line 1 SLIC, coin board): v6check [j10]", cmd_v6check);
@@ -3369,6 +3503,7 @@ void bringup_console_start(void)
     register_cmd("loopback", "Mic->speaker: loopback [line] [0|1]", cmd_loopback);
     register_cmd("capture", "RX level meter, both lines simultaneously: capture [ms]", cmd_capture);
     register_cmd("reboot", "Software restart of the ESP32 (keeps the monitor attached)", cmd_reboot);
+    register_cmd("shutdown", "Power down SLICs/Wi-Fi and enter deep sleep (press RESET or power-cycle to wake)", cmd_shutdown);
     register_cmd("download", "Reboot into the ROM bootloader for flashing (quiets audio/SLIC first; power-cycle when done)", cmd_download);
     register_cmd("fx", "Voice effect for diagnostics: fx <line> <0-7> [both] (see usage)", cmd_fx);
     register_cmd("fxtest", "Deterministic voice-effect check: a pure tone through each effect, spectrum out: fxtest [Hz] [line]", cmd_fxtest);
@@ -3393,6 +3528,7 @@ void bringup_console_start(void)
     register_cmd("dtmfbench", "Time the DTMF detector per 10 ms audio frame", cmd_dtmfbench);
     register_cmd("tonemon", "Watch DTMF (touch-tone) digits + timing: tonemon [secs] [line]", cmd_tonemon);
     register_cmd("weather", "Weather report: weather [fetch | install [base_url] | remove | play <line>] -- no arg shows the settings, voice pack and forecast", cmd_weather);
+    register_cmd("time", "Print current NTP-synced local and UTC date/time", cmd_time);
     register_cmd("btcall", "Bluetooth phone call: btcall [accept|reject|end] -- no arg shows call state and caller ID", cmd_btcall);
     register_cmd("power", "Low-power idle state (the console, unlike the web UI, doesn't wake the board)", cmd_power);
     register_cmd("selftest", "Guided hardware bring-up check: selftest | action <id> | stimulus <id> | answer <id> <0|1> | save | history -- results stored on this board", cmd_selftest);

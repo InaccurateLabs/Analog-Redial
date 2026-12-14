@@ -133,7 +133,14 @@
  * yet drawn". Confirm this actually reads a real card-detect signal (not
  * floating) during bring-up before trusting it, same as every other pin
  * on a first-fabrication board. */
+#if CONFIG_BOARD_TYPE_SMD6
+#define BOARD_ETH_W5500       1
+#define BOARD_ETH_CS          GPIO_NUM_15
+#define BOARD_ETH_INT         GPIO_NUM_NC
+#define BOARD_ETH_RST_EXP_BIT 3
+#else
 #define BOARD_SD_CD       GPIO_NUM_3
+#endif
 
 #define BOARD_PD_LEVEL_RUN        0
 #define BOARD_PD_LEVEL_POWERDOWN  1
@@ -153,8 +160,7 @@
  * already use for these same shared pads. Not part of bt_companion's normal
  * runtime path -- dualphone's bench BM64 wiring ties MFB to VCC with a
  * fixed resistor instead and has no GPIO control over any of these three. */
-#if CONFIG_BOARD_TYPE_SMD5 || \
-    CONFIG_BOARD_TYPE_SMD6
+#if (CONFIG_BOARD_TYPE_SMD5 || CONFIG_BOARD_TYPE_SMD6) && !defined(BOARD_ETH_W5500)
 /* SMD5 gives MFB a pin of its own on the expanded J12 header: GPIO15, the
  * only genuinely spare pin on this pin map (GPIO8 drives the DevKit's RGB
  * LED, GPIO9 is the download-mode strap -- MFB's pull-down there would boot

@@ -40,6 +40,8 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_sleep.h"
+#include "esp_wifi.h"
 #include "esp_heap_caps.h"
 #include "esp_flash.h"
 #include "esp_partition.h"
@@ -63,6 +65,7 @@
 #include <math.h>
 #include "webauth.h"
 #include "webhook.h"
+#include "osc_bridge.h"
 #include "mqtt_ha.h"
 #include "payphone.h"
 #include "payphone_types.h"
@@ -541,6 +544,17 @@ static cJSON *build_status_json(void)
     cJSON_AddStringToObject(root, "fw_version", esp_app_get_description()->version);
     cJSON_AddStringToObject(root, "board_image", BOARD_IMAGE_ID); /* "smd4/16MB": which firmware file fits this board */
 
+    cJSON_AddBoolToObject(root, "eth_connected", wifi_eth_is_connected());
+    {
+        char oip[40]; uint16_t otp = 0, olp = 0; uint32_t otx = 0, orx = 0;
+        osc_bridge_get_config(oip, sizeof(oip), &otp, &olp);
+        osc_bridge_stats(&otx, &orx, NULL, 0);
+        cJSON_AddBoolToObject(root, "osc_enabled", osc_bridge_is_enabled());
+        cJSON_AddStringToObject(root, "osc_target", oip);
+        cJSON_AddNumberToObject(root, "osc_listen_port", olp);
+        cJSON_AddNumberToObject(root, "osc_tx", otx);
+        cJSON_AddNumberToObject(root, "osc_rx", orx);
+    }
     cJSON_AddBoolToObject(root, "wifi_connected", wifi_is_connected());
     cJSON_AddStringToObject(root, "wifi_ssid", wifi_get_ssid());
     cJSON_AddStringToObject(root, "wifi_ip", ip);
@@ -1251,7 +1265,12 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
     off = appendf(buf, cap, off,
         "</select></form>"
         "<button type=\"button\" id=\"themebtn\" class=\"themebtn\" onclick=\"rdTheme()\">"
-        "\xe2\x97\x90 Auto</button></nav></header><div class=\"hazards\">");
+        "\xe2\x97\x90 Auto</button>"
+        "<form method=\"POST\" action=\"/reboot\" style=\"display:inline;margin:0\" onsubmit=\"return confirm('Reboot the board now?')\">"
+        "<button type=\"submit\" class=\"themebtn\" title=\"Restart ESP32\">Reboot</button></form>"
+        "<form method=\"POST\" action=\"/shutdown\" style=\"display:inline;margin:0\" onsubmit=\"return confirm('Shut down SLICs/radios and enter deep sleep? Press RESET or power-cycle to wake.')\">"
+        "<button type=\"submit\" class=\"themebtn\" style=\"border-color:var(--danger,#b83a2d);color:var(--danger,#b83a2d)\" title=\"Power down into deep sleep\">Shutdown</button></form>"
+        "</nav></header><div class=\"hazards\">");
 
     /* Shown on every page (this function is every page's shared head) --
      * see board_sd_line1_conflict()'s own doc comment (board.h) for why
@@ -1324,6 +1343,19 @@ static void reboot_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(1500)); /* let the HTTP response flush first */
     esp_restart();
+}
+
+static esp_err_t send_reboot_page(httpd_req_t *req, const char *title, const char *body_html, bool reboot);
+
+static void shutdown_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(1500)); /* let the HTTP response flush first */
+    ag1170_set_power(0, false);
+    ag1170_set_power(1, false);
+    esp_wifi_stop();
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_deep_sleep_start();
 }
 
 /* Shared by both SSID pickers (the captive setup page and Settings ->
@@ -1746,21 +1778,49 @@ static esp_err_t index_handler(httpd_req_t *req)
          * child to sit flush right) -- moved here since it's the same
          * information the System card already shows underneath. */
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s%s%s</span></div>"
-        "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s, %d dBm (%s)</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">Ethernet</span><span>%s</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">OSC (TouchDesigner)</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">Build</span><span>%s (%s %s)</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%lld s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s / %s%s</span></div>"
         "</div>",
         i18n_str("status.system.title", "System"),
         i18n_str("status.system.connection", "Connection"),
-        wifi_is_connected() ? i18n_str("status.system.connected", "connected")
-                             : i18n_str("status.system.disconnected", "disconnected"),
-        wifi_is_connected() ? " \xc2\xb7 " : "", wifi_is_connected() ? ip : "",
+        wifi_eth_is_connected() ? "Ethernet (W5500)"
+            : wifi_is_connected() ? i18n_str("status.system.connected", "connected")
+                                  : i18n_str("status.system.disconnected", "disconnected"),
+        (wifi_eth_is_connected() || wifi_is_connected()) ? " \xc2\xb7 " : "",
+        (wifi_eth_is_connected() || wifi_is_connected()) ? ip : "",
+        wifi_eth_is_connected() ? "connected (W5500)" : "disconnected",
+        ({
+            static char obuf[128];
+            if (!osc_bridge_is_enabled()) snprintf(obuf, sizeof(obuf), "off");
+            else {
+                char oip[40]; uint16_t otp = 0, olp = 0; uint32_t otx = 0, orx = 0;
+                osc_bridge_get_config(oip, sizeof(oip), &otp, &olp);
+                osc_bridge_stats(&otx, &orx, NULL, 0);
+                if (oip[0]) snprintf(obuf, sizeof(obuf), "%s:%u (rx :%u) &middot; tx %lu / rx %lu", oip, (unsigned)otp, (unsigned)olp, (unsigned long)otx, (unsigned long)orx);
+                else snprintf(obuf, sizeof(obuf), "listening :%u &middot; rx %lu", (unsigned)olp, (unsigned long)orx);
+            }
+            obuf;
+        }),
         i18n_str("status.system.wifi", "WiFi"),
-        wifi_get_ssid()[0] ? ssid_esc : i18n_str("status.system.not_configured", "(not configured)"),
-        wifi_rssi(), wifi_signal_label(wifi_rssi()),
+        ({
+            static char wbuf[256];
+            if (wifi_eth_is_connected()) {
+                snprintf(wbuf, sizeof(wbuf), "off (Ethernet active)");
+            } else {
+                snprintf(wbuf, sizeof(wbuf), "%s, %d dBm (%s)",
+                         wifi_get_ssid()[0] ? ssid_esc : i18n_str("status.system.not_configured", "(not configured)"),
+                         wifi_rssi(), wifi_signal_label(wifi_rssi()));
+            }
+            wbuf;
+        }),
         i18n_str("status.system.ip", "IP"), ip,
+        esp_app_get_description()->version, esp_app_get_description()->date, esp_app_get_description()->time,
         i18n_str("status.system.uptime", "Uptime"), (long long)uptime_s,
         i18n_str("status.system.free_heap", "Free heap"),
         fmt_bytes(esp_get_free_heap_size(), hb, sizeof(hb)),
@@ -2256,7 +2316,11 @@ static int append_general_tab(char *buf, size_t cap, int off)
         boardname_hint);
 
     char ssid[33];
-    strncpy(ssid, wifi_get_ssid(), sizeof(ssid) - 1);
+    if (wifi_eth_is_connected()) {
+        strncpy(ssid, "off (Ethernet active)", sizeof(ssid) - 1);
+    } else {
+        strncpy(ssid, wifi_get_ssid(), sizeof(ssid) - 1);
+    }
     ssid[sizeof(ssid) - 1] = '\0';
     char ssid_esc[sizeof(ssid) * 6]; /* SSIDs may legitimately contain & < " ' */
     html_escape(ssid, ssid_esc, sizeof(ssid_esc));
@@ -2271,7 +2335,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
         for (int i = 0; i < nk && o < (int)sizeof(saved_rows) - 280; i++) {
             char esc[66];
             html_escape(known[i].ssid, esc, sizeof(esc));
-            bool active = strcmp(known[i].ssid, ssid) == 0;
+            bool active = !wifi_eth_is_connected() && strcmp(known[i].ssid, ssid) == 0;
             o += snprintf(saved_rows + o, sizeof(saved_rows) - o,
                 "<tr><td>%s%s%s</td><td>%s</td><td>"
                 "<form method=\"POST\" action=\"/wifi_forget\" style=\"display:inline\">"
@@ -5686,6 +5750,77 @@ static esp_err_t autoupdate_set_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=hardware#autoupdate");
 }
 
+static esp_err_t eth_fallback_handler(httpd_req_t *req)
+{
+    char body[160], action[16] = {0}, ip[24] = {0}, mask[24] = {0}, gw[24] = {0};
+    READ_FORM_OR_RETURN(req, body);
+    form_field(body, "action", action, sizeof(action));
+    if (strcmp(action, "reset") == 0) {
+        wifi_eth_fallback_set("", "", "");
+    } else {
+        form_field(body, "ip", ip, sizeof(ip));
+        form_field(body, "mask", mask, sizeof(mask));
+        form_field(body, "gw", gw, sizeof(gw));
+        if (wifi_eth_fallback_set(ip, mask, gw) != ESP_OK) {
+            return redirect_to(req, "/settings?tab=hardware&err=eth_ip#ethernet");
+        }
+    }
+    return redirect_to(req, "/settings?tab=hardware#ethernet");
+}
+
+static esp_err_t reboot_handler(httpd_req_t *req)
+{
+    return send_reboot_page(req, "Rebooting\xe2\x80\xa6",
+        "<p>The board is restarting. This page will reload automatically in a few seconds.</p>"
+        "<script>setTimeout(function(){location.href='/';},6000);</script>", true);
+}
+
+static esp_err_t shutdown_handler(httpd_req_t *req)
+{
+    esp_err_t r = send_reboot_page(req, "Shutting down\xe2\x80\xa6",
+        "<p>SLICs and radios are powering down into deep sleep. Press <b>RESET</b> or power-cycle the board to wake it back up.</p>",
+        false);
+    xTaskCreate(shutdown_task, "shutdown", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
+    return r;
+}
+
+static esp_err_t osc_set_handler(httpd_req_t *req)
+{
+    char body[200], action[16] = {0}, ip[48] = {0}, tport[12] = {0}, lport[12] = {0};
+    READ_FORM_OR_RETURN(req, body);
+    form_field(body, "action", action, sizeof(action));
+    if (strcmp(action, "disable") == 0) {
+        osc_bridge_disable();
+    } else {
+        form_field(body, "ip", ip, sizeof(ip));
+        form_field(body, "tport", tport, sizeof(tport));
+        form_field(body, "lport", lport, sizeof(lport));
+        uint16_t tp = tport[0] ? (uint16_t)atoi(tport) : 9000;
+        uint16_t lp = lport[0] ? (uint16_t)atoi(lport) : 8000;
+        if (osc_bridge_set(ip, tp, lp) != ESP_OK) {
+            return redirect_to(req, "/settings?tab=hardware&err=osc#osc");
+        }
+    }
+    return redirect_to(req, "/settings?tab=hardware#osc");
+}
+
+static esp_err_t osc_test_handler(httpd_req_t *req)
+{
+    char body[160], ev[32] = {0}, line_s[8] = {0}, det[64] = {0};
+    READ_FORM_OR_RETURN(req, body);
+    form_field(body, "event", ev, sizeof(ev));
+    form_field(body, "line", line_s, sizeof(line_s));
+    form_field(body, "detail", det, sizeof(det));
+    const char *e = ev[0] ? ev : "test";
+    int line = line_s[0] ? atoi(line_s) : 0;
+    const char *d = det[0] ? det : "hello_td";
+    if (!osc_bridge_is_enabled()) {
+        return redirect_to(req, "/settings?tab=hardware&err=osc_off#osc");
+    }
+    osc_bridge_send_event(e, line, d);
+    return redirect_to(req, "/settings?tab=hardware#osc");
+}
+
 static int append_firmware_card(char *buf, size_t cap, int off)
 {
     const esp_app_desc_t *app = esp_app_get_description();
@@ -5971,6 +6106,78 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
                  "Status</a> page."));
     off = appendf(buf, cap, off, "</div>");
 
+#ifdef BOARD_ETH_W5500
+    {
+        char eth_ip[20] = "", eth_mac[24] = "", fb_ip[20] = "", fb_mask[20] = "", fb_gw[20] = "", peers[256] = "";
+        wifi_get_ip_str(eth_ip, sizeof(eth_ip));
+        wifi_eth_mac_str(eth_mac, sizeof(eth_mac));
+        wifi_eth_fallback_get(fb_ip, sizeof(fb_ip), fb_mask, sizeof(fb_mask), fb_gw, sizeof(fb_gw));
+        int n_peers = wifi_eth_discover_peers(peers, sizeof(peers));
+        char peers_esc[320];
+        html_escape(n_peers > 0 ? peers : "none detected on LAN", peers_esc, sizeof(peers_esc));
+        off = appendf(buf, cap, off,
+            "<div class=\"card\" id=\"ethernet\"><h2>Ethernet (W5500)</h2>"
+            "<div class=\"statusrow\"><span class=\"label\">Link / Route</span><span>%s%s%s</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Ethernet MAC</span><span><code>%s</code></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">SPI Pins</span><span><code>CS=GPIO%d &middot; INT=polling (2 ms) &middot; RST=U6.P%d</code></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Discovered Peers (mDNS)</span><span>%s</span></div>"
+            "<form method=\"POST\" action=\"/eth_fallback\" class=\"settings-form\">"
+            "<label>DHCP Timeout Fallback IP (30 s) <input name=\"ip\" value=\"%s\" placeholder=\"10.0.0.148\" required></label>"
+            "<label>Subnet Mask <input name=\"mask\" value=\"%s\" placeholder=\"255.255.255.0\"></label>"
+            "<label>Gateway <input name=\"gw\" value=\"%s\" placeholder=\"10.0.0.1\"></label>"
+            "<div class=\"toolbar sub\">"
+            "<button type=\"submit\" class=\"primary\">Save Fallback IP</button> "
+            "<button type=\"submit\" name=\"action\" value=\"reset\">Use MAC Default (10.0.0.x)</button>"
+            "</div></form>"
+            "<p class=\"hint\">Uses DHCP first; if no DHCP server responds within 30 s (direct cable or isolated switch), "
+            "assigns a collision-free IP on <code>10.0.0.0/24</code> derived from the last MAC byte and advertises via mDNS (<code>.local</code>).</p>"
+            "</div>",
+            wifi_eth_is_connected() ? "Connected (prio 100)" : "Disconnected (Wi-Fi fallback)",
+            wifi_eth_is_connected() ? " &middot; " : "",
+            wifi_eth_is_connected() ? eth_ip : "",
+            eth_mac,
+            BOARD_ETH_CS, 4 + BOARD_ETH_RST_EXP_BIT,
+            peers_esc,
+            fb_ip, fb_mask, fb_gw);
+    }
+#endif
+    {
+        char oip[40] = "", last_rx[64] = "", oip_esc[96] = "", lrx_esc[128] = "";
+        uint16_t otp = 9000, olp = 8000;
+        uint32_t otx = 0, orx = 0;
+        bool oen = osc_bridge_is_enabled();
+        osc_bridge_get_config(oip, sizeof(oip), &otp, &olp);
+        osc_bridge_stats(&otx, &orx, last_rx, sizeof(last_rx));
+        html_escape(oip, oip_esc, sizeof(oip_esc));
+        html_escape(last_rx[0] ? last_rx : "-", lrx_esc, sizeof(lrx_esc));
+        off = appendf(buf, cap, off,
+            "<div class=\"card\" id=\"osc\"><h2>TouchDesigner UDP / OSC</h2>"
+            "<div class=\"statusrow\"><span class=\"label\">Bridge Status</span><span>%s</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Packets (TX / RX)</span><span>%lu / %lu (last RX: <code>%s</code>)</span></div>"
+            "<form method=\"POST\" action=\"/osc_set\" class=\"settings-form\">"
+            "<label>TouchDesigner Target IP <input name=\"ip\" value=\"%s\" placeholder=\"192.168.1.50 (blank = listen only)\"></label>"
+            "<label>Target UDP Port (TX) <input name=\"tport\" type=\"number\" min=\"1\" max=\"65535\" value=\"%u\"></label>"
+            "<label>Listen UDP Port (RX) <input name=\"lport\" type=\"number\" min=\"1\" max=\"65535\" value=\"%u\"></label>"
+            "<div class=\"toolbar sub\">"
+            "<button type=\"submit\" name=\"action\" value=\"enable\" class=\"primary\">%s</button> "
+            "<button type=\"submit\" name=\"action\" value=\"disable\"%s>Disable OSC</button>"
+            "</div></form>"
+            "<form method=\"POST\" action=\"/osc_test\" class=\"settings-form\" style=\"margin-top:14px;padding-top:12px;border-top:1px solid var(--border)\">"
+            "<label>Test Event Name <input name=\"event\" value=\"test\" placeholder=\"test, offhook, digit, ring\"></label>"
+            "<label>Line <select name=\"line\"><option value=\"0\">Line 0</option><option value=\"1\">Line 1</option></select></label>"
+            "<label>Detail Payload <input name=\"detail\" value=\"hello_td\" placeholder=\"hello_td\"></label>"
+            "<div class=\"toolbar sub\">"
+            "<button type=\"submit\"%s>Send Test OSC Packet</button>"
+            "</div></form>"
+            "<p class=\"hint\">Sends <code>/phone/&lt;line&gt;/&lt;event&gt;</code> over UDP and listens for <code>/phone/&lt;line&gt;/ring</code>, <code>/play</code>, <code>/tone</code>, <code>/stop</code>, and <code>/phone/j10/&lt;0..2&gt;</code>.</p>"
+            "</div>",
+            oen ? "Enabled" : "Disabled",
+            (unsigned long)otx, (unsigned long)orx, lrx_esc,
+            oip_esc, (unsigned)(otp ? otp : 9000), (unsigned)(olp ? olp : 8000),
+            oen ? "Save &amp; Update OSC" : "Enable OSC",
+            oen ? "" : " disabled",
+            oen ? "" : " disabled");
+    }
     off = append_firmware_card(buf, cap, off);
 
     idle_power_cfg_t ip = idle_power_get();
@@ -14469,6 +14676,11 @@ esp_err_t webui_start(void)
         { .uri = "/wifi_ap_lock",           .method = HTTP_POST, .handler = wifi_ap_lock_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
+        { .uri = "/eth_fallback",           .method = HTTP_POST, .handler = eth_fallback_handler },
+        { .uri = "/reboot",                 .method = HTTP_POST, .handler = reboot_handler },
+        { .uri = "/shutdown",               .method = HTTP_POST, .handler = shutdown_handler },
+        { .uri = "/osc_set",                .method = HTTP_POST, .handler = osc_set_handler },
+        { .uri = "/osc_test",               .method = HTTP_POST, .handler = osc_test_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },
         { .uri = "/api/prompt_requests",    .method = HTTP_GET,  .handler = prompt_requests_json_handler },

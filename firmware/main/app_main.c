@@ -38,6 +38,7 @@
 #include "webui.h"
 #include "webauth.h"
 #include "webhook.h"
+#include "osc_bridge.h"
 #include "mqtt_ha.h"
 #include "bringup.h"
 #include "esp_log.h"
@@ -293,6 +294,15 @@ void app_main(void)
      * so just warn and carry on. wifi_init() drives the LED itself from
      * here (connecting/connected); storage/webui failures are rarer and not
      * worth their own LED state, so just force ERROR directly. */
+    if (board_hw_config_get().has_microsd) {
+        /* Mount microSD before wifi_init() so SDSPI completes its 400 kHz -> 20 MHz
+         * bus setup before W5500 Ethernet claims its SPI2_HOST device handle. */
+        if ((err = sdcard_init()) != ESP_OK) {
+            ESP_LOGW(TAG, "sdcard_init failed: %s (insert a FAT-formatted card, then 'sd_test')",
+                     esp_err_to_name(err));
+        }
+        sdcard_hotplug_start();
+    }
     if ((err = wifi_init()) != ESP_OK) {
         ESP_LOGW(TAG, "wifi_init failed: %s", esp_err_to_name(err));
         board_led_set_state(BOARD_LED_ERROR);
@@ -308,23 +318,9 @@ void app_main(void)
     phrases_init();   /* after storage and the dial plan (telephony_start): texts in files, codes in the dial plan */
     hunt_init();
     hunt_set_ring_handler(telephony_ring_clip);
-    if (board_hw_config_get().has_microsd) {
-        /* microSD configured (line 2 traded for the SD card, board.h): mount
-         * it here so the boot log shows whether the card actually came up.
-         * Non-fatal -- sdcard_init() itself no-ops harmlessly if this board
-         * isn't actually configured for SD. */
-        if ((err = sdcard_init()) != ESP_OK) {
-            ESP_LOGW(TAG, "sdcard_init failed: %s (insert a FAT-formatted card, then 'sd_test')",
-                     esp_err_to_name(err));
-        }
-        /* Picks up a card inserted/removed after this point -- sdcard_init()
-         * above only ever runs this once, at boot. No-op on boards with no
-         * card-detect pin to watch (see sdcard_hotplug_start()'s own doc
-         * comment). */
-        sdcard_hotplug_start();
-    }
     webauth_init();
     webhook_init();
+    osc_bridge_init();
     mqtt_ha_init();
     if (esp_reset_reason() == ESP_RST_BROWNOUT) {
         /* Tell Home Assistant & co. once the network has had time to come

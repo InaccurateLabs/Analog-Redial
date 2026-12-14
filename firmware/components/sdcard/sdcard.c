@@ -74,6 +74,24 @@ static bool s_needs_format;
 
 bool sdcard_needs_format(void) { return s_needs_format; }
 
+esp_err_t sdcard_ensure_spi_bus(void)
+{
+    static bool s_bus_ready;
+    if (s_bus_ready) return ESP_OK;
+    spi_bus_config_t bus = {
+        .mosi_io_num = BOARD_SD_MOSI,
+        .miso_io_num = BOARD_SD_MISO,
+        .sclk_io_num = BOARD_SD_SCLK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = 4000,
+    };
+    esp_err_t err = spi_bus_initialize(SPI2_HOST, &bus, SDSPI_DEFAULT_DMA);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
+    s_bus_ready = true;
+    return ESP_OK;
+}
+
 static esp_err_t do_mount(bool format_if_failed)
 {
     /* microSD is a runtime board config now (board.h), not a separate
@@ -103,27 +121,8 @@ static esp_err_t do_mount(bool format_if_failed)
      * card that had failed at 40MHz -- do not re-enable HIGHSPEED without
      * re-testing on real hardware, not just a clean build. */
 
-    spi_bus_config_t bus = {
-        .mosi_io_num = BOARD_SD_MOSI,
-        .miso_io_num = BOARD_SD_MISO,
-        .sclk_io_num = BOARD_SD_SCLK,
-        .quadwp_io_num = -1,
-        .quadhd_io_num = -1,
-        .max_transfer_sz = 4000,
-    };
-    /* The bus is brought up once and kept (it's never freed): a card pulled
-     * and reinserted must not call this again, or ESP-IDF logs an error for
-     * "already initialized" on every remount. */
-    static bool s_bus_ready;
-    esp_err_t err = ESP_OK;
-    if (!s_bus_ready) {
-        err = spi_bus_initialize(host.slot, &bus, SDSPI_DEFAULT_DMA);
-        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) { /* INVALID_STATE = already init */
-            ESP_LOGE(TAG, "spi_bus_initialize failed: %s", esp_err_to_name(err));
-            return err;
-        }
-        s_bus_ready = true;
-    }
+    esp_err_t err = sdcard_ensure_spi_bus();
+    if (err != ESP_OK) return err;
 
     sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
     dev.gpio_cs  = BOARD_SD_CS;

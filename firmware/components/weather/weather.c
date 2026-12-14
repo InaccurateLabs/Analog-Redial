@@ -68,6 +68,7 @@ typedef struct {
 
 static portMUX_TYPE  s_lock = portMUX_INITIALIZER_UNLOCKED;
 static weather_cfg_t s_cfg = { .parts = WEATHER_PART_NOW | WEATHER_PART_TODAY | WEATHER_PART_TOMORROW };
+static const char *cond(int code);
 static forecast_t    s_fc;
 static weather_status_t s_st;
 static volatile bool s_task_running, s_want_install, s_want_fetch;
@@ -421,6 +422,9 @@ static const char *fetch(void)
         snprintf(e, sizeof(e), status ? "Open-Meteo answered HTTP %d" : "couldn't reach Open-Meteo", status);
         return e;
     }
+    for (int i = 0; i < 15 && time(NULL) <= 1700000000; i++) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
     cJSON *j = cJSON_Parse(body);
     free(body);
     cJSON *cur = cJSON_GetObjectItem(j, "current"), *daily = cJSON_GetObjectItem(j, "daily");
@@ -448,8 +452,19 @@ static const char *fetch(void)
     taskENTER_CRITICAL(&s_lock);
     s_fc = f;
     taskEXIT_CRITICAL(&s_lock);
-    ESP_LOGI(TAG, "forecast: now %d (code %d), today %d/%d %d%%, tomorrow %d/%d %d%%", f.cur_temp, f.cur_code,
-             f.day[0].hi, f.day[0].lo, f.day[0].pop, f.day[1].hi, f.day[1].lo, f.day[1].pop);
+    const char *u = f.celsius ? "C" : "F";
+    const char *cw = cond(f.cur_code);
+    if (strncmp(cw, "c_", 2) == 0) cw += 2;
+    char ts[48] = "";
+    time_t now = time(NULL);
+    if (now > 1700000000) {
+        struct tm lt;
+        localtime_r(&now, &lt);
+        strftime(ts, sizeof(ts), " (%a %d %b %Y %H:%M:%S)", &lt);
+    }
+    ESP_LOGI(TAG, "forecast%s: now %d%s (%s, code %d), today %d/%d%s %d%%, tomorrow %d/%d%s %d%%",
+             ts, f.cur_temp, u, cw, f.cur_code, f.day[0].hi, f.day[0].lo, u, f.day[0].pop,
+             f.day[1].hi, f.day[1].lo, u, f.day[1].pop);
     return NULL;
 }
 
@@ -737,8 +752,13 @@ size_t weather_report_text(char *buf, size_t cap)
         for (size_t k = 0; !t && k < sizeof(WORDS) / sizeof(WORDS[0]); k++)
             if (!strcmp(WORDS[k].name, p->name[i])) t = WORDS[k].text;
         const char *txt = t ? t : p->name[i];
-        bool stop = p->gap[i] >= GAP_SENTENCE && txt[strlen(txt) - 1] != '.';
-        int w = snprintf(buf + off, cap - off, "%s%s%s", off ? " " : "", txt, stop ? "." : "");
+        bool is_deg = strcmp(p->name[i], "degrees") == 0;
+        const char *unit_sfx = is_deg ? (f.celsius ? " C." : " F.") : "";
+        bool stop = !is_deg && p->gap[i] >= GAP_SENTENCE && txt[strlen(txt) - 1] != '.';
+        int w = snprintf(buf + off, cap - off, "%s%.*s%s%s",
+                         off ? " " : "",
+                         is_deg ? (int)(strlen(txt) - 1) : (int)strlen(txt),
+                         txt, unit_sfx, stop ? "." : "");
         if (w > 0) off += (size_t)w < cap - off ? (size_t)w : cap - off - 1;
     }
     free(p);
