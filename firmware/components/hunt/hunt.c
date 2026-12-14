@@ -36,7 +36,9 @@ typedef struct {
 
 static void rec_free(rec_t *r) { free(r->text); free(r->right); r->text = r->right = NULL; }
 
-static rec_t             s_clue[HUNT_CLUES_MAX];
+/* The steps: HUNT_CLUES_MAX slots, allocated only while the hunt has any (clues_room()), so a board
+ * without a hunt doesn't give up the ~1.5 KB. Every s_clue[i] below has i < s_n, which implies it's there. */
+static rec_t            *s_clue;
 static int               s_n;
 static uint16_t          s_next_id = 1;
 static hunt_cfg_t        s_cfg = { .enabled = false, .in_order = true, .timeout_h = 24, .ring_delay_s = 30,
@@ -59,10 +61,24 @@ static char              s_owner_name[32];
 static uint32_t          s_hid;               /* the hunt's id: progress messages carry it */
 static uint32_t          s_epoch;             /* bumped by each "start over": newer wins */
 static bool              s_dirty;             /* owner: changed since it was last sent */
-static hunt_peer_t       s_peer[HUNT_PEERS_MAX];   /* owner: what each phone said about the last send */
+static hunt_peer_t      *s_peer;              /* owner: what each phone said about the last send (HUNT_PEERS_MAX,
+                                                 * allocated at the first send, ~1.2 KB) */
 static int               s_npeer;
 
 static void lock(void)   { xSemaphoreTake(s_mu, portMAX_DELAY); }
+
+/* Make sure the step table exists before a step is added; false when there's no memory for it. */
+static bool clues_room(void)
+{
+    if (!s_clue) s_clue = calloc(HUNT_CLUES_MAX, sizeof(rec_t));
+    return s_clue != NULL;
+}
+
+/* Give the step table back once the hunt has no steps. */
+static void clues_trim(void)
+{
+    if (s_n == 0 && s_clue) { free(s_clue); s_clue = NULL; }
+}
 static void unlock(void) { xSemaphoreGive(s_mu); }
 
 static bool    clock_set(void) { return time(NULL) > 1700000000; }
@@ -231,7 +247,8 @@ static const char *v3_place(const v3_t *r, int i, const char *start_at)
 static void v3_convert(v3_t *v, int m, const char *start_code, const char *start_at)
 {
     s_n = 0;
-    for (int i = 0; i < m && s_n < HUNT_CLUES_MAX; i++) {
+    bool room = clues_room();   /* without it, the texts are freed below */
+    for (int i = 0; room && i < m && s_n < HUNT_CLUES_MAX; i++) {
         rec_t *r = &s_clue[s_n++];
         memset(r, 0, sizeof(*r));
         r->c.id = v[i].id;
@@ -253,6 +270,10 @@ static void v3_convert(v3_t *v, int m, const char *start_code, const char *start
         }
     }
     for (int i = 0; i < m; i++) free(v[i].text);
+    if (!room) {   /* keep the old file as it is: it's converted at a later start */
+        ESP_LOGE(TAG, "no memory to convert the hunt's %d steps", m);
+        return;
+    }
     save_clues();
     ESP_LOGI(TAG, "converted the hunt into %d steps", s_n);
 }
@@ -329,7 +350,7 @@ static void load_clues(int fmt, const char *start_code_in, const char *start_at_
             if (id >= s_next_id) s_next_id = (uint16_t)(id + 1);
             if (!old) {
                 /* id phone ring code delay rings answer text right */
-                if (nf < 9 || s_n >= HUNT_CLUES_MAX) continue;
+                if (nf < 9 || s_n >= HUNT_CLUES_MAX || !clues_room()) continue;
                 rec_t *c = &s_clue[s_n];
                 memset(c, 0, sizeof(*c));
                 c->c.id = (uint16_t)id;
@@ -582,6 +603,9 @@ esp_err_t hunt_set_clue(int i, const char *phone, int start, const char *code, i
     char *nt = strdup(t), *nr = a[0] ? strdup(rt[0] ? rt : RIGHT_DEFAULT) : NULL;
     if (!nt || (a[0] && !nr)) { free(nt); free(nr); unlock(); snprintf(msg, msg_len, "Out of memory"); return ESP_ERR_NO_MEM; }
     rec_t *rc;
+    if (i < 0 && !clues_room()) {
+        free(nt); free(nr); unlock(); snprintf(msg, msg_len, "Out of memory"); return ESP_ERR_NO_MEM;
+    }
     if (i < 0) {
         rc = &s_clue[s_n++];
         memset(rc, 0, sizeof(*rc));
@@ -617,6 +641,7 @@ esp_err_t hunt_delete_clue(int i)
     rec_free(&s_clue[i]);
     memmove(&s_clue[i], &s_clue[i + 1], (size_t)(s_n - i - 1) * sizeof(rec_t));
     s_n--;
+    clues_trim();
     fix_starts();
     if (s_progress >= s_n) s_progress = s_n - 1;
     s_dirty = true;
@@ -1269,9 +1294,10 @@ esp_err_t hunt_send(char *msg, size_t msg_len)
     if (!s_hid) { s_hid = esp_random() | 1; }
     s_dirty = false;
     save_cfg();
-    s_npeer = t->n;
+    if (!s_peer) s_peer = calloc(HUNT_PEERS_MAX, sizeof(hunt_peer_t));
+    s_npeer = s_peer ? t->n : 0;
     int missing = 0;
-    for (int i = 0; i < t->n; i++) {
+    for (int i = 0; i < s_npeer; i++) {
         s_peer[i] = t->p[i];
         s_peer[i].when_s = uptime_s();
         s_peer[i].state = t->p[i].ip[0] ? HUNT_PEER_SENDING : HUNT_PEER_FAILED;
@@ -1549,9 +1575,13 @@ static void pull_task(void *arg)
             if (!still) delete_clips(s_clue[j].c.id);
             rec_free(&s_clue[j]);
         }
-        memcpy(s_clue, p->clue, sizeof(rec_t) * (size_t)p->n);
-        s_n = p->n;
-        p->n = 0;   /* the texts belong to s_clue now */
+        s_n = 0;
+        if (p->n > 0 && clues_room()) {
+            memcpy(s_clue, p->clue, sizeof(rec_t) * (size_t)p->n);
+            s_n = p->n;
+            p->n = 0;   /* the texts belong to s_clue now */
+        }
+        clues_trim();
         bool new_hunt = s_hid != p->hid;
         s_follower = true;
         snprintf(s_owner_ip, sizeof(s_owner_ip), "%s", p->ip);
@@ -1621,6 +1651,9 @@ void hunt_clear(void)
         rec_free(&s_clue[i]);
     }
     s_n = 0;
+    clues_trim();
+    free(s_peer);
+    s_peer = NULL;
     storage_delete(FILE_NAME);
     storage_delete(WRONG_CLIP);
     s_follower = false;

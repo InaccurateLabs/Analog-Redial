@@ -24,6 +24,10 @@ esp_err_t webui_start(void);
  * needs the server's big task stack as one free block). webui_pause() returns
  * false if it wasn't running; webui_resume() false if it couldn't start. */
 bool webui_pause(void);
+
+/* True when memory has run low: below 10 KB at some point since the start, or below 30 KB now. Every page
+ * shows a banner then (with what to turn off), and /api/status says "memory_low". */
+bool webui_memory_low(void);
 bool webui_resume(void);
 
 /* Test only, from the serial console (`webhang`): blocks the web server's

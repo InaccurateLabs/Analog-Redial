@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "nvs_flash.h"
 #include "nvs.h"
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "dialplan";
@@ -637,23 +638,45 @@ static dialplan_action_t fire_home(const char *buf)
 /* ---- codes owned by other components (phrase lists, the hunt) ---- */
 typedef struct { dialplan_extra_t e; uint8_t owner; } extra_slot_t;
 static portMUX_TYPE  s_extra_lock = portMUX_INITIALIZER_UNLOCKED;
-static extra_slot_t  s_extra[DIALPLAN_EXTRA_MAX];
+/* Sized to the codes set (at most DIALPLAN_EXTRA_MAX): a fixed table of 48 kept ~1.2 KB on every board. */
+static extra_slot_t *s_extra;
 static size_t        s_extra_n;
 
 void dialplan_set_extras(int owner, const dialplan_extra_t *list, size_t n)
 {
+    /* Room for everyone's codes as they are now plus the new ones (an upper bound: this owner's old
+     * ones are dropped), allocated outside the spinlock. */
+again:;
     portENTER_CRITICAL(&s_extra_lock);
+    size_t seen = s_extra_n, cap = seen + n;
+    portEXIT_CRITICAL(&s_extra_lock);
+    if (cap > DIALPLAN_EXTRA_MAX) cap = DIALPLAN_EXTRA_MAX;
+    extra_slot_t *next = cap ? malloc(cap * sizeof(extra_slot_t)) : NULL;
+    if (cap && !next) {
+        ESP_LOGE(TAG, "no memory for %u dial codes: keeping the old ones", (unsigned)cap);
+        return;
+    }
+    portENTER_CRITICAL(&s_extra_lock);
+    if (s_extra_n != seen) {   /* another owner changed its codes meanwhile: size it again */
+        portEXIT_CRITICAL(&s_extra_lock);
+        free(next);
+        goto again;
+    }
     size_t k = 0;
-    for (size_t i = 0; i < s_extra_n; i++)       /* keep the other owners' codes */
-        if (s_extra[i].owner != owner) s_extra[k++] = s_extra[i];
-    for (size_t i = 0; i < n && k < DIALPLAN_EXTRA_MAX; i++) {
+    for (size_t i = 0; i < s_extra_n && k < cap; i++)       /* keep the other owners' codes */
+        if (s_extra[i].owner != owner) next[k++] = s_extra[i];
+    for (size_t i = 0; i < n && k < cap; i++) {
         if (!list[i].code[0]) continue;
-        s_extra[k].e = list[i];
-        s_extra[k].owner = (uint8_t)owner;
+        next[k].e = list[i];
+        next[k].owner = (uint8_t)owner;
         k++;
     }
+    extra_slot_t *old = s_extra;
+    s_extra = k ? next : NULL;
     s_extra_n = k;
     portEXIT_CRITICAL(&s_extra_lock);
+    free(old);
+    if (!k) free(next);
 }
 
 /* 1 = exact match (copied to *out), 2 = a longer code starts with buf. */

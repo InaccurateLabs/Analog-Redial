@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "speech";
@@ -55,18 +56,20 @@ static void speech_task(void *arg)
     (void)arg;
     char msg[VOIP_PROV_MSG_LEN];
     char name[SPEECH_NAME_MAX];
-    static char text[SPEECH_TEXT_MAX];   /* one batch at a time */
+    char *text = malloc(SPEECH_TEXT_MAX);   /* only while speech is being made (it was a static ~480 bytes) */
     /* Learns the server's voice (and that it offers TTS at all). */
-    bool ok = voip_prov_refresh(msg, sizeof(msg)) == ESP_OK && voip_prov_tts_state() == 1 &&
+    bool ok = text && voip_prov_refresh(msg, sizeof(msg)) == ESP_OK && voip_prov_tts_state() == 1 &&
               voip_prov_tts_voice()[0];
-    if (!ok) {
+    if (!text) {
+        set_error("%s%s", "Out of memory", "");
+    } else if (!ok) {
         set_error("%s%s", voip_prov_tts_state() == 0 ? "This provisioner doesn't offer text-to-speech"
                           : voip_prov_tts_state() == 1 ? "The server's text-to-speech is too old: re-run its install.sh --with-tts"
                           : msg, "");
     }
     int in_a_row = 0;
     for (int i = 0; ok && i < s_st.total; i++) {
-        bool have = s_get(i, name, sizeof(name), text, sizeof(text), s_ctx) && name[0] && text[0];
+        bool have = s_get(i, name, sizeof(name), text, SPEECH_TEXT_MAX, s_ctx) && name[0] && text[0];
         if (!have) {
             portENTER_CRITICAL(&s_lock); s_st.skipped++; s_st.done++; portEXIT_CRITICAL(&s_lock);
             continue;
@@ -92,6 +95,7 @@ static void speech_task(void *arg)
     portENTER_CRITICAL(&s_lock);
     s_st.running = false;
     portEXIT_CRITICAL(&s_lock);
+    free(text);
     vTaskDelete(NULL);
 }
 

@@ -75,6 +75,8 @@
 #include "esp_rom_sys.h"
 #include "esp_system.h"
 #include "mbedtls/base64.h"
+#include "hunt.h"
+#include "phrases.h"
 
 static const char *TAG = "webui";
 
@@ -555,6 +557,7 @@ static cJSON *build_status_json(void)
     cJSON_AddNumberToObject(root, "heap_min_free", (double)esp_get_minimum_free_heap_size());
     cJSON_AddNumberToObject(root, "heap_largest_block",
                             (double)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    cJSON_AddBoolToObject(root, "memory_low", webui_memory_low());
     cJSON_AddNumberToObject(root, "storage_used", (double)storage_used_bytes());
     cJSON_AddNumberToObject(root, "storage_cap", (double)storage_cap_bytes());
     cJSON_AddBoolToObject(root, "storage_on_sd", storage_using_sd());
@@ -1127,6 +1130,66 @@ static const char FW_UPDATE_JS[] =
 "try{localStorage.setItem(K,JSON.stringify(seen));}catch(x){}if(r.newer)show(r.latest);});"
 "})();</script>";
 
+/* ---- low memory ----
+ * A board with a Bluetooth module, a microSD card and the games set up can run so short of memory that an
+ * audio upload or a software update fails, or the board restarts. Warn when it has come close: memory fell
+ * below MEM_LOW_MIN at some point since it started (the lowest point is what crashes), or is below
+ * MEM_LOW_NOW right now. Dismiss hides it until the next restart. */
+#define MEM_LOW_MIN (10 * 1024)
+#define MEM_LOW_NOW (30 * 1024)
+static bool s_mem_warn_dismissed;
+
+bool webui_memory_low(void)
+{
+    return esp_get_minimum_free_heap_size() < MEM_LOW_MIN || esp_get_free_heap_size() < MEM_LOW_NOW;
+}
+
+static int append_memory_banner(char *buf, size_t cap, int off)
+{
+    if (s_mem_warn_dismissed || !webui_memory_low()) return off;
+    /* What this board could turn off, biggest first. */
+    char tips[480];
+    int t = 0;
+    tips[0] = '\0';
+    bt_companion_status_t bt = bt_companion_get_status();
+    if (bt.enabled)
+        t += snprintf(tips + t, sizeof(tips) - t, "<li>%s</li>",
+                      i18n_str("hazard.low_memory.bt", "Turn off Bluetooth if you don't use it (<a href=\"/settings?tab=bluetooth\">"
+                               "Settings &rarr; Bluetooth</a>): it uses the most."));
+    hunt_cfg_t hc;
+    hunt_get_cfg(&hc);
+    if ((hc.enabled || hunt_count() > 0) && t < (int)sizeof(tips))
+        t += snprintf(tips + t, sizeof(tips) - t, "<li>%s</li>",
+                      i18n_str("hazard.low_memory.hunt", "Turn off the scavenger hunt and delete its steps if you're not "
+                               "running one (<a href=\"/settings?tab=hunt\">Settings &rarr; Scavenger hunt</a>)."));
+    int phrases = 0;
+    for (int l = 0; l < PHRASES_LISTS; l++) { phrases_info_t in; phrases_info(l, &in); phrases += in.count; }
+    if (phrases > 0 && t < (int)sizeof(tips))
+        t += snprintf(tips + t, sizeof(tips) - t, "<li>%s</li>",
+                      i18n_str("hazard.low_memory.phrases", "Empty the phrase lists you don't use "
+                               "(<a href=\"/settings?tab=games\">Settings &rarr; Phrase lists</a>)."));
+    return appendf(buf, cap, off,
+        "<div class=\"hazard-banner\">%s (%u KB free now, %u KB at the lowest since it started)"
+        "%s%s%s"
+        "<form method=\"POST\" action=\"/memory_warning\" style=\"display:inline;margin-left:.5em\">"
+        "<button type=\"submit\">%s</button></form></div>",
+        i18n_str("hazard.low_memory",
+                 "&#9888; This board is running low on memory. Uploading audio or updating its software can "
+                 "fail, and it may restart."),
+        (unsigned)(esp_get_free_heap_size() / 1024), (unsigned)(esp_get_minimum_free_heap_size() / 1024),
+        tips[0] ? "<ul style=\"margin:.4em 0 0 1.2em\">" : "", tips, tips[0] ? "</ul>" : "",
+        i18n_str("hazard.low_memory_dismiss", "Dismiss"));
+}
+
+/* POST /memory_warning -- hide the low-memory banner until the next restart. */
+static esp_err_t memory_warning_handler(httpd_req_t *req)
+{
+    char body[32];
+    if (req->content_len > 0 && req->content_len < sizeof(body)) httpd_req_recv(req, body, req->content_len);
+    s_mem_warn_dismissed = true;
+    return redirect_to(req, "/");
+}
+
 static int append_fw_update_script(char *buf, size_t cap, int off)
 {
     if (!ota_layout_current()) return off;   /* no banner: it couldn't be acted on */
@@ -1249,6 +1312,7 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         off = appendf(buf, cap, off,
             "<div class=\"hazard-banner\">%s</div>", mismatch_hint);
     }
+    off = append_memory_banner(buf, cap, off);
     off = append_fw_update_script(buf, cap, off);
     off = appendf(buf, cap, off, "</div>");
     return off;
@@ -14371,6 +14435,7 @@ esp_err_t webui_start(void)
         { .uri = "/voip_enable",     .method = HTTP_POST, .handler = voip_enable_handler },
         { .uri = "/ha_enable",       .method = HTTP_POST, .handler = ha_enable_handler },
         { .uri = "/power_warning",   .method = HTTP_POST, .handler = power_warning_handler },
+        { .uri = "/memory_warning",  .method = HTTP_POST, .handler = memory_warning_handler },
         { .uri = "/idle_power",      .method = HTTP_POST, .handler = idle_power_settings_handler },
         { .uri = "/answering_machine", .method = HTTP_POST, .handler = answering_machine_handler },
         { .uri = "/record_max_ms",   .method = HTTP_POST, .handler = record_max_ms_handler },

@@ -17,7 +17,8 @@ static const char *TAG = "phrases";
 
 typedef struct {
     phrases_info_t info;
-    uint16_t       ids[PHRASES_MAX];
+    uint16_t      *ids;                             /* info.count of them, sized to fit (not PHRASES_MAX:
+                                                     * that kept ~800 bytes on every board) */
     uint8_t        played[(PHRASES_MAX + 7) / 8];   /* random: played since the last reshuffle */
     int            last;                            /* random: the last index played (-1 none) */
 } list_t;
@@ -124,6 +125,11 @@ static bool load_id(uint16_t id, const char *text, void *ctx)
     list_t *l = ctx;
     (void)text;
     if (l->info.count >= PHRASES_MAX) return false;
+    if (l->info.count % 16 == 0) {   /* grow 16 at a time while reading the file */
+        uint16_t *g = realloc(l->ids, (size_t)(l->info.count + 16) * sizeof(uint16_t));
+        if (!g) return false;
+        l->ids = g;
+    }
     l->ids[l->info.count++] = id;
     if (id >= s_next_id) s_next_id = id + 1;
     return true;
@@ -182,6 +188,10 @@ void phrases_init(void)
             l->info.pos = p;
         }
         read_lines(i, load_id, l);
+        if (l->info.count && l->info.count % 16) {   /* give back the unused end */
+            uint16_t *g = realloc(l->ids, (size_t)l->info.count * sizeof(uint16_t));
+            if (g) l->ids = g;
+        }
         if (l->info.pos >= l->info.count) l->info.pos = 0;
     }
     uint8_t seeded = 0;
@@ -335,7 +345,13 @@ esp_err_t phrases_set_text(int list, const char *lines, char *msg, size_t msg_le
             if (storage_delete(clip) == ESP_OK) removed++;
         }
         list_t *l = &s_list[list];
-        memcpy(l->ids, ids, (size_t)n * sizeof(uint16_t));
+        uint16_t *g = n ? realloc(l->ids, (size_t)n * sizeof(uint16_t)) : NULL;
+        if (!g) {   /* empty, or no memory: then the list reads as empty until the next start */
+            free(l->ids);
+            n = 0;
+        }
+        l->ids = g;
+        if (n) memcpy(l->ids, ids, (size_t)n * sizeof(uint16_t));
         l->info.count = n;
         if (l->info.pos >= n) l->info.pos = 0;
         memset(l->played, 0, sizeof(l->played));
