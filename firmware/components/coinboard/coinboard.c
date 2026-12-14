@@ -111,17 +111,11 @@ static void coinboard_task(void *arg);
  * task kept ~3.4 KB of memory on every one of them. */
 static void start_task(void)
 {
-    static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-    static bool started;
-    bool go = false;
-    portENTER_CRITICAL(&mux);
-    if (!started) { started = go = true; }
-    portEXIT_CRITICAL(&mux);
-    if (go && xTaskCreate(coinboard_task, "coinboard", 3072, NULL, configMAX_PRIORITIES - 6, &s_task) != pdPASS) {
+    static atomic_bool started;
+    if (atomic_exchange(&started, true)) return;
+    if (xTaskCreate(coinboard_task, "coinboard", 3072, NULL, configMAX_PRIORITIES - 6, &s_task) != pdPASS) {
         ESP_LOGE(TAG, "task create failed");
-        portENTER_CRITICAL(&mux);
-        started = false;
-        portEXIT_CRITICAL(&mux);
+        atomic_store(&started, false);
     }
 }
 
