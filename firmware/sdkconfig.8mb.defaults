@@ -13,3 +13,8 @@ CONFIG_PARTITION_TABLE_FILENAME="partitions_8mb.csv"
 
 # The storage partition is 2.375 MB here instead of 6 MB; storage.c uses all
 # of it (clips and prompts are never evicted, recordings oldest first).
+
+# 2026-12-13 (v1.5.0): the images had grown past the 2.25 MB OTA slots here (v6: 15 KB over). Silent
+# assertions drop the file/line/expression strings (74 KB); a failed assertion still aborts and
+# restarts, only its message is shorter. Left ~59 KB: the next growth needs another saving here.
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
