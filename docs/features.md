@@ -38,6 +38,10 @@ See [`hardware-smd6.md`](hardware-smd6.md), [`hardware-smd5.md`](hardware-smd5.m
 
 Legend: ✅ working · 🧪 experimental, off by default · 🔜 coming soon · 💡 idea, not built
 
+Most features use memory only while they're turned on, and the board doesn't have much to spare:
+turning on many of them at once can leave too little for uploading audio or installing an update.
+See [Low memory](troubleshooting.md#low-memory-or-the-board-restarts-by-itself).
+
 | Feature | Status | Notes |
 |------------|--------------|-------|
 | **Hook detection** (off/on-hook, debounce) | ✅ | SLIC SHK debounce (~10 ms per datasheet) |

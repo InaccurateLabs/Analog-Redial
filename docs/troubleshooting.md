@@ -224,6 +224,28 @@ result means the Wi-Fi link is the problem, not the board. The usual causes are 
 strongest, which next to an extender is the extender, and every packet then takes a second wireless hop.
 Try the test a few times, move the board, or switch the extender off for a minute, and compare.
 
+## Low memory, or the board restarts by itself
+
+The board has little memory to spare: Wi-Fi, the phone lines, the audio and the web page take most of
+it. Each feature you turn on takes a little more for as long as it's on: a Bluetooth module, a second
+line, VoIP, Home Assistant, weather, live call audio, the scavenger hunt, phrase lists, automatic
+updates, a coin board. Features that are off use next to none, so the more you turn on, the less is
+left over.
+
+Day to day that doesn't show. It shows in the moments that need extra memory for a short time:
+uploading audio (Settings → Dial Codes, or `gen_prompt.py`), installing an update, or a big page
+opening during a call. With many features on, one of these can fail, or the board can restart by
+itself (Settings → Hardware counts the restarts).
+
+When memory gets low, every page shows a **This board is running low on memory** notice, with the
+features this board could turn off, Bluetooth first because it uses the most. **Dismiss** hides it
+until the next restart. To get memory back:
+
+- Turn off what you don't use, then restart the board (Settings → Hardware): some features only hand
+  their memory back at a restart.
+- Empty the phrase lists you don't use, and delete the scavenger hunt's steps when no hunt is running.
+- Upload audio and install updates while the phones are idle.
+
 ## Can't reach the board
 
 1. **Check the status light** ([what each colour means](setup.md#7-the-status-light)).

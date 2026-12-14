@@ -161,7 +161,7 @@ Click any picture for the full page.
     <td valign="top"><b>Settings → Hardware.</b> Board and chip
     details, low-power idle mode (on by default; it saves power when the
     phones have been idle for a few minutes), each line's ring frequency, firmware updates (with a check for new
-    releases), restart counts, the memory map, and resets.</td>
+    releases, and automatic updates), restart counts, the memory map, and resets.</td>
   </tr>
   <tr>
     <td><a href="UI_screenshots/settings-storage.png"><img src="UI_screenshots/thumbs/settings-storage.png" alt="Storage settings"></a></td>
@@ -277,7 +277,13 @@ your browser downloads the release and hands it to the board, which writes it
 to the spare slot and restarts into it. If the new version doesn't start, the
 board goes back to the old one by itself. A banner on every page tells you when
 an update is out; "Not now" hides it for that version. It needs a browser
-that's online (the board itself never connects to GitHub).
+that's online.
+
+**Automatically.** In the same card, **Install new releases automatically**
+has the board check GitHub itself once a night, at the hour you pick (2:00 am
+unless changed), and install a newer release for its board type the same way,
+while the phones are idle. **Check and update now** does it at once; the page
+may not answer for a minute while it checks. It's off unless you turn it on.
 
 **By hand.** Build a new image ([step 3](flashing.md)) and either flash it over
 USB, or upload the `rotary_phone_gateway.bin` from your build directory in the
