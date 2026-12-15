@@ -23,6 +23,7 @@ extern "C" {
  * ESP_ERR_NOT_FOUND if the board has a card-detect pin (BOARD_SD_CD) and it
  * reads "no card" -- checked before touching SPI at all, so a genuinely
  * empty slot fails fast with a clear reason instead of a mount timeout. */
+esp_err_t sdcard_ensure_spi_bus(void);
 esp_err_t sdcard_init(void);
 
 bool sdcard_mounted(void);

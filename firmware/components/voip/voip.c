@@ -738,10 +738,10 @@ static bool from_server(const struct sockaddr_in *src)
 /* Same IPv4 subnet as our own station address: another board at home. */
 static bool on_our_network(const struct sockaddr_in *src)
 {
-    esp_netif_ip_info_t ii;
-    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!sta || esp_netif_get_ip_info(sta, &ii) != ESP_OK || !ii.ip.addr) return false;
-    return (src->sin_addr.s_addr & ii.netmask.addr) == (ii.ip.addr & ii.netmask.addr);
+    esp_ip4_addr_t ip = {0}, mask = {0};
+    wifi_get_active_ip_info(&ip, &mask);
+    if (!ip.addr) return false;
+    return (src->sin_addr.s_addr & mask.addr) == (ip.addr & mask.addr);
 }
 
 static void request_user(const char *msg, char *out, size_t outsz)
@@ -1090,9 +1090,9 @@ static void sip_task(void *arg)
          * server address. Address 0 is just a Wi-Fi drop; only a different
          * non-zero address counts. */
         {
-            esp_netif_ip_info_t ii;
-            esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-            uint32_t cur = (sta && esp_netif_get_ip_info(sta, &ii) == ESP_OK) ? ii.ip.addr : 0;
+            esp_ip4_addr_t ip = {0};
+            wifi_get_active_ip_info(&ip, NULL);
+            uint32_t cur = ip.addr;
             if (cur) {
                 if (last_ip && cur != last_ip) {
                     wifi_get_ip_str(s_myip, sizeof(s_myip));   /* home calls name us by address */

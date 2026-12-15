@@ -1,6 +1,12 @@
 #include "wifi.h"
 #include "board.h"
+#include "board_pins.h"
+#include "sdcard.h"
+#include "line_expander.h"
 #include "esp_wifi.h"
+#include "esp_eth.h"
+#include "driver/gpio.h"
+#include "driver/spi_master.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -17,6 +23,9 @@
 #include "esp_system.h"
 #include "lwip/sockets.h"
 #include "ping/ping_sock.h"
+#include "lwip/etharp.h"
+#include "lwip/tcpip.h"
+#include "esp_netif_net_stack.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +45,165 @@ static bool           s_provisioning; /* running the setup SoftAP (no creds) */
 static char           s_live_host[80]; /* mDNS hostname actually claimed, "" before */
 static char           s_live_name[40]; /* name + clash suffix, "" when no clash */
 static esp_netif_t    *s_sta_netif;   /* for esp_netif_set_hostname() -- DHCP hostname */
+static bool            s_eth_connected;
+static esp_ip4_addr_t  s_eth_ip;
+static esp_netif_t    *s_eth_netif;
+static esp_timer_handle_t s_eth_dhcp_timer;
+
+static bool arp_ip_in_use(struct netif *lwip_netif, uint32_t ip_be)
+{
+    if (!lwip_netif) return false;
+    ip4_addr_t target = { .addr = ip_be };
+    struct eth_addr *eth_ret = NULL;
+    const ip4_addr_t *ip_ret = NULL;
+    LOCK_TCPIP_CORE();
+    etharp_request(lwip_netif, &target);
+    UNLOCK_TCPIP_CORE();
+    vTaskDelay(pdMS_TO_TICKS(250));
+    LOCK_TCPIP_CORE();
+    bool found = (etharp_find_addr(lwip_netif, &target, &eth_ret, &ip_ret) >= 0);
+    UNLOCK_TCPIP_CORE();
+    return found;
+}
+
+void wifi_eth_mac_str(char *out, size_t len)
+{
+    if (!out || !len) return;
+    uint8_t base_mac[6] = {0}, eth_mac[6] = {0};
+    esp_read_mac(base_mac, ESP_MAC_WIFI_STA);
+    esp_derive_local_mac(eth_mac, base_mac);
+    snprintf(out, len, "%02x:%02x:%02x:%02x:%02x:%02x",
+             eth_mac[0], eth_mac[1], eth_mac[2], eth_mac[3], eth_mac[4], eth_mac[5]);
+}
+
+int wifi_eth_discover_peers(char *out, size_t len)
+{
+    if (out && len) out[0] = '\0';
+    if (!s_mdns_ready) return 0;
+    mdns_result_t *res = NULL;
+    if (mdns_query_ptr("_http", "_tcp", 600, 8, &res) != ESP_OK || !res) return 0;
+    char self_host[80] = {0};
+    board_hostname(self_host, sizeof(self_host));
+    int count = 0, off = 0;
+    for (mdns_result_t *r = res; r; r = r->next) {
+        if (!r->hostname || !r->hostname[0]) continue;
+        if (s_live_host[0] && strcasecmp(r->hostname, s_live_host) == 0) continue;
+        if (!s_live_host[0] && strcasecmp(r->hostname, self_host) == 0) continue;
+        char ip_s[24] = "";
+        for (mdns_ip_addr_t *a = r->addr; a; a = a->next) {
+            if (a->addr.type == ESP_IPADDR_TYPE_V4) {
+                snprintf(ip_s, sizeof(ip_s), IPSTR, IP2STR(&a->addr.u_addr.ip4));
+                break;
+            }
+        }
+        if (out && len && off < (int)len - 4) {
+            off += snprintf(out + off, len - off, "%s%s.local%s%s%s",
+                            count ? ", " : "", r->hostname,
+                            ip_s[0] ? " (" : "", ip_s, ip_s[0] ? ")" : "");
+        }
+        count++;
+    }
+    mdns_query_results_free(res);
+    return count;
+}
+
+void wifi_eth_fallback_get(char *ip, size_t ip_len, char *mask, size_t mask_len, char *gw, size_t gw_len)
+{
+    uint8_t base_mac[6] = {0}, eth_mac[6] = {0};
+    esp_read_mac(base_mac, ESP_MAC_WIFI_STA);
+    esp_derive_local_mac(eth_mac, base_mac);
+    uint8_t host_octet = eth_mac[5];
+    if (host_octet < 2 || host_octet > 250) host_octet = 2;
+    if (ip && ip_len) snprintf(ip, ip_len, "10.0.0.%u", (unsigned)host_octet);
+    if (mask && mask_len) strlcpy(mask, "255.255.255.0", mask_len);
+    if (gw && gw_len) strlcpy(gw, "10.0.0.1", gw_len);
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    size_t n;
+    if (ip && ip_len) { n = ip_len; nvs_get_str(h, "eth_fb_ip", ip, &n); }
+    if (mask && mask_len) { n = mask_len; nvs_get_str(h, "eth_fb_mask", mask, &n); }
+    if (gw && gw_len) { n = gw_len; nvs_get_str(h, "eth_fb_gw", gw, &n); }
+    nvs_close(h);
+}
+
+esp_err_t wifi_eth_fallback_set(const char *ip, const char *mask, const char *gw)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    if (!ip || !ip[0]) {
+        nvs_erase_key(h, "eth_fb_ip");
+        nvs_erase_key(h, "eth_fb_mask");
+        nvs_erase_key(h, "eth_fb_gw");
+        err = nvs_commit(h);
+        nvs_close(h);
+        return err;
+    }
+    esp_ip4_addr_t tmp;
+    if (esp_netif_str_to_ip4(ip, &tmp) != ESP_OK) { nvs_close(h); return ESP_ERR_INVALID_ARG; }
+    char m_buf[16] = "255.255.255.0", g_buf[16];
+    if (mask && mask[0]) {
+        if (esp_netif_str_to_ip4(mask, &tmp) != ESP_OK) { nvs_close(h); return ESP_ERR_INVALID_ARG; }
+        strlcpy(m_buf, mask, sizeof(m_buf));
+    }
+    if (gw && gw[0]) {
+        if (esp_netif_str_to_ip4(gw, &tmp) != ESP_OK) { nvs_close(h); return ESP_ERR_INVALID_ARG; }
+        strlcpy(g_buf, gw, sizeof(g_buf));
+    } else {
+        esp_ip4_addr_t base;
+        esp_netif_str_to_ip4(ip, &base);
+        uint32_t h_ip = ntohl(base.addr);
+        snprintf(g_buf, sizeof(g_buf), "%u.%u.%u.1",
+                 (unsigned)((h_ip >> 24) & 0xFF), (unsigned)((h_ip >> 16) & 0xFF), (unsigned)((h_ip >> 8) & 0xFF));
+    }
+    nvs_set_str(h, "eth_fb_ip", ip);
+    nvs_set_str(h, "eth_fb_mask", m_buf);
+    nvs_set_str(h, "eth_fb_gw", g_buf);
+    err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
+static void eth_dhcp_fallback_cb(void *arg)
+{
+    (void)arg;
+    if (!s_eth_netif || s_eth_connected) return;
+    esp_netif_dhcpc_stop(s_eth_netif);
+
+    char fb_ip[16], fb_mask[16], fb_gw[16];
+    wifi_eth_fallback_get(fb_ip, sizeof(fb_ip), fb_mask, sizeof(fb_mask), fb_gw, sizeof(fb_gw));
+
+    esp_ip4_addr_t base_addr = {0};
+    esp_netif_str_to_ip4(fb_ip, &base_addr);
+    uint32_t base_host = ntohl(base_addr.addr);
+    uint8_t start_octet = (uint8_t)(base_host & 0xFF);
+    if (start_octet < 2 || start_octet > 250) start_octet = 2;
+
+    struct netif *lwip_netif = (struct netif *)esp_netif_get_netif_impl(s_eth_netif);
+    uint8_t chosen_octet = start_octet;
+    for (int i = 0; i < 20 && (start_octet + i) <= 253; i++) {
+        uint8_t cand = (uint8_t)(start_octet + i);
+        uint32_t cand_be = PP_HTONL((base_host & 0xFFFFFF00U) | cand);
+        if (!arp_ip_in_use(lwip_netif, cand_be)) {
+            chosen_octet = cand;
+            break;
+        }
+        ESP_LOGW(TAG, "%u.%u.%u.%u already in use on Ethernet -- trying next",
+                 (unsigned)((base_host >> 24) & 0xFF), (unsigned)((base_host >> 16) & 0xFF),
+                 (unsigned)((base_host >> 8) & 0xFF), cand);
+    }
+
+    char ip_str[16];
+    snprintf(ip_str, sizeof(ip_str), "%u.%u.%u.%u",
+             (unsigned)((base_host >> 24) & 0xFF), (unsigned)((base_host >> 16) & 0xFF),
+             (unsigned)((base_host >> 8) & 0xFF), chosen_octet);
+    ESP_LOGW(TAG, "Ethernet DHCP timed out after 30s -- falling back to static %s (gw %s)", ip_str, fb_gw);
+    esp_netif_ip_info_t ip_info = {0};
+    esp_netif_str_to_ip4(ip_str, &ip_info.ip);
+    esp_netif_str_to_ip4(fb_mask, &ip_info.netmask);
+    esp_netif_str_to_ip4(fb_gw, &ip_info.gw);
+    esp_netif_set_ip_info(s_eth_netif, &ip_info);
+}
 
 /* ---- known networks ----
  * Up to WIFI_MAX_NETWORKS saved SSID/password pairs in NVS as ssid0..ssidN /
@@ -326,12 +494,27 @@ static int build_candidates(candidate_t *out, int max)
     return n;
 }
 
+static void apply_radio_opts(void);
 static void manager_task(void *arg)
 {
     int scan_failures = 0;
     int64_t fail_since_us = 0;   /* when the board last lost (or started without) a network */
+    if (s_eth_netif) {
+        for (int i = 0; i < 25 && !s_eth_connected; i++) {
+            vTaskDelay(pdMS_TO_TICKS(200));
+        }
+        if (!s_eth_connected) {
+            esp_wifi_start();
+            esp_wifi_set_ps(WIFI_PS_NONE);
+            apply_radio_opts();
+        }
+    }
     for (;;) {
         xEventGroupClearBits(s_ev, EV_KICK);
+        if (s_eth_connected) {
+            xEventGroupWaitBits(s_ev, EV_KICK, pdFALSE, pdFALSE, portMAX_DELAY);
+            continue;
+        }
         candidate_t cand[WIFI_MAX_NETWORKS];
         int n = build_candidates(cand, WIFI_MAX_NETWORKS);
         if (n < 0) {
@@ -363,8 +546,9 @@ static void manager_task(void *arg)
                                         pdMS_TO_TICKS(RETRY_BACKOFF_MS * (a - 1)));
                     if (xEventGroupGetBits(s_ev) & EV_KICK) break;
                 }
+                if (s_eth_connected) break;
                 connected = try_connect(ssid, pass, a);
-                if (xEventGroupGetBits(s_ev) & EV_KICK) break;
+                if (s_eth_connected || (xEventGroupGetBits(s_ev) & EV_KICK)) break;
             }
             if (xEventGroupGetBits(s_ev) & EV_KICK) break;
         }
@@ -381,6 +565,7 @@ static void manager_task(void *arg)
             continue;
         }
 
+        if (s_eth_connected) continue;
         /* No saved network: quietly, for a while, before opening the setup AP. */
         int64_t now_us = esp_timer_get_time();
         if (!fail_since_us) fail_since_us = now_us;
@@ -634,10 +819,41 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
         if (s_ev) xEventGroupSetBits(s_ev, EV_GOT_IP);
         /* Now that the LAN is reachable, claim our mDNS name (with a collision
          * check that needs connectivity). Once per boot; reconnects skip it. */
-        if (!s_mdns_named) {
-            wifi_apply_hostname();
-            s_mdns_named = true;
+        wifi_apply_hostname();
+        s_mdns_named = true;
+    } else if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
+        ESP_LOGI(TAG, "Ethernet link UP");
+        esp_netif_create_ip6_linklocal(s_eth_netif);
+        esp_netif_dhcpc_start(s_eth_netif);
+        if (s_eth_dhcp_timer) {
+            esp_timer_stop(s_eth_dhcp_timer);
+            esp_timer_start_once(s_eth_dhcp_timer, 30ULL * 1000000ULL);
         }
+    } else if (base == ETH_EVENT && id == ETHERNET_EVENT_DISCONNECTED) {
+        ESP_LOGW(TAG, "Ethernet link DOWN -- waking Wi-Fi radio for fallback");
+        if (s_eth_dhcp_timer) esp_timer_stop(s_eth_dhcp_timer);
+        if (s_eth_netif) esp_netif_dhcpc_start(s_eth_netif);
+        s_eth_connected = false;
+        s_eth_ip.addr = 0;
+        if (!s_connected) board_led_set_state(BOARD_LED_WIFI_CONNECTING);
+        if (esp_wifi_start() == ESP_OK) {
+            esp_wifi_set_ps(WIFI_PS_NONE);
+            apply_radio_opts();
+        }
+        manager_kick();
+    } else if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP) {
+        if (s_eth_dhcp_timer) esp_timer_stop(s_eth_dhcp_timer);
+        ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
+        s_eth_ip = e->ip_info.ip;
+        s_eth_connected = true;
+        board_led_set_state(BOARD_LED_OK);
+        ap_down();
+        s_connected = false;
+        s_ssid[0] = '\0';
+        esp_wifi_stop();
+        ESP_LOGI(TAG, "Ethernet connected, IP=" IPSTR " (Wi-Fi radio powered down)", IP2STR(&s_eth_ip));
+        wifi_apply_hostname();
+        s_mdns_named = true;
     }
 }
 
@@ -806,6 +1022,81 @@ esp_err_t wifi_save_credentials(const char *ssid, const char *password)
     return err;
 }
 
+static void eth_w5500_init(void)
+{
+#ifdef BOARD_ETH_W5500
+    line_exp_init();
+    line_exp_set_spare(BOARD_ETH_RST_EXP_BIT, 0);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    line_exp_set_spare(BOARD_ETH_RST_EXP_BIT, 1);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    if (sdcard_ensure_spi_bus() != ESP_OK) return;
+    esp_err_t isr_err = gpio_install_isr_service(0);
+    if (isr_err != ESP_OK && isr_err != ESP_ERR_INVALID_STATE) return;
+    esp_netif_inherent_config_t base_cfg = ESP_NETIF_INHERENT_DEFAULT_ETH();
+    base_cfg.route_prio = 100;
+    esp_netif_config_t netif_cfg = { .base = &base_cfg, .stack = ESP_NETIF_NETSTACK_DEFAULT_ETH };
+    s_eth_netif = esp_netif_new(&netif_cfg);
+    char dhcp_host[64];
+    board_hostname(dhcp_host, sizeof(dhcp_host));
+    esp_netif_set_hostname(s_eth_netif, dhcp_host);
+    /* Probe W5500 VERSIONR (0x0039 == 0x04) before installing driver so a
+     * missing/unwired module never spawns w5500_tsk or arms GPIO3 interrupts. */
+    {
+        spi_device_interface_config_t probe_cfg = {
+            .mode = 0, .clock_speed_hz = 4 * 1000 * 1000, .spics_io_num = BOARD_ETH_CS, .queue_size = 1,
+        };
+        spi_device_handle_t probe_dev = NULL;
+        uint8_t tx[4] = { 0x00, 0x39, 0x00, 0x00 }, rx[4] = { 0 };
+        if (spi_bus_add_device(SPI2_HOST, &probe_cfg, &probe_dev) == ESP_OK) {
+            spi_transaction_t t = { .length = 32, .tx_buffer = tx, .rx_buffer = rx };
+            spi_device_polling_transmit(probe_dev, &t);
+            spi_bus_remove_device(probe_dev);
+        }
+        if (rx[3] != 0x04) {
+            ESP_LOGW(TAG, "W5500 not detected (VERSIONR=0x%02x) -- using Wi-Fi only", rx[3]);
+            esp_netif_destroy(s_eth_netif);
+            s_eth_netif = NULL;
+            return;
+        }
+    }
+
+    spi_device_interface_config_t spi_devcfg = {
+        .mode = 0, .clock_speed_hz = 2 * 1000 * 1000, .spics_io_num = BOARD_ETH_CS, .queue_size = 20,
+    };
+    eth_w5500_config_t w5500_cfg = ETH_W5500_DEFAULT_CONFIG(SPI2_HOST, &spi_devcfg);
+    w5500_cfg.int_gpio_num = BOARD_ETH_INT;
+    if (BOARD_ETH_INT < 0) {
+        w5500_cfg.poll_period_ms = 2;
+    }
+    eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
+    mac_cfg.rx_task_stack_size = 4096;
+    eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
+    phy_cfg.phy_addr = 1;
+    phy_cfg.reset_gpio_num = -1;
+    esp_eth_mac_t *mac = esp_eth_mac_new_w5500(&w5500_cfg, &mac_cfg);
+    esp_eth_phy_t *phy = esp_eth_phy_new_w5500(&phy_cfg);
+    esp_eth_config_t eth_cfg = ETH_DEFAULT_CONFIG(mac, phy);
+    esp_eth_handle_t eth_handle = NULL;
+    if (esp_eth_driver_install(&eth_cfg, &eth_handle) != ESP_OK) {
+        ESP_LOGW(TAG, "W5500 not detected -- using Wi-Fi only");
+        esp_netif_destroy(s_eth_netif);
+        s_eth_netif = NULL;
+        return;
+    }
+    uint8_t base_mac[6], eth_mac[6];
+    esp_read_mac(base_mac, ESP_MAC_WIFI_STA);
+    esp_derive_local_mac(eth_mac, base_mac);
+    esp_eth_ioctl(eth_handle, ETH_CMD_S_MAC_ADDR, eth_mac);
+    ESP_ERROR_CHECK(esp_netif_attach(s_eth_netif, esp_eth_new_netif_glue(eth_handle)));
+    const esp_timer_create_args_t targs = { .callback = eth_dhcp_fallback_cb, .name = "eth_dhcp_to" };
+    esp_timer_create(&targs, &s_eth_dhcp_timer);
+    ESP_ERROR_CHECK(esp_eth_start(eth_handle));
+
+    ESP_LOGI(TAG, "W5500 Ethernet started (CS=%d, INT=%d, RST=U6.P7)", BOARD_ETH_CS, BOARD_ETH_INT);
+#endif
+}
+
 esp_err_t wifi_init(void)
 {
     /* The internal WiFi/PHY driver logs (tags below) are extremely chatty at
@@ -828,7 +1119,10 @@ esp_err_t wifi_init(void)
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    s_sta_netif = esp_netif_create_default_wifi_sta();
+    esp_netif_inherent_config_t sta_base_cfg = ESP_NETIF_INHERENT_DEFAULT_WIFI_STA();
+    sta_base_cfg.route_prio = 50;
+    s_sta_netif = esp_netif_create_wifi(WIFI_IF_STA, &sta_base_cfg);
+    esp_wifi_set_default_wifi_sta_handlers();
 
     /* DHCP hostname: without this, the router's client list shows every
      * board as CONFIG_LWIP_LOCAL_HOSTNAME's generic default ("espressif"),
@@ -849,6 +1143,13 @@ esp_err_t wifi_init(void)
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &event_handler, NULL));
+    eth_w5500_init();
+    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp_cfg));
+    err = mdns_init();
+    if (err == ESP_OK) s_mdns_ready = true;
 
     migrate_legacy_creds();
     wifi_known_net_t probe[WIFI_MAX_NETWORKS];
@@ -871,12 +1172,14 @@ esp_err_t wifi_init(void)
         /* Nothing saved anywhere -> the setup AP instead of idling. SNTP and
          * mDNS wait for the real network after the user configures one (the
          * setup page reboots into station mode). */
-        ap_up("no WiFi credentials");
+        if (!s_eth_connected) ap_up("no WiFi credentials");
         return ESP_OK;
     }
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    if (!s_eth_netif) {
+        ESP_ERROR_CHECK(esp_wifi_start());
+    }
 
     /* Disable modem power-save. The default (WIFI_PS_MIN_MODEM) sleeps the
      * radio between DTIM beacons, which for this always-on, mains-powered
@@ -887,22 +1190,7 @@ esp_err_t wifi_init(void)
     apply_radio_opts();
     hist_restore();
 
-    /* Background SNTP client -- syncs whenever there's connectivity, no need
-     * to gate this on wifi being up yet. */
-    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp_cfg));
 
-    /* mDNS responder -- reachable as <board name>.local once connected. */
-    err = mdns_init();
-    if (err == ESP_OK) {
-        s_mdns_ready = true;
-        /* Hostname (and the _http service, which mdns refuses to add until a
-         * hostname exists) are set later from the got-IP handler: the
-         * collision check in wifi_apply_hostname() needs the LAN. */
-    } else {
-        ESP_LOGW(TAG, "mdns_init failed: %s (no .local hostname, IP still works)",
-                 esp_err_to_name(err));
-    }
 
     s_ev = xEventGroupCreate();
     if (!s_ev || xTaskCreate(manager_task, "wifi_mgr", 4096, NULL, 3, &s_mgr_task) != pdPASS) {
@@ -922,6 +1210,7 @@ void wifi_apply_hostname(void)
      * takes effect on the router's client list on the next lease renewal --
      * independent of mDNS, so this runs even if mdns_init() never came up. */
     esp_netif_set_hostname(s_sta_netif, base);
+    if (s_eth_netif) esp_netif_set_hostname(s_eth_netif, base);
 
     if (!s_mdns_ready) return;
 
@@ -960,6 +1249,7 @@ void wifi_apply_hostname(void)
          * host) keeps "Kitchen" readable as "Kitchen1". */
         snprintf(s_live_name, sizeof(s_live_name), "%.30s%d", name, suffix);
         esp_netif_set_hostname(s_sta_netif, host);
+        if (s_eth_netif) esp_netif_set_hostname(s_eth_netif, host);
         mdns_instance_name_set(s_live_name);
         ESP_LOGW(TAG, "'%s.local' is taken on this network -- using '%s' (%s.local) "
                       "until the next reboot", base, s_live_name, host);
@@ -1029,7 +1319,9 @@ esp_err_t wifi_clear_credentials(void)
     return err;
 }
 
-bool wifi_is_connected(void) { return s_connected; }
+bool wifi_eth_is_connected(void) { return s_eth_connected; }
+
+bool wifi_is_connected(void) { return s_eth_connected || s_connected; }
 
 int8_t wifi_rssi(void)
 {
@@ -1040,11 +1332,18 @@ int8_t wifi_rssi(void)
 
 void wifi_get_ip_str(char *buf, size_t buf_len)
 {
-    if (s_connected) {
-        snprintf(buf, buf_len, IPSTR, IP2STR(&s_ip));
-    } else {
-        strncpy(buf, "0.0.0.0", buf_len - 1);
-        buf[buf_len - 1] = 0;
+    if (s_eth_connected) snprintf(buf, buf_len, IPSTR, IP2STR(&s_eth_ip));
+    else if (s_connected) snprintf(buf, buf_len, IPSTR, IP2STR(&s_ip));
+    else { strncpy(buf, "0.0.0.0", buf_len - 1); buf[buf_len - 1] = 0; }
+}
+
+void wifi_get_active_ip_info(esp_ip4_addr_t *ip, esp_ip4_addr_t *netmask)
+{
+    esp_netif_ip_info_t ii = {0};
+    esp_netif_t *netif = s_eth_connected ? s_eth_netif : s_sta_netif;
+    if (netif && esp_netif_get_ip_info(netif, &ii) == ESP_OK) {
+        if (ip) *ip = ii.ip;
+        if (netmask) *netmask = ii.netmask;
     }
 }
 
@@ -1129,8 +1428,16 @@ static int scan_rssi_cmp(const void *a, const void *b)
 
 int wifi_scan(wifi_scan_result_t *out, int max)
 {
+    bool woke_for_scan = false;
+    if (s_eth_connected) {
+        if (esp_wifi_start() == ESP_OK) {
+            woke_for_scan = true;
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+    }
     wifi_scan_config_t scan_cfg = { .show_hidden = false };
     esp_err_t err = esp_wifi_scan_start(&scan_cfg, true /* block until done */);
+    if (err != ESP_OK && woke_for_scan && s_eth_connected) esp_wifi_stop();
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "wifi_scan: scan_start failed: %s", esp_err_to_name(err));
         return -1;
@@ -1179,6 +1486,7 @@ int wifi_scan(wifi_scan_result_t *out, int max)
     free(recs);
 
     qsort(out, n, sizeof(*out), scan_rssi_cmp);
+    if (woke_for_scan && s_eth_connected) esp_wifi_stop();
     return n;
 }
 

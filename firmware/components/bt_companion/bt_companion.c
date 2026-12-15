@@ -2087,6 +2087,13 @@ bt_companion_detect_t bt_companion_detect_result(void) { return s_detect; }
 static void detect_module(void)
 {
     board_bt_module_t was = board_hw_config_get().bt_module;
+    if (was == BOARD_BT_NONE) {
+        s_detect.ran = true;
+        s_detect.found = BOARD_BT_NONE;
+        s_detect.was = was;
+        s_detect.changed = false;
+        return;
+    }
     board_bt_module_t found = BOARD_BT_NONE;
     if (bt401_detect()) {
         found = BOARD_BT_BT401;

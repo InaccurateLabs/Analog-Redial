@@ -352,8 +352,13 @@ static void homecall_task(void *arg)
             pass = 0;
             wait_ms = 1000;
         } else {
+            static char s_last_advertised_ip[16];
             char myip[16];
             wifi_get_ip_str(myip, sizeof(myip));
+            if (strcmp(myip, "0.0.0.0") != 0 && strcmp(myip, s_last_advertised_ip) != 0) {
+                s_advertised = false;
+                strlcpy(s_last_advertised_ip, myip, sizeof(s_last_advertised_ip));
+            }
             if (pass == 0) vTaskDelay(pdMS_TO_TICKS(2000));   /* let this board's own mDNS name settle */
             if (!s_advertised) advertise();
             browse();
