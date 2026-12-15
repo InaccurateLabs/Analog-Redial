@@ -25,43 +25,75 @@ is the one ESP-IDF supports best (`esp_eth`, `ETH_W5500_DEFAULT_CONFIG`),
 it's what PR #2 used, and cheap modules with the RJ45 and magnetics on them
 are easy to find.
 
-### Pins
+### Layout: a header on the board, the module on a carrier
 
-| W5500 signal | Board signal | Notes |
-|---|---|---|
-| SCLK, MOSI, MISO | GPIO19, GPIO20, GPIO18 (the microSD bus) | Shared with the card. The C6 has one general-purpose SPI host (SPI2); ESP-IDF's SPI master gives each device its own CS and locks the bus per transaction. |
-| CS | **GPIO15** | Free once the BM64 is gone. Keeps J15's GPIO3 for accessories. |
-| RST | Not connected, or optional | The W5500 resets itself at power-up, and the driver can do a software reset over SPI. Optional: a solder jumper to a spare expander pin for a hard reset. U6 has no spare pin on v7 (P4-P5 J10, P6 J15, P7 SD_CD). |
-| INT | Not connected | ESP-IDF 5.2.8's W5500 driver polls when there's no interrupt (`poll_period_ms`). Costs a short SPI read every few ms; measure it (see Tests). |
-| 3.3 V, GND | Own regulator (below) | |
+The Analog Redial board gets only a header. The W5500 module sits on a small
+**carrier board** that plugs into it and holds the 3.3 V regulator, so
+Ethernet takes no board area beyond the header.
 
-Only one new GPIO is needed (CS).
+**The module** (chosen 2026-12-15): the small W5500 board with two rows of 6
+pins on opposite sides and the RJ45 on top. Its pinout, **seen from the
+bottom** in the seller's diagram:
 
-### Header or chip on the board
+| Left row | Right row |
+|---|---|
+| GND | GND |
+| GND | 3V3 |
+| MOSI | 3V3 |
+| SCLK | NC |
+| CS | RST |
+| INT | MISO |
 
-| Option | For | Against |
-|---|---|---|
-| **Header for a W5500 module** (recommended) | Optional: only people who want Ethernet buy the module. No 100 Mbit layout or magnetics on our board. Few parts. | A module hanging off the board; the case needs an opening for its RJ45. |
-| W5500 + magjack on the board | Neat, one RJ45 next to the phone jacks | Every board pays for it, higher-speed layout, more JLCPCB parts, more board area |
+The diagram is a bottom view: from the top, left and right swap. Check the
+footprint against the real module before ordering carriers (the classic
+mistake is a mirrored carrier).
 
-**Header:** pick the module first (the common 2x5 "W5500 Ethernet module"
-boards differ in pin order between sellers), then lay the header out to
-match its pinout exactly, so it plugs straight in or sits on the board with a
-2x5 socket. Put the pinout on the silkscreen. Keep the header near a board
-edge, away from the tip/ring copper (see CLAUDE.md's phone-line clearances),
-and out of the way of the RJ12 jacks, so nobody plugs a phone cable into it.
+### Main board header
 
-### 3.3 V supply
+2×4, 2.54 mm. 5 V, not 3.3 V: the carrier makes its own 3.3 V, so the
+W5500's ~130 mA never loads U5 or the DevKit.
 
-A W5500 draws about 130 mA at 100 Mbit. Don't take that from U5 (the
-XC6206 that feeds the accessories and the BT401) or the DevKit's 3.3 V pin.
-Give the header its own regulator from +5 V:
+| Pin | Signal | | Pin | Signal |
+|---|---|---|---|---|
+| 1 | +5 V | | 2 | GND |
+| 3 | SCLK (GPIO19) | | 4 | GND |
+| 5 | MOSI (GPIO20) | | 6 | MISO (GPIO18) |
+| 7 | CS (GPIO15) | | 8 | GND |
 
-- An LDO rated 500 mA or more, e.g. AMS1117-3.3 (a JLCPCB Basic part; check
-  stock and the current part number when ordering), with its input and output
-  capacitors.
-- Dissipation: (5 - 3.3) V × 0.15 A ≈ 0.25 W. Fine in SOT-223 with some copper.
-- Fit it only when the header is used, or always: it's cheap either way.
+- SCLK, MOSI and MISO are the microSD card's bus (SPI2), shared: ESP-IDF's
+  SPI master gives each device its own CS and locks the bus per transaction.
+  Only CS (GPIO15, free now that new boards drop the BM64) is a new pin.
+- Three grounds give the SPI lines a nearby return, which matters most if the
+  carrier is ever connected by a short ribbon cable instead of plugged in.
+- **RST and INT aren't on the header.** v7 has no spare pin for them (U6 P4-P5
+  J10, P6 J15, P7 SD_CD; GPIO3 J15). The carrier resets the chip at power-up
+  (below), the driver can reset it over SPI, and ESP-IDF 5.2.8's W5500 driver
+  polls when there's no interrupt (`poll_period_ms`).
+- **Option, if there's room: 2×5** with pin 9 INT and pin 10 RST, each joined to
+  a spare pin on the main board only through a solder jumper, open by
+  default. A later board with spare pins could use them; the carrier works
+  either way.
+- Place it near a board edge, close to the microSD's SPI lines (short stubs off
+  the bus), away from the tip/ring copper and the RJ12 jacks (CLAUDE.md's
+  phone-line clearances), with the pinout on the silkscreen.
+
+### Carrier board
+
+- **5 V → 3.3 V LDO**, 500 mA or more, e.g. AMS1117-3.3 (a JLCPCB Basic part;
+  check stock and the part number when ordering). 10 µF on its input and
+  output, plus about 10 µF and 100 nF next to the module's 3V3 pins.
+  Dissipation: (5 - 3.3) V × 0.15 A ≈ 0.25 W, fine in SOT-223 with some copper.
+- **Both module 3V3 pins** to the regulator output, **both module GND pins**
+  (each side) to ground: they're for current and a solid connection, not
+  separate supplies.
+- **RST:** 10 kΩ pull-up to 3.3 V and about 100 nF to GND, a clean power-up
+  reset. If the 2×5 header is used, also take RST to pin 10.
+- **INT:** not connected (or to pin 9 on a 2×5 header). NC stays unconnected.
+- **Mechanics:** plugging in a network cable pushes hard on the module, so
+  don't rely on the header pins: a mounting hole and standoff to the main
+  board or the case, and the RJ45 lined up with a case opening.
+- Optional: a power LED; a 0 Ω resistor or jumper in the 5 V feed to measure
+  the current.
 - The SPI lines are 3.3 V on both sides: no level shifting.
 
 ### Bus sharing with the microSD card
@@ -170,7 +202,8 @@ builds, the fixed 10.0.0.x fallback, OSC, the weather and Bluetooth changes.
 
 ## Open questions
 
-- Which W5500 module (decides the header's pinout and the case opening)?
+- 2×4 or 2×5 header (2×5 only if the board has room for the INT/RST jumpers).
+- Where the carrier sits in the case, and its RJ45 opening.
 - PoE: out of scope for now (needs an isolated PoE module and a different
   power path). The W5500 module approach doesn't stop adding it later.
 - Does anyone want Ethernet on an existing v6 by hand-wiring? Possible with
