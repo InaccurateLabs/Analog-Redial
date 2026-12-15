@@ -79,8 +79,21 @@ struct voice_fx_state {
 static int16_t s_sine[256];
 static bool s_tables_ready;
 
-/* Robot tables and FFT work area, shared: every stream is processed on the
- * audio task, one after another (fxtest runs only with no call up). */
+/* Robot tables and FFT work area, shared by every stream. The downlink runs
+ * on the audio task and the echo-cancelled uplink on the canceller's task,
+ * so robot() holds s_rb_lock while it uses them: one lock instead of a
+ * 2 KB work area per stream (fxtest runs only with no call up). */
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+static StaticSemaphore_t s_rb_lock_buf;
+static SemaphoreHandle_t s_rb_lock;
+#define RB_LOCK()   xSemaphoreTake(s_rb_lock, portMAX_DELAY)
+#define RB_UNLOCK() xSemaphoreGive(s_rb_lock)
+#else
+#define RB_LOCK()   ((void)0)    /* host tests: one thread */
+#define RB_UNLOCK() ((void)0)
+#endif
 static int16_t s_hann[RB_N];             /* periodic Hann, Q15 */
 static int16_t s_cos[RB_N / 2], s_sin[RB_N / 2];
 static int16_t s_ph_c[RB_N / 2 + 1], s_ph_s[RB_N / 2 + 1];   /* robot's fixed phase, Q15 */
@@ -90,6 +103,9 @@ static int32_t s_re[RB_N], s_im[RB_N];
 static void init_tables(void)
 {
     if (s_tables_ready) return;
+#ifdef ESP_PLATFORM
+    s_rb_lock = xSemaphoreCreateMutexStatic(&s_rb_lock_buf);
+#endif
     for (int i = 0; i < 256; i++) s_sine[i] = (int16_t)lrintf(32767.0f * sinf(i * 6.2831853f / 256));
     for (int i = 0; i < RB_N; i++) {
         s_hann[i] = (int16_t)lrintf(32767.0f * 0.5f * (1.0f - cosf(6.2831853f * i / RB_N)));
@@ -537,7 +553,9 @@ void voice_fx_process(voice_fx_state_t *s, voice_fx_t fx, int16_t *x, size_t n)
         break;
     }
     case VOICE_FX_ROBOT:
+        RB_LOCK();
         robot(s, x, n);
+        RB_UNLOCK();
         break;
     case VOICE_FX_TREMOLO:
         tremolo(s, x, n);

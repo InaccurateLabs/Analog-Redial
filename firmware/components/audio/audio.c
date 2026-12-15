@@ -9,7 +9,9 @@
 #include "freertos/task.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/semphr.h"
+#include "freertos/queue.h"
 #include "driver/i2s_std.h"
+#include "esp_attr.h"
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -111,6 +113,72 @@ static uint32_t s_sr = 48000;
 static size_t   s_frame = 480;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t s_task;
+#define AUDIO_DMA_FRAMES 180    /* per I2S DMA buffer: 3.75 ms at 48 kHz, see audio_init() */
+
+/* Missed deadlines (audio_timing()). The I2S driver hands each played DMA
+ * buffer back through a queue; when that queue fills, audio_task hasn't
+ * written for a whole ring's worth, so the DMA replays stale audio: a pop
+ * in the earpiece. The RX side is the same in reverse: mic audio dropped. */
+static volatile bool     s_tx_primed;   /* false from resume until the first write */
+static volatile uint32_t s_tx_underflows, s_rx_overflows, s_aec_drops;
+static volatile uint32_t s_work_max_us;
+
+static bool IRAM_ATTR on_tx_q_ovf(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx)
+{
+    if (s_tx_primed) s_tx_underflows++;
+    return false;
+}
+
+static bool IRAM_ATTR on_rx_q_ovf(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx)
+{
+    s_rx_overflows++;
+    return false;
+}
+
+/* The echo canceller runs on its own task. It takes about half of each
+ * 10 ms frame and sometimes more than all of it; inside audio_task that
+ * starved the 15 ms TX ring and popped (s_tx_underflows). audio_task now
+ * only decimates and queues each block, with the reference and the mic
+ * still taken in the same iteration, so the alignment aec_set_delay_ms()
+ * compensates is unchanged. The uplink gets its block a few ms later. */
+typedef struct {
+    uint8_t  line;
+    uint8_t  inject;            /* answering machine: TX is the uplink, don't cancel */
+    uint16_t m;
+    int16_t  ref[AUDIO_AEC_BLOCK];
+    int16_t  near[AUDIO_AEC_BLOCK];
+} aec_job_t;
+#define AEC_QUEUE_LEN 3         /* 30 ms of slack before a block is passed through uncancelled */
+#define AEC_STACK     3072
+static QueueHandle_t s_aec_q;
+static TaskHandle_t  s_aec_task;
+static bool          s_aec_start_failed;
+static void aec_task(void *arg);
+
+/* About 4.5 KB of heap (stack + queue), so only made the first time a call
+ * actually runs the canceller, and kept after: a board with echo
+ * cancellation off never pays it. Not freed after a call either, since
+ * re-making it every call would fragment the heap. */
+static bool aec_task_start(void)
+{
+    if (s_aec_q) return true;
+    if (s_aec_start_failed) return false;
+    QueueHandle_t q = xQueueCreate(AEC_QUEUE_LEN, sizeof(aec_job_t));
+    if (q) {
+        s_aec_q = q;
+        if (xTaskCreate(aec_task, "aec", AEC_STACK, NULL,
+                        configMAX_PRIORITIES - 4, &s_aec_task) == pdPASS) {
+            ESP_LOGI(TAG, "echo canceller task started (%u bytes of heap left)",
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+            return true;
+        }
+        s_aec_q = NULL;
+        vQueueDelete(q);
+    }
+    s_aec_start_failed = true;   /* don't retry every 10 ms */
+    ESP_LOGE(TAG, "no memory for the echo canceller task: calls go out uncancelled");
+    return false;
+}
 
 /* Test-only digital loopback: when on, the RX processing chain (level meter,
  * DTMF detector tap, rx stream buffer) is fed the TX we just synthesized
@@ -679,6 +747,57 @@ void audio_allow_pause(bool allow)
 
 bool audio_is_paused(void) { return s_paused; }
 
+/* audio_task side: hand one decimated block to aec_task. Never blocks; if
+ * the canceller has fallen 30 ms behind, this block goes up uncancelled
+ * rather than late (counted in s_aec_drops). */
+static void aec_submit(int line, const int16_t *ref8, const int16_t *near8, size_t m)
+{
+    static aec_job_t job;   /* audio_task only; too big for its stack twice over */
+    job.line = (uint8_t)line;
+    job.inject = s_line[line].inject_uplink;
+    job.m = (uint16_t)m;
+    memcpy(job.ref, ref8, m * sizeof(int16_t));
+    memcpy(job.near, near8, m * sizeof(int16_t));
+    if (aec_task_start() && xQueueSend(s_aec_q, &job, 0) == pdTRUE) return;
+    s_aec_drops++;
+    xStreamBufferSend(s_line[line].aec_out, near8, m * sizeof(int16_t), 0);
+}
+
+/* Below audio_io, so a slow canceller block can never delay playback. */
+static void aec_task(void *arg)
+{
+    static aec_job_t job;
+    while (1) {
+        if (xQueueReceive(s_aec_q, &job, portMAX_DELAY) != pdTRUE) continue;
+        int line = job.line;
+        /* While the answering machine injects its own TX as the uplink,
+         * "mic" and "speaker" are the same signal: the canceller would
+         * subtract the greeting from itself and the caller would hear it
+         * chopped and ~25 dB down. */
+        if (!job.inject)
+            aec_process(line, job.ref, job.near, job.near, job.m); /* in-place */
+        if (esp_timer_get_time() - s_line[line].uplink_read_us < 500000 &&
+            s_line[line].fx != VOICE_FX_NONE) {
+            /* fx_release_pending() frees fx_up8 under this mutex on audio_task. */
+            xSemaphoreTake(s_fx_mtx, portMAX_DELAY);
+            voice_fx_process(s_line[line].fx_up8, s_line[line].fx, job.near, job.m);
+            xSemaphoreGive(s_fx_mtx);
+        }
+        xStreamBufferSend(s_line[line].aec_out, job.near, job.m * sizeof(int16_t), 0);
+    }
+}
+
+void audio_timing(audio_timing_t *out)
+{
+    /* One DMA buffer is AUDIO_DMA_FRAMES samples; one canceller block 10 ms. */
+    out->earpiece_lost_ms = (uint32_t)((uint64_t)s_tx_underflows * AUDIO_DMA_FRAMES * 1000 / s_sr);
+    out->mic_lost_ms      = (uint32_t)((uint64_t)s_rx_overflows * AUDIO_DMA_FRAMES * 1000 / s_sr);
+    out->uncancelled_ms   = s_aec_drops * 10;
+    out->work_max_us   = s_work_max_us;
+    s_work_max_us = 0;
+    out->aec_stack_free = s_aec_task ? (uint32_t)uxTaskGetStackHighWaterMark(s_aec_task) : 0;
+}
+
 static void audio_task(void *arg)
 {
     const size_t n = s_frame;
@@ -708,6 +827,8 @@ static void audio_task(void *arg)
                 continue;
             }
             int64_t t0 = esp_timer_get_time();
+            /* The ring plays out before the first write lands: not a miss. */
+            s_tx_primed = false;
             i2s_channel_enable(s_tx);
             i2s_channel_enable(s_rx);
             s_paused = false;
@@ -721,6 +842,9 @@ static void audio_task(void *arg)
         if (i2s_channel_read(s_rx, interleaved, n * 2 * sizeof(int16_t),
                              &bytes_read, pdMS_TO_TICKS(100)) == ESP_OK) {
             got = bytes_read / (2 * sizeof(int16_t));
+        }
+        int64_t t_work = esp_timer_get_time();   /* from here to the TX write: this frame's work */
+        if (got) {
             for (int line = 0; line < AUDIO_NUM_LINES; line++) {
                 for (size_t i = 0; i < got; i++) {
                     s_rx_mono[line][i] = interleaved[2 * i + line];
@@ -789,8 +913,9 @@ static void audio_task(void *arg)
              * align it. Decimated 6:1 to the canceller's 8 kHz (see aec.h for
              * why it doesn't run at 48 kHz). */
             /* Only while a call is reading the result: off-hook on dial tone
-             * there's nothing to send, and a loud steady reference keeps the
-             * filter adapting flat out on the same task that plays the earpiece. */
+             * there's nothing to send, and a loud steady reference would keep
+             * the filter adapting flat out for nothing. The filtering itself
+             * runs on aec_task (see aec_submit()). */
             bool aec_run = rxn && s_line[line].aec_out && aec_is_enabled(line) &&
                            esp_timer_get_time() - s_line[line].aec_read_us < 500000;
             aec_set_in_use(line, aec_run);
@@ -809,17 +934,7 @@ static void audio_task(void *arg)
                         s_line[line].dec_n = 0;
                     }
                 }
-                if (m) {
-                    /* While the answering machine injects its own TX as the
-                     * uplink, "mic" and "speaker" are the same signal: the
-                     * canceller would subtract the greeting from itself and
-                     * the caller would hear it chopped and ~25 dB down. */
-                    if (!s_line[line].inject_uplink)
-                        aec_process(line, ref8, near8, near8, m); /* in-place */
-                    if (esp_timer_get_time() - s_line[line].uplink_read_us < 500000)
-                        voice_fx_process(s_line[line].fx_up8, s_line[line].fx, near8, m);
-                    xStreamBufferSend(s_line[line].aec_out, near8, m * sizeof(int16_t), 0);
-                }
+                if (m) aec_submit(line, ref8, near8, m);
             }
         }
 
@@ -828,9 +943,12 @@ static void audio_task(void *arg)
             interleaved[2 * i + 0] = txL[i];
             interleaved[2 * i + 1] = txR[i];
         }
+        uint32_t work_us = (uint32_t)(esp_timer_get_time() - t_work);
+        if (work_us > s_work_max_us) s_work_max_us = work_us;
         size_t written = 0;
         i2s_channel_write(s_tx, interleaved, n * 2 * sizeof(int16_t),
                           &written, pdMS_TO_TICKS(100));
+        s_tx_primed = true;
     }
 }
 
@@ -878,9 +996,13 @@ esp_err_t audio_init(const audio_config_t *cfg)
      * before, so a *sustained* stall (WiFi/SD/etc. blocking audio_task for
      * multiple frames) is more likely to produce an audible glitch than it
      * was. Tune via aec sweep; revert to the default pair above if this
-     * causes audible clicks in normal use. */
+     * causes audible clicks in normal use. It did, with the echo canceller
+     * running inside audio_task (pops every few seconds on VoIP calls): the
+     * canceller moved to its own task rather than growing this ring, which
+     * would have moved the echo ~15 ms and invalidated every board's saved
+     * AEC delay. audio_timing() counts any starvation that's left. */
     chan_cfg.dma_desc_num = 4;
-    chan_cfg.dma_frame_num = 180;
+    chan_cfg.dma_frame_num = AUDIO_DMA_FRAMES;
     esp_err_t err = i2s_new_channel(&chan_cfg, &s_tx, &s_rx);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "i2s_new_channel: %s", esp_err_to_name(err));
@@ -908,6 +1030,11 @@ esp_err_t audio_init(const audio_config_t *cfg)
         ESP_LOGE(TAG, "i2s init std: %s", esp_err_to_name(err));
         return err;
     }
+    const i2s_event_callbacks_t tx_cbs = { .on_send_q_ovf = on_tx_q_ovf };
+    const i2s_event_callbacks_t rx_cbs = { .on_recv_q_ovf = on_rx_q_ovf };
+    if (i2s_channel_register_event_callback(s_tx, &tx_cbs, NULL) != ESP_OK ||
+        i2s_channel_register_event_callback(s_rx, &rx_cbs, NULL) != ESP_OK)
+        ESP_LOGW(TAG, "no I2S overflow callbacks: audio_timing() will read 0");
     i2s_channel_enable(s_tx);
     i2s_channel_enable(s_rx);
 

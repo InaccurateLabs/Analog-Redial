@@ -1850,8 +1850,18 @@ static int cmd_pulsemon(int argc, char **argv)
 static int cmd_audiostat(int argc, char **argv)
 {
     (void)argc; (void)argv;
+    audio_timing_t t;
+    audio_timing(&t);
+    printf("since boot:\n");
     for (int l = 0; l < AUDIO_NUM_LINES; l++)
-        printf("line %d: external audio underruns since boot: %u frames\n", l, (unsigned)audio_ext_underruns(l));
+        printf("  line %d no audio to play    %8lu ms\n", l, (unsigned long)audio_ext_underruns(l) * 10);
+    printf("  earpiece audio lost         %8lu ms\n", (unsigned long)t.earpiece_lost_ms);
+    printf("  mic audio lost              %8lu ms\n", (unsigned long)t.mic_lost_ms);
+    printf("  sent without echo cancelling %7lu ms\n", (unsigned long)t.uncancelled_ms);
+    printf("slowest frame                 %6lu.%lu of 10 ms (since last audiostat)\n",
+           (unsigned long)(t.work_max_us / 1000), (unsigned long)((t.work_max_us % 1000) / 100));
+    if (t.aec_stack_free)
+        printf("echo canceller stack unused   %8lu bytes\n", (unsigned long)t.aec_stack_free);
     return 0;
 }
 
@@ -3389,7 +3399,7 @@ void bringup_console_start(void)
     register_cmd("ring", "Ring a line: ring [line] [secs]", cmd_ring);
     register_cmd("hookmon", "Watch SHK: hookmon [secs]", cmd_hookmon);
     register_cmd("pulsemon", "Watch raw pulse dialing + timing: pulsemon [secs] [line]", cmd_pulsemon);
-    register_cmd("audiostat", "Underruns in clip/VoIP playback since boot (dropouts)", cmd_audiostat);
+    register_cmd("audiostat", "Playback gaps and audio engine timing since boot", cmd_audiostat);
     register_cmd("dtmfbench", "Time the DTMF detector per 10 ms audio frame", cmd_dtmfbench);
     register_cmd("tonemon", "Watch DTMF (touch-tone) digits + timing: tonemon [secs] [line]", cmd_tonemon);
     register_cmd("weather", "Weather report: weather [fetch | install [base_url] | remove | play <line>] -- no arg shows the settings, voice pack and forecast", cmd_weather);

@@ -612,6 +612,17 @@ static cJSON *build_status_json(void)
         }
     }
 
+    {
+        /* Is the audio engine keeping up? Counts since boot; work_max_us is
+         * since the last read (this one resets it). See audio_timing(). */
+        audio_timing_t at;
+        audio_timing(&at);
+        cJSON *jt = cJSON_AddObjectToObject(root, "audio");
+        cJSON_AddNumberToObject(jt, "earpiece_lost_ms", at.earpiece_lost_ms);
+        cJSON_AddNumberToObject(jt, "mic_lost_ms", at.mic_lost_ms);
+        cJSON_AddNumberToObject(jt, "uncancelled_ms", at.uncancelled_ms);
+        cJSON_AddNumberToObject(jt, "work_max_us", at.work_max_us);
+    }
     cJSON *lines = cJSON_AddArrayToObject(root, "lines");
     for (int l = 0; l < num_lines; l++) {
         cJSON *jl = cJSON_CreateObject();
@@ -7084,6 +7095,27 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
             verdict = "Nothing wrong seen on this side. If the call still sounded bad, check the other "
                       "board's numbers (this card only counts what this board received).";
         off = appendf(buf, cap, off, "<p class=\"hint\"><b>Reading:</b> %s</p>", verdict);
+    }
+    {
+        /* Board-wide: both lines share one audio engine. */
+        audio_timing_t at;
+        audio_timing(&at);
+        off = appendf(buf, cap, off,
+            "<h3>Audio engine</h3>"
+            "<div class=\"statusrow\"><span class=\"label\">Earpiece audio lost</span>"
+            "<span><span class=\"pill %s\">%lu ms</span></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Mic audio lost</span>"
+            "<span><span class=\"pill %s\">%lu ms</span></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Sent without echo cancelling</span>"
+            "<span><span class=\"pill %s\">%lu ms</span></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Slowest frame since the last look</span>"
+            "<span>%lu.%lu of 10 ms</span></div>"
+            "<p class=\"hint\">Since boot. Audio this board was too busy to play or record "
+            "in time, whatever the network did; any of it during a call is a pop or a dropout.</p>",
+            at.earpiece_lost_ms ? "busy" : "on", (unsigned long)at.earpiece_lost_ms,
+            at.mic_lost_ms ? "busy" : "on", (unsigned long)at.mic_lost_ms,
+            at.uncancelled_ms ? "busy" : "on", (unsigned long)at.uncancelled_ms, (unsigned long)(at.work_max_us / 1000),
+            (unsigned long)((at.work_max_us % 1000) / 100));
     }
     return appendf(buf, cap, off, "</div>");
 }

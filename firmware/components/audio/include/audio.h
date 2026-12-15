@@ -131,6 +131,24 @@ size_t audio_ext_write_downlink(int line, const int16_t *mono, size_t n);
  * adds one; a dropout adds several. */
 uint32_t audio_ext_underruns(int line);
 
+/* Whether the audio engine is keeping up: milliseconds of audio since boot
+ * (both lines share one I2S link). Any of the first three going up during
+ * a call is an audible pop or a dropout:
+ *  earpiece_lost_ms  the engine wrote too late, so the codec replayed old
+ *                    audio to the earpieces (counted in 3.75 ms DMA buffers)
+ *  mic_lost_ms       the engine read too late, so mic audio was dropped
+ *                    (same unit)
+ *  uncancelled_ms    the echo canceller fell 30 ms behind and the uplink
+ *                    went out without it (10 ms blocks)
+ *  work_max_us       the longest one frame's processing took (out of 10 000)
+ *                    since the last call to this function, which resets it */
+typedef struct {
+    uint32_t earpiece_lost_ms, mic_lost_ms, uncancelled_ms, work_max_us;
+    uint32_t aec_stack_free;    /* echo canceller task's unused stack at its
+                                 * deepest so far, bytes; 0 = not started */
+} audio_timing_t;
+void audio_timing(audio_timing_t *out);
+
 /* ---- receive ---- */
 void   audio_set_rx_tap(int line, audio_rx_tap_fn fn, void *ctx);
 /* Pull engine-rate mono PCM captured from a line's mic (uplink). BACKED BY A
