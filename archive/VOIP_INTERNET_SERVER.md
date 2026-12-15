@@ -285,7 +285,9 @@ Prices found December 2026; check each provider's page before signing up.
 | DigitalOcean | Basic 2 GB | 1 / 2 GB / 50 GB | 2 TB | $12 | TTS fits |
 | Vultr | Cloud Compute 1 GB | 1 / 1 GB / 25 GB | 1–2 TB (sources differ) | $5 | Calls only |
 | Akamai (Linode) | Nanode 1 GB | 1 / 1 GB / 25 GB | 1 TB | $5 | Calls only; cloud firewall included |
-| Hetzner | CAX11 (US: Ashburn, Hillsboro) | 2 / 4 GB / 40 GB | 1 TB in the US | About $5–7.50 | TTS fits with room; the most memory for the money; US prices about 20% above EU |
+| Hetzner (US) | CPX02 | 1 / 1 GB / 20 GB | 1 TB in the US | $6.59 | Calls only |
+| Hetzner (US) | CPX12 | 1 / 2 GB / 40 GB | 1 TB in the US | $11.59 | TTS fits |
+| Hetzner (US) | CPX22 | 2 / 4 GB / 80 GB | 1 TB in the US | $20.09 | Comfortable with TTS. US prices are well above Hetzner's European ones; read from Hetzner's US Cloud Console in December 2026 |
 | Amazon Lightsail | Nano / Micro | 0.5 GB / 1 GB RAM | 1–2 TB | $5 / $7 | Calls only; 750 free hours to try it |
 
 \* DreamCompute's root disk size wasn't in the sources found; check the
@@ -313,9 +315,9 @@ flavor list when creating the instance. Every DreamCompute account includes
 | Calls + TTS, comfortable | gp1.lightspeed, 4 GB, 2 vCPU | $24 |
 | Calls in the cloud, TTS at home through a tunnel | gp1.subsonic, 1 GB | $6 |
 
-For comparison, Hetzner's 4 GB plan in the US is about $5–7.50 a month: the
-same headroom as gp1.lightspeed for about a third of the price, at the cost of a
-second provider account.
+For comparison, Hetzner's US plans cost about the same as DreamCompute's
+(1 GB $6.59, 2 GB $11.59, 4 GB with 2 vCPU $20.09 a month), so there's no
+reason to add a second provider account.
 
 Other running costs: a domain or subdomain (already owned, or about $12 a
 year), and optional snapshots or backups. Let's Encrypt certificates are free.
