@@ -112,9 +112,18 @@ the whole internet.
    | Port | Protocol | From |
    |---|---|---|
    | 443 | TCP | Anywhere (provisioner over HTTPS) |
+   | 80 | TCP | Anywhere, but the server's own firewall (ufw) keeps it closed except during a certificate renewal |
    | SIP port (not 5060) | UDP | Anywhere |
    | RTP range, e.g. 10000–10199 | UDP | Anywhere |
    | 22 | TCP | Anywhere, keys only (or the home IP when it's stable) |
+
+   **Certificate renewals and port 80.** Let's Encrypt's HTTP-01 challenge
+   needs port 80 reachable from anywhere for a minute or so. certbot (standalone)
+   runs `/etc/letsencrypt/renewal-hooks/pre/open-port-80.sh` (`ufw allow
+   80/tcp`) before a renewal that is due, and `post/close-port-80.sh` (`ufw
+   delete allow 80/tcp`) after it, success or failure. If Caddy replaces certbot,
+   it can use the TLS-ALPN-01 challenge on 443 instead and port 80 is never
+   needed.
 
 2. **A firewall on the server itself (nftables) only lets SIP and RTP in from
    addresses of known boards.** It keeps a set of allowed addresses, each entry
