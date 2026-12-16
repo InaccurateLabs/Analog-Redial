@@ -69,6 +69,11 @@ esp_err_t   voip_prov_release(int line, char *msg, size_t msg_len);
  * voip_prov_circle(): action "create" (arg = name), "invite" or "leave"
  * (arg = circle id), "join" (arg = invite code); refreshes the list after a
  * change. An invite's code lands in `code`, and msg says what happened. */
+/* An invite code from a /join link (setup by QR code): kept until the next
+ * successful Register, which then joins that circle. "" clears it. */
+esp_err_t   voip_prov_set_pending_code(const char *code);
+const char *voip_prov_pending_code(void);
+
 esp_err_t   voip_prov_circles_refresh(char *msg, size_t msg_len);
 char       *voip_prov_circles_load(void);
 esp_err_t   voip_prov_circle(const char *action, const char *arg, char *code, size_t code_len,

@@ -8,6 +8,7 @@
 
 #include "board.h"
 #include "cJSON.h"
+#include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -39,6 +40,7 @@ static bool s_loaded;
 static char s_url[URL_LEN];
 static char s_key[KEY_LEN];
 static char s_token[TOKEN_LEN];
+static char s_pcode[12];          /* invite code from a /join link, used after Register */
 static int32_t s_nmin = -1, s_nmax = -1;
 
 /* ---- storage ---------------------------------------------------------- */
@@ -52,6 +54,7 @@ static void load(void)
     size_t n = sizeof(s_url);   nvs_get_str(h, "url", s_url, &n);
     n = sizeof(s_key);          nvs_get_str(h, "key", s_key, &n);
     n = sizeof(s_token);        nvs_get_str(h, "token", s_token, &n);
+    n = sizeof(s_pcode);        nvs_get_str(h, "pcode", s_pcode, &n);
     nvs_get_i32(h, "nmin", &s_nmin);
     nvs_get_i32(h, "nmax", &s_nmax);
     nvs_close(h);
@@ -125,6 +128,20 @@ esp_err_t voip_prov_set_key(const char *key)
     if (!dot || dot == key || strlen(dot + 1) < 16) return ESP_ERR_INVALID_ARG;
     return save_str("key", key, s_key, sizeof(s_key));
 }
+
+esp_err_t voip_prov_set_pending_code(const char *code)
+{
+    load();
+    char clean[12];
+    size_t k = 0;
+    for (const char *p = code; p && *p && k < sizeof(clean) - 1; p++)
+        if (isalnum((unsigned char)*p)) clean[k++] = (char)toupper((unsigned char)*p);
+    clean[k] = '\0';
+    if (k && k != 8) return ESP_ERR_INVALID_ARG;
+    return save_str("pcode", clean, s_pcode, sizeof(s_pcode));
+}
+
+const char *voip_prov_pending_code(void) { load(); return s_pcode; }
 
 /* ---- discovery -------------------------------------------------------- */
 
@@ -476,6 +493,15 @@ esp_err_t voip_prov_register(int line, const char *number, char *msg, size_t msg
         server_message(resp, st, msg, msg_len);
     }
     finish(resp);
+    if (err == ESP_OK && s_pcode[0]) {
+        /* Set up from a /join link: join the circle it came with, once. */
+        char m2[VOIP_PROV_MSG_LEN], code[12];
+        snprintf(code, sizeof(code), "%s", s_pcode);
+        save_str("pcode", "", s_pcode, sizeof(s_pcode));
+        bool joined = voip_prov_circle("join", code, NULL, 0, m2, sizeof(m2)) == ESP_OK;
+        size_t n = strlen(msg);
+        snprintf(msg + n, msg_len - n, joined ? ". %s" : ". Couldn't join the circle: %s", m2);
+    }
     return err;
 }
 
@@ -739,7 +765,9 @@ esp_err_t voip_prov_hello(char *msg, size_t msg_len)
     long offset;
     char *resp = begin(&offset, msg, msg_len);
     if (!resp) return ESP_FAIL;
-    int st = post_with_fallback("/api/v1/hello", "{}", offset, resp);
+    char body[64];
+    snprintf(body, sizeof(body), "{\"fw\":\"%.40s\"}", esp_app_get_description()->version);
+    int st = post_with_fallback("/api/v1/hello", body, offset, resp);
     esp_err_t err = ESP_FAIL;
     if (st == 200) {
         cJSON *j = cJSON_Parse(resp);

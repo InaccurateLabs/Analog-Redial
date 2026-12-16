@@ -9833,6 +9833,69 @@ static esp_err_t voip_check_handler(httpd_req_t *req)
     return redirect_to(req, loc);
 }
 
+/* GET /join -- the page an invite QR code opens: http://<board>.local/join#s=<server>&k=<key>&c=<code>.
+ * The values ride in the #fragment, which the phone's browser never sends anywhere; this page's script
+ * copies them into a form, so nothing is saved until the person presses Connect. */
+static esp_err_t join_page_handler(httpd_req_t *req)
+{
+    char *buf = malloc(PAGE_CHUNK);
+    if (!buf) { httpd_resp_send_500(req); return ESP_FAIL; }
+    size_t cap = PAGE_VIRTUAL_CAP;
+    page_stream_t ps;
+    httpd_resp_set_type(req, "text/html");
+    page_stream_begin(&ps, req, buf);
+    int off = append_page_head(buf, cap, 0, "Join a VoIP server", "/settings", false);
+    off = appendf(buf, cap, off,
+        "</header><main><div class=\"card\"><h2>Connect to a phone server</h2>"
+        "<p id=\"jintro\">Someone sent you an invite for this board.</p>"
+        "<form method=\"POST\" action=\"/voip_join\" class=\"settings-form\">"
+        "<label>Server <input name=\"url\" id=\"jurl\" readonly></label>"
+        "<input type=\"hidden\" name=\"key\" id=\"jkey\">"
+        "<label>Invite code <input name=\"code\" id=\"jcode\" readonly placeholder=\"none\"></label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Connect</button>"
+        "<a href=\"/settings?tab=voip\">Cancel</a></div></form>"
+        "<p class=\"hint\">Connect saves the server and key on this board. Then pick a number and press "
+        "Register; the board joins the invite's circle when it registers.</p></div>"
+        "<script>(function(){var h=new URLSearchParams(location.hash.slice(1));"
+        "var s=h.get('s')||'',k=h.get('k')||'',c=h.get('c')||'';"
+        "if(!s||!k){document.getElementById('jintro').textContent='This link is missing its server or key: "
+        "ask for a new one, or set it up under Settings, VOIP.';}"
+        "document.getElementById('jurl').value=s;document.getElementById('jkey').value=k;"
+        "document.getElementById('jcode').value=c;history.replaceState(null,'',location.pathname);})();</script>"
+        "</main></body></html>");
+    (void)off;
+    page_stream_end(&ps);
+    free(buf);
+    return ESP_OK;
+}
+
+/* POST /voip_join -- url=, key=, code= from the /join page. */
+static esp_err_t voip_join_handler(httpd_req_t *req)
+{
+    char body[VOIP_FORM_MAX_BODY];
+    READ_FORM_OR_RETURN(req, body);
+    char url[200] = "", key[128] = "", code[24] = "";
+    form_field(body, "url", url, sizeof(url));
+    form_field(body, "key", key, sizeof(key));
+    form_field(body, "code", code, sizeof(code));
+    s_prov_cfg_ok = false;
+    if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0) {
+        snprintf(s_prov_cfg_msg, sizeof(s_prov_cfg_msg), "The invite's server address isn't valid");
+    } else if (voip_prov_set_url(url) != ESP_OK || voip_prov_set_key(key) != ESP_OK) {
+        snprintf(s_prov_cfg_msg, sizeof(s_prov_cfg_msg), "The invite's key isn't valid: ask for a new invite");
+    } else {
+        voip_prov_set_pending_code(code);
+        s_prov_cfg_ok = voip_prov_refresh(s_prov_cfg_msg, sizeof(s_prov_cfg_msg)) == ESP_OK;
+        if (s_prov_cfg_ok && voip_prov_pending_code()[0]) {
+            size_t n = strlen(s_prov_cfg_msg);
+            snprintf(s_prov_cfg_msg + n, sizeof(s_prov_cfg_msg) - n,
+                     ". Now pick a number and press Register: you'll join the circle too");
+        }
+    }
+    activity_log("VoIP invite: %s", s_prov_cfg_msg);
+    return redirect_to(req, "/settings?tab=voip#provcfg");
+}
+
 /* POST /voip_circle -- action=create|invite|join|leave|refresh, name=, circle=, code=. */
 static esp_err_t voip_circle_handler(httpd_req_t *req)
 {
@@ -14625,6 +14688,8 @@ esp_err_t webui_start(void)
         { .uri = "/voip_prov_find",         .method = HTTP_POST, .handler = voip_prov_find_handler },
         { .uri = "/voip_prov_line",         .method = HTTP_POST, .handler = voip_prov_line_handler },
         { .uri = "/voip_circle",            .method = HTTP_POST, .handler = voip_circle_handler },
+        { .uri = "/join",                   .method = HTTP_GET,  .handler = join_page_handler },
+        { .uri = "/voip_join",              .method = HTTP_POST, .handler = voip_join_handler },
         { .uri = "/voip_setup_password",    .method = HTTP_POST, .handler = voip_setup_password_handler },
         { .uri = "/log_level",              .method = HTTP_POST, .handler = log_level_handler },
         { .uri = "/test/mode",              .method = HTTP_POST, .handler = test_mode_handler },
