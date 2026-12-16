@@ -128,6 +128,10 @@ bool      voip_home_active(void);
 /* Answer the currently-ringing inbound call on a line. */
 esp_err_t voip_answer(int line);
 
+/* Turn away the call ringing on a line with 486 Busy Here, because the
+ * phone is already in use. */
+esp_err_t voip_busy(int line);
+
 /* Hang up / cancel any call on a line. */
 esp_err_t voip_hangup(int line);
 
