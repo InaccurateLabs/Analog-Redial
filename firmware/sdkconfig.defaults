@@ -68,8 +68,10 @@ CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
 # to fix "httpd_accept_conn: error in accept" once several keep-alive
 # connections from a content-heavy Settings page pile up) -- 10 total left
 # too little headroom for VoIP's SIP/RTP sockets, mDNS, and DHCP on top of
-# that. 16 matches the already-raised LWIP_MAX_ACTIVE_TCP/LISTENING_TCP.
-CONFIG_LWIP_MAX_SOCKETS=16
+# that. 16 matched the already-raised LWIP_MAX_ACTIVE_TCP/LISTENING_TCP;
+# 20 since each VoIP call also opens an RTCP socket (RTP's port + 1), so two
+# calls at once take four.
+CONFIG_LWIP_MAX_SOCKETS=20
 
 # Default (512) is too small for a real browser POST: modern Chrome/Safari
 # add Origin, Sec-Fetch-*, Sec-Ch-Ua, and a long User-Agent, which alone can

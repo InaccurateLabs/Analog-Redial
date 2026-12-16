@@ -79,6 +79,12 @@ typedef struct {
     bool     seen;
     uint32_t ssrc;
     uint16_t expect;
+    /* For RTCP reports (RFC 3550 A.3): the first sequence number, wraps
+     * counted, packets received, and both at the last report. */
+    uint32_t base;
+    uint32_t cycles;
+    uint32_t received;
+    uint32_t expected_prior, received_prior;
 } rtp_seq_state_t;
 
 typedef enum {
@@ -93,6 +99,45 @@ typedef enum {
 #define RTP_SEQ_MAX_LATE 100    /* up to 2 s behind is a late packet */
 
 rtp_seq_t rtp_seq_check(rtp_seq_state_t *s, uint32_t ssrc, uint16_t seq, uint32_t *lost);
+
+/* ---- RTCP (RFC 3550 6) ---- */
+
+/* One report block: what one side receives from the other. */
+typedef struct {
+    uint32_t ssrc;          /* the source it reports on */
+    uint8_t  fraction;      /* lost since the last report, /256 */
+    int32_t  lost;          /* cumulative, 24 bits signed */
+    uint32_t ext_max;       /* highest sequence number, with wraps */
+    uint32_t jitter;        /* in timestamp units (1/8000 s) */
+    uint32_t lsr;           /* the last SR's NTP time, middle 32 bits; 0 = none */
+    uint32_t dlsr;          /* delay since it, 1/65536 s */
+} rtcp_rb_t;
+
+/* A report block on the stream s tracks, updating its "since the last
+ * report" counters. jitter_ts is the jitter in timestamp units. False if
+ * nothing has been received. */
+bool rtcp_rb_from_seq(rtp_seq_state_t *s, uint32_t jitter_ts, uint32_t lsr, uint32_t dlsr, rtcp_rb_t *rb);
+
+/* Builds a compound RTCP packet: an SR (sender: we sent media since the
+ * last report) or an RR, with rb if given, then SDES CNAME, then BYE if
+ * bye. Returns its length, 0 if it doesn't fit. */
+size_t rtcp_build(uint8_t *buf, size_t sz, uint32_t ssrc, bool sender, uint32_t ntp_sec,
+                  uint32_t ntp_frac, uint32_t rtp_ts, uint32_t pkts, uint32_t octets,
+                  const rtcp_rb_t *rb, const char *cname, bool bye);
+
+/* What a received compound RTCP packet says. */
+typedef struct {
+    bool     sr;            /* it has a sender report */
+    uint32_t sr_ssrc;
+    uint32_t sr_ntp_mid;    /* its NTP time, middle 32 bits (our next LSR) */
+    bool     rb;            /* it has a report block about our_ssrc */
+    rtcp_rb_t about_us;
+    bool     bye;
+} rtcp_info_t;
+
+/* Parses one: false if it isn't valid RTCP (version, lengths, first packet
+ * SR or RR). */
+bool rtcp_parse(const uint8_t *buf, size_t n, uint32_t our_ssrc, rtcp_info_t *out);
 
 #ifdef __cplusplus
 }

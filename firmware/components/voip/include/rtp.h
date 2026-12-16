@@ -38,6 +38,12 @@ typedef struct {
     uint32_t jitter_us;
     uint32_t dl_drops;         /* packets the playback buffer could not take in full */
     uint32_t rx_stray;         /* packets from a source other than the call's, dropped */
+    /* From the far end's RTCP reports: how our audio arrives there. */
+    uint32_t rtcp_rx;          /* reports received (0: none, the rest unknown) */
+    int32_t  far_lost;         /* packets of ours it lost, cumulative */
+    uint8_t  far_fraction;     /* lost lately, /256 */
+    uint32_t far_jitter_us;
+    int32_t  rtt_ms;           /* round trip; -1 = unknown */
     uint32_t tx_pkts, tx_underruns, tx_send_fail;
     int      rssi_start, rssi_end;   /* dBm; 0 = unknown */
     uint32_t heap_min_free;    /* lowest free heap since boot, at the last update */

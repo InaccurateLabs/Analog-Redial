@@ -227,25 +227,162 @@ bool rtp_parse(const uint8_t *buf, size_t n, rtp_hdr_t *h)
     return true;
 }
 
+/* A stream starting (again) at seq. */
+static void seq_restart(rtp_seq_state_t *s, uint32_t ssrc, uint16_t seq)
+{
+    s->seen = true;
+    s->ssrc = ssrc;
+    s->expect = (uint16_t)(seq + 1);
+    s->base = seq;
+    s->cycles = 0;
+    s->received = 1;
+    s->expected_prior = s->received_prior = 0;
+}
+
+/* seq is in order (expect or a gap after it): move on, counting a wrap. */
+static void seq_advance(rtp_seq_state_t *s, uint16_t seq)
+{
+    if (seq < (uint16_t)(s->expect - 1)) s->cycles += 65536;
+    s->expect = (uint16_t)(seq + 1);
+}
+
 rtp_seq_t rtp_seq_check(rtp_seq_state_t *s, uint32_t ssrc, uint16_t seq, uint32_t *lost)
 {
     *lost = 0;
     if (!s->seen || ssrc != s->ssrc) {
         rtp_seq_t r = s->seen ? RTP_SEQ_NEW_SOURCE : RTP_SEQ_FIRST;
-        s->seen = true;
-        s->ssrc = ssrc;
-        s->expect = (uint16_t)(seq + 1);
+        seq_restart(s, ssrc, seq);
         return r;
     }
     int16_t d = (int16_t)(seq - s->expect);
-    if (d == 0) { s->expect = (uint16_t)(seq + 1); return RTP_SEQ_OK; }
+    if (d == 0) { seq_advance(s, seq); s->received++; return RTP_SEQ_OK; }
     if (d > 0 && d <= RTP_SEQ_MAX_JUMP) {
         *lost = (uint32_t)d;
-        s->expect = (uint16_t)(seq + 1);
+        seq_advance(s, seq);
+        s->received++;
         return RTP_SEQ_OK;
     }
-    if (d < 0 && d >= -RTP_SEQ_MAX_LATE) return RTP_SEQ_LATE;
+    if (d < 0 && d >= -RTP_SEQ_MAX_LATE) { s->received++; return RTP_SEQ_LATE; }
     /* Far out of line: the sender restarted its numbering. Follow it. */
-    s->expect = (uint16_t)(seq + 1);
+    seq_restart(s, ssrc, seq);
     return RTP_SEQ_RESYNC;
+}
+
+bool rtcp_rb_from_seq(rtp_seq_state_t *s, uint32_t jitter_ts, uint32_t lsr, uint32_t dlsr, rtcp_rb_t *rb)
+{
+    if (!s->seen) return false;
+    uint32_t ext_max = s->cycles + (uint16_t)(s->expect - 1);
+    uint32_t expected = ext_max - s->base + 1;
+    int64_t lost = (int64_t)expected - (int64_t)s->received;
+    if (lost > 0x7FFFFF) lost = 0x7FFFFF;
+    if (lost < -0x800000) lost = -0x800000;
+    uint32_t exp_int = expected - s->expected_prior;
+    uint32_t rec_int = s->received - s->received_prior;
+    s->expected_prior = expected;
+    s->received_prior = s->received;
+    int64_t lost_int = (int64_t)exp_int - (int64_t)rec_int;
+    rb->ssrc = s->ssrc;
+    rb->fraction = (exp_int == 0 || lost_int <= 0) ? 0 : (uint8_t)((lost_int << 8) / exp_int);
+    rb->lost = (int32_t)lost;
+    rb->ext_max = ext_max;
+    rb->jitter = jitter_ts;
+    rb->lsr = lsr;
+    rb->dlsr = dlsr;
+    return true;
+}
+
+static void put32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+static uint32_t get32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+size_t rtcp_build(uint8_t *buf, size_t sz, uint32_t ssrc, bool sender, uint32_t ntp_sec,
+                  uint32_t ntp_frac, uint32_t rtp_ts, uint32_t pkts, uint32_t octets,
+                  const rtcp_rb_t *rb, const char *cname, bool bye)
+{
+    size_t cl = cname ? strlen(cname) : 0;
+    if (cl > 255) cl = 255;
+    size_t rep = (sender ? 28 : 8) + (rb ? 24 : 0);
+    size_t sdes = (8 + 2 + cl + 1 + 3) & ~(size_t)3;   /* items end with a null, padded to 32 bits */
+    size_t total = rep + sdes + (bye ? 8 : 0);
+    if (total > sz) return 0;
+    memset(buf, 0, total);
+    uint8_t *p = buf;
+    p[0] = 0x80 | (rb ? 1 : 0);
+    p[1] = sender ? 200 : 201;
+    p[2] = (uint8_t)((rep / 4 - 1) >> 8); p[3] = (uint8_t)(rep / 4 - 1);
+    put32(p + 4, ssrc);
+    uint8_t *q = p + 8;
+    if (sender) {
+        put32(q, ntp_sec); put32(q + 4, ntp_frac); put32(q + 8, rtp_ts);
+        put32(q + 12, pkts); put32(q + 16, octets);
+        q += 20;
+    }
+    if (rb) {
+        put32(q, rb->ssrc);
+        q[4] = rb->fraction;
+        uint32_t l = (uint32_t)rb->lost & 0xFFFFFF;
+        q[5] = l >> 16; q[6] = l >> 8; q[7] = l;
+        put32(q + 8, rb->ext_max); put32(q + 12, rb->jitter);
+        put32(q + 16, rb->lsr); put32(q + 20, rb->dlsr);
+    }
+    p = buf + rep;
+    p[0] = 0x81;
+    p[1] = 202;
+    p[2] = (uint8_t)((sdes / 4 - 1) >> 8); p[3] = (uint8_t)(sdes / 4 - 1);
+    put32(p + 4, ssrc);
+    p[8] = 1;                       /* CNAME */
+    p[9] = (uint8_t)cl;
+    memcpy(p + 10, cname, cl);
+    if (bye) {
+        p = buf + rep + sdes;
+        p[0] = 0x81;
+        p[1] = 203;
+        p[3] = 1;
+        put32(p + 4, ssrc);
+    }
+    return total;
+}
+
+bool rtcp_parse(const uint8_t *buf, size_t n, uint32_t our_ssrc, rtcp_info_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (n < 8 || (buf[0] >> 6) != 2 || (buf[1] != 200 && buf[1] != 201)) return false;
+    size_t off = 0;
+    while (off + 4 <= n) {
+        const uint8_t *p = buf + off;
+        if ((p[0] >> 6) != 2) return false;
+        size_t len = ((size_t)((p[2] << 8) | p[3]) + 1) * 4;
+        if (off + len > n) return false;
+        uint8_t pt = p[1], rc = p[0] & 0x1F;
+        if ((pt == 200 || pt == 201) && len >= 8) {
+            size_t blocks = 8;
+            if (pt == 200) {
+                if (len < 28) return false;
+                out->sr = true;
+                out->sr_ssrc = get32(p + 4);
+                out->sr_ntp_mid = (get32(p + 8) << 16) | (get32(p + 12) >> 16);
+                blocks = 28;
+            }
+            for (uint8_t i = 0; i < rc && blocks + 24 <= len; i++, blocks += 24) {
+                const uint8_t *b = p + blocks;
+                if (get32(b) != our_ssrc) continue;
+                out->rb = true;
+                out->about_us.ssrc = our_ssrc;
+                out->about_us.fraction = b[4];
+                int32_t l = ((int32_t)b[5] << 16) | (b[6] << 8) | b[7];
+                if (l & 0x800000) l -= 0x1000000;
+                out->about_us.lost = l;
+                out->about_us.ext_max = get32(b + 8);
+                out->about_us.jitter = get32(b + 12);
+                out->about_us.lsr = get32(b + 16);
+                out->about_us.dlsr = get32(b + 20);
+            }
+        } else if (pt == 203) {
+            out->bye = true;
+        }
+        off += len;
+    }
+    return off == n;
 }

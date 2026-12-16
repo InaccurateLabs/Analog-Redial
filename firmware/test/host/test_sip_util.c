@@ -64,10 +64,69 @@ static void test_expires(void)
           "body ignored");
 }
 
+static void test_vias(void)
+{
+    char out[512];
+    const char *one = "INVITE sip:a SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bKx;rport\r\n"
+                      "From: x\r\n\r\n";
+    CHECK(sip_response_vias(one, "10.0.0.1", 5060, out, sizeof(out)) &&
+          !strcmp(out, "Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bKx;rport=5060;received=10.0.0.1\r\n"),
+          "rport filled, received added: %s", out);
+    const char *nat = "INVITE sip:a SIP/2.0\r\nVia: SIP/2.0/UDP 192.168.1.9:5060;branch=z9hG4bKy\r\n\r\n";
+    CHECK(sip_response_vias(nat, "203.0.113.4", 40000, out, sizeof(out)) &&
+          !strcmp(out, "Via: SIP/2.0/UDP 192.168.1.9:5060;branch=z9hG4bKy;received=203.0.113.4\r\n"),
+          "other host: received: %s", out);
+    const char *same = "INVITE sip:a SIP/2.0\r\nv: SIP/2.0/UDP 10.0.0.1;branch=z9hG4bKz\r\n\r\n";
+    CHECK(sip_response_vias(same, "10.0.0.1", 5060, out, sizeof(out)) &&
+          !strcmp(out, "Via: SIP/2.0/UDP 10.0.0.1;branch=z9hG4bKz\r\n"), "same host, compact: %s", out);
+    const char *many = "INVITE sip:a SIP/2.0\r\nVia: SIP/2.0/UDP p1;branch=z9hG4bK1;rport, "
+                       "SIP/2.0/UDP p0;branch=z9hG4bK0\r\nMax-Forwards: 69\r\n"
+                       "Via: SIP/2.0/UDP 10.0.0.7:5060;branch=z9hG4bK2\r\n\r\n";
+    CHECK(sip_response_vias(many, "10.0.0.2", 5070, out, sizeof(out)) &&
+          !strcmp(out, "Via: SIP/2.0/UDP p1;branch=z9hG4bK1;rport=5070;received=10.0.0.2, "
+                       "SIP/2.0/UDP p0;branch=z9hG4bK0\r\nVia: SIP/2.0/UDP 10.0.0.7:5060;branch=z9hG4bK2\r\n"),
+          "all Vias in order, top only stamped: %s", out);
+    CHECK(sip_response_vias("INVITE sip:a SIP/2.0\r\n\r\n", "1.2.3.4", 1, out, sizeof(out)) == 0, "none");
+    CHECK(sip_response_vias(one, "10.0.0.1", 5060, out, 40) == 0, "too small");
+}
+
+static void test_routes(void)
+{
+    char set[256], ruri[128], hdr[300];
+    const char *ok2xx = "SIP/2.0 200 OK\r\nRecord-Route: <sip:p2.example;lr>\r\n"
+                        "Record-Route: <sip:p1.example;lr;ftag=a,b>, <sip:p0.example;lr>\r\n\r\n"
+                        "Record-Route: <sip:body>\r\n";
+    CHECK(sip_route_set(ok2xx, false, set, sizeof(set)) &&
+          !strcmp(set, "<sip:p2.example;lr>, <sip:p1.example;lr;ftag=a,b>, <sip:p0.example;lr>"),
+          "received order, comma inside <>: %s", set);
+    CHECK(sip_route_set(ok2xx, true, set, sizeof(set)) &&
+          !strcmp(set, "<sip:p0.example;lr>, <sip:p1.example;lr;ftag=a,b>, <sip:p2.example;lr>"),
+          "reversed for our INVITE: %s", set);
+    CHECK(sip_route_set("SIP/2.0 200 OK\r\nContact: <sip:x>\r\n\r\n", true, set, sizeof(set)) && !set[0],
+          "no Record-Route");
+    CHECK(!sip_route_set(ok2xx, false, set, 20), "too small");
+
+    sip_route_request("", "sip:1001@10.0.0.5:5060", ruri, sizeof(ruri), hdr, sizeof(hdr));
+    CHECK(!strcmp(ruri, "sip:1001@10.0.0.5:5060") && !hdr[0], "no route set");
+    sip_route_request("<sip:p0.example;lr>, <sip:p1.example;lr>", "sip:t@h", ruri, sizeof(ruri), hdr, sizeof(hdr));
+    CHECK(!strcmp(ruri, "sip:t@h") && !strcmp(hdr, "Route: <sip:p0.example;lr>, <sip:p1.example;lr>\r\n"),
+          "loose: %s / %s", ruri, hdr);
+    sip_route_request("<sip:strict.example;maddr=1.2.3.4>, <sip:p1.example;lr>", "sip:t@h", ruri, sizeof(ruri),
+                      hdr, sizeof(hdr));
+    CHECK(!strcmp(ruri, "sip:strict.example;maddr=1.2.3.4") &&
+          !strcmp(hdr, "Route: <sip:p1.example;lr>, <sip:t@h>\r\n"), "strict: %s / %s", ruri, hdr);
+    sip_route_request("<sip:strict.example>", "sip:t@h", ruri, sizeof(ruri), hdr, sizeof(hdr));
+    CHECK(!strcmp(ruri, "sip:strict.example") && !strcmp(hdr, "Route: <sip:t@h>\r\n"), "strict alone: %s", hdr);
+    sip_route_request("<sip:p.example;lrx>", "sip:t@h", ruri, sizeof(ruri), hdr, sizeof(hdr));
+    CHECK(!strcmp(ruri, "sip:p.example;lrx"), "lrx isn't lr");
+}
+
 int main(void)
 {
     test_challenge();
     test_expires();
+    test_vias();
+    test_routes();
     printf("test_sip_util: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

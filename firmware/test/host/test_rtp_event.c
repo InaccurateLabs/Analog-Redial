@@ -201,6 +201,53 @@ static void test_seq(void)
     CHECK(rtp_seq_check(&s, 2, 6, &lost) == RTP_SEQ_OK, "tracks the new SSRC");
 }
 
+static void test_rtcp(void)
+{
+    /* Report block maths: 100..109 with 103 and 104 lost. */
+    rtp_seq_state_t s = {0};
+    uint32_t lost;
+    for (uint16_t q = 100; q < 110; q++) if (q != 103 && q != 104) rtp_seq_check(&s, 7, q, &lost);
+    rtcp_rb_t rb;
+    CHECK(rtcp_rb_from_seq(&s, 40, 0x11112222, 655, &rb), "block");
+    CHECK(rb.ssrc == 7 && rb.ext_max == 109 && rb.lost == 2 && rb.fraction == (2 * 256) / 10 &&
+          rb.jitter == 40 && rb.lsr == 0x11112222 && rb.dlsr == 655, "fields: lost %d fraction %u max %u",
+          (int)rb.lost, rb.fraction, (unsigned)rb.ext_max);
+    rtp_seq_check(&s, 7, 110, &lost);
+    CHECK(rtcp_rb_from_seq(&s, 0, 0, 0, &rb) && rb.fraction == 0 && rb.lost == 2, "nothing lost since");
+    /* A wrap counts a cycle. */
+    rtp_seq_state_t w = {0};
+    rtp_seq_check(&w, 1, 65534, &lost);
+    rtp_seq_check(&w, 1, 65535, &lost);
+    rtp_seq_check(&w, 1, 0, &lost);
+    rtp_seq_check(&w, 1, 1, &lost);
+    CHECK(rtcp_rb_from_seq(&w, 0, 0, 0, &rb) && rb.ext_max == 65537 && rb.lost == 0, "wrap: %u", (unsigned)rb.ext_max);
+    rtp_seq_state_t none = {0};
+    CHECK(!rtcp_rb_from_seq(&none, 0, 0, 0, &rb), "nothing received");
+
+    /* Build an SR with a block, parse it back as the far end would. */
+    uint8_t b[128];
+    rtcp_rb_t mine = { .ssrc = 0xABCD, .fraction = 25, .lost = -3, .ext_max = 70000, .jitter = 12,
+                       .lsr = 0x01020304, .dlsr = 9 };
+    size_t n = rtcp_build(b, sizeof(b), 0x1234, true, 3900000000u, 0x80000000u, 160, 50, 8000, &mine, "rp-1234", false);
+    CHECK(n == 52 + 20 && n % 4 == 0, "SR+block+SDES length %zu", n);
+    CHECK(b[0] == 0x81 && b[1] == 200 && b[2] == 0 && b[3] == 12, "SR header");
+    rtcp_info_t in;
+    CHECK(rtcp_parse(b, n, 0xABCD, &in) && in.sr && in.sr_ssrc == 0x1234 &&
+          in.sr_ntp_mid == ((3900000000u << 16) | 0x8000u), "SR read back");
+    CHECK(in.rb && in.about_us.fraction == 25 && in.about_us.lost == -3 && in.about_us.ext_max == 70000 &&
+          in.about_us.jitter == 12 && in.about_us.lsr == 0x01020304 && in.about_us.dlsr == 9 && !in.bye,
+          "block read back");
+    CHECK(rtcp_parse(b, n, 0x9999, &in) && !in.rb, "block about someone else");
+
+    n = rtcp_build(b, sizeof(b), 0x1234, false, 0, 0, 0, 0, 0, NULL, "x", true);
+    CHECK(n == 8 + 12 + 8 && b[1] == 201 && b[0] == 0x80, "RR, no block, BYE: %zu", n);
+    CHECK(rtcp_parse(b, n, 0x1, &in) && !in.sr && !in.rb && in.bye, "BYE read back");
+    CHECK(!rtcp_parse(b, n - 4, 0x1, &in), "short");
+    b[1] = 202;
+    CHECK(!rtcp_parse(b, n, 0x1, &in), "must start with SR or RR");
+    CHECK(rtcp_build(b, 20, 1, true, 0, 0, 0, 0, 0, NULL, "x", false) == 0, "too small");
+}
+
 int main(void)
 {
     test_packets();
@@ -211,6 +258,7 @@ int main(void)
     test_build();
     test_parse();
     test_seq();
+    test_rtcp();
     printf("test_rtp_event: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }
