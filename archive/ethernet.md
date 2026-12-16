@@ -53,12 +53,18 @@ mistake is a mirrored carrier).
 2×4, 2.54 mm. 5 V, not 3.3 V: the carrier makes its own 3.3 V, so the
 W5500's ~130 mA never loads U5 or the DevKit.
 
-| Pin | Signal | | Pin | Signal |
-|---|---|---|---|---|
-| 1 | +5 V | | 2 | GND |
-| 3 | SCLK (GPIO19) | | 4 | GND |
-| 5 | MOSI (GPIO20) | | 6 | MISO (GPIO18) |
-| 7 | CS (GPIO15) | | 8 | GND |
+| Pin | Signal | Board net | Notes |
+|---|---|---|---|
+| 1 | +5 V | +5V | Feeds the carrier's 3.3 V regulator (~150 mA). Not U5's 3.3 V and not the DevKit's. |
+| 2 | GND | GND | |
+| 3 | SCLK | GPIO19 | microSD bus clock, shared. Keep the stub from the bus short. |
+| 4 | GND | GND | Return next to the clock. |
+| 5 | MOSI | GPIO20 | microSD bus data out, shared. |
+| 6 | MISO | GPIO18 | microSD bus data in, shared. The W5500 only drives it while its CS is low. |
+| 7 | CS | GPIO15 | Active low. **10 kΩ pull-up to 3.3 V on the main board** (see below), so the W5500 stays deselected whenever the firmware isn't driving it. |
+| 8 | GND | GND | |
+| 9 (2×5 only) | INT | solder jumper, open | Not used: the driver polls. For a later board with a spare pin. |
+| 10 (2×5 only) | RST | solder jumper, open | Not used: the carrier's RC resets the chip at power-up. Same. |
 
 - SCLK, MOSI and MISO are the microSD card's bus (SPI2), shared: ESP-IDF's
   SPI master gives each device its own CS and locks the bus per transaction.
@@ -76,6 +82,31 @@ W5500's ~130 mA never loads U5 or the DevKit.
 - Place it near a board edge, close to the microSD's SPI lines (short stubs off
   the bus), away from the tip/ring copper and the RJ12 jacks (CLAUDE.md's
   phone-line clearances), with the pinout on the silkscreen.
+
+### GPIO15 on new boards
+
+On v5/v6 GPIO15 is the BM64's MFB, with a 100 kΩ pull-down (MFB must idle
+low) and on J2 pin 4. New boards drop the BM64 (the BT401 adapters leave J2
+pin 4 unconnected, checked on both versions), so:
+
+| Part | v5/v6 | New boards | Why |
+|---|---|---|---|
+| 100 kΩ pull-down on GPIO15 | Fitted | **Replace with a 10 kΩ pull-up to 3.3 V** (same spot) | A pull-down would hold the W5500's CS low during boot and whenever Ethernet is set to None: the W5500 would then drive MISO and corrupt the microSD card's reads. The pull-up keeps it off the bus, and keeps GPIO15 from floating without the carrier. |
+| J2 pin 4 | GPIO15 (BM64 MFB) | **Not connected**, marked NC | Keeps the Ethernet CS off the Bluetooth header, so a BM64 carrier plugged into a new board can't get its power button toggled, and shortens the CS line's stub. |
+| MFB net / BM64 parts | Used | Removed | No BM64 on new boards. |
+
+**GPIO15 pulled high at boot: tested 2026-12-15** on a v6 (phone.local,
+MAC 98:a3:16:96:91:f0) with a 10 kΩ from GPIO15 to 3.3 V (the board's 100 kΩ
+pull-down still fitted, so the pin sat at about 3 V):
+
+- Normal boot, several times (power-up, esptool reset, console resets): all
+  subsystems up, microSD mounted, Wi-Fi connected.
+- Download mode: `esptool read_mac` and `espefuse summary` reached the chip.
+- USB console: `board_info` answered.
+- eFuses: `JTAG_SEL_ENABLE = False` (and DIS_PAD_JTAG, DIS_USB_JTAG = False).
+  GPIO15 is a strapping pin only for choosing the JTAG source when that eFuse
+  is burned, so on these chips its level at boot doesn't matter. A module with
+  that eFuse burned would be unusual; `espefuse summary` shows it.
 
 ### Carrier board
 
