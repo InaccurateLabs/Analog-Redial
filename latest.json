@@ -1,0 +1,48 @@
+{
+  "version": "v1.5.1",
+  "released": "2026-12-15",
+  "notes": "Calls over the internet: a board can use a VoIP server outside your home (server address with a port), keeps itself allowed through that server's firewall, and has Circles (Settings \u2192 VOIP) for who can call whom. The echo canceller runs on its own task, so VoIP calls no longer pop. Setting up a VoIP number no longer runs the board short of memory, and the low-memory notice only shows when memory really ran short.",
+  "base": "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/",
+  "images": {
+    "smd4/16MB": {
+      "file": "v1.5.1/smd4-16MB.bin",
+      "size": 2379856,
+      "sha256": "147fee675d47afd89f9dc122676d6ad876fd94ec8f09250eec4cd16eb97b0586"
+    },
+    "smd5/16MB": {
+      "file": "v1.5.1/smd5-16MB.bin",
+      "size": 2379424,
+      "sha256": "a1349dd5458fc119a1301be635fcbd661165aa75592f9bc4f4e3bc9c1fdb6acd"
+    },
+    "smd6/16MB": {
+      "file": "v1.5.1/smd6-16MB.bin",
+      "size": 2385344,
+      "sha256": "80c27ac3d9cd0390e4a10775796ef5793b2fd0af043575706049116e9575420f"
+    },
+    "smd2/16MB": {
+      "file": "v1.5.1/smd2-16MB.bin",
+      "size": 2358608,
+      "sha256": "0989a03ef1e25bff132d11825781dbf8a883e0beb453ba27dae35f679f4d15e6"
+    },
+    "smd4/8MB": {
+      "file": "v1.5.1/smd4-8MB.bin",
+      "size": 2305584,
+      "sha256": "023f323e7ef7999647d4ffda7f851bb08585267dac7b06b7874a636a2a8c8875"
+    },
+    "smd5/8MB": {
+      "file": "v1.5.1/smd5-8MB.bin",
+      "size": 2305168,
+      "sha256": "2e6155873ffcef550f85160fb2a626ec56f14a8a60755cdeb7c51bf6d263e0e4"
+    },
+    "smd6/8MB": {
+      "file": "v1.5.1/smd6-8MB.bin",
+      "size": 2311104,
+      "sha256": "ff74ceabda2c8d27681e62a3a62e40c7d5f9e86830c82dfa346d9d182281a09f"
+    },
+    "smd2/8MB": {
+      "file": "v1.5.1/smd2-8MB.bin",
+      "size": 2285040,
+      "sha256": "ea423c7ecba514328034cadc3f417e02ad24a36c536f59ac27b9615a7a7e20e4"
+    }
+  }
+}
