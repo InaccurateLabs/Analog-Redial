@@ -5908,6 +5908,356 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "PCM_SL_Pin_Headers:PINHD_2x4_Male"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "J"
+				(at -1.27 8.89 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "PINHD_2x4_Male"
+				(at -1.27 6.35 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" "Connector_PinHeader_2.54mm:PinHeader_2x04_P2.54mm_Vertical"
+				(at 0 11.43 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at -1.27 10.16 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Pin Header male with pin space 2.54mm. Pin Count -8"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "Pin Header"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "PinHeader_2x04_P2.54mm*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "PINHD_2x4_Male_0_1"
+				(rectangle
+					(start -2.54 5.08)
+					(end 2.54 -5.08)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 3.81) (xy -1.27 3.81)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 1.27) (xy -1.27 1.27)
+					)
+					(stroke
+						(width 0.3)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 1.27) (xy -1.27 1.27)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 -1.27) (xy -1.27 -1.27)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 -3.81) (xy -1.27 -3.81)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.27 3.81) (xy 2.54 3.81)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.27 1.27) (xy 2.54 1.27)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.27 -1.27) (xy 2.54 -1.27)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.27 -3.81) (xy 2.54 -3.81)
+					)
+					(stroke
+						(width 0.5)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "PINHD_2x4_Male_1_1"
+				(pin passive line
+					(at -5.08 3.81 0)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 3.81 180)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 1.27 0)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 1.27 180)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 -1.27 0)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 -1.27 180)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 -3.81 0)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 -3.81 180)
+					(length 2.54)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "8"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "PCM_SparkFun-Capacitor:C_Small"
 			(pin_numbers
 				(hide yes)
@@ -7371,12 +7721,6 @@
 		(uuid "882327bc-20de-435a-a9b5-34f64795c493")
 	)
 	(junction
-		(at 143.51 93.98)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "8908fed6-04b4-48fc-a49d-083793587631")
-	)
-	(junction
 		(at 354.33 69.85)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -7423,6 +7767,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "a0cf3dd2-f1fe-4d28-99b6-281db5cb83d8")
+	)
+	(junction
+		(at 173.99 93.98)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "a3ffdfd9-a65a-46ac-8e6b-38754318693c")
 	)
 	(junction
 		(at 325.12 133.35)
@@ -7533,6 +7883,10 @@
 	(no_connect
 		(at 238.76 139.7)
 		(uuid "79e8e0e8-61c9-4110-908d-519ee73ff2e8")
+	)
+	(no_connect
+		(at 143.51 71.12)
+		(uuid "bb8f81ac-aa13-479a-ab22-196bb7a19d6c")
 	)
 	(no_connect
 		(at 238.76 137.16)
@@ -7790,16 +8144,6 @@
 	)
 	(wire
 		(pts
-			(xy 143.51 71.12) (xy 143.51 93.98)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "22b62f79-1757-45f4-8352-d849363efcb4")
-	)
-	(wire
-		(pts
 			(xy 341.63 120.65) (xy 339.09 120.65)
 		)
 		(stroke
@@ -7910,6 +8254,16 @@
 	)
 	(wire
 		(pts
+			(xy 167.64 107.95) (xy 173.99 107.95)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "37e094f0-c578-476a-a37b-ffc74e8aa4d9")
+	)
+	(wire
+		(pts
 			(xy 365.76 57.15) (xy 365.76 67.31)
 		)
 		(stroke
@@ -7987,6 +8341,16 @@
 			(type default)
 		)
 		(uuid "457ee25b-75c2-48fe-928a-ac7b358ab317")
+	)
+	(wire
+		(pts
+			(xy 125.73 93.98) (xy 173.99 93.98)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "459acb33-fe45-4f45-9d9e-c904ec23dcc5")
 	)
 	(wire
 		(pts
@@ -8167,16 +8531,6 @@
 			(type default)
 		)
 		(uuid "649ff9ef-26d6-460d-abfd-9af2abd9c82f")
-	)
-	(wire
-		(pts
-			(xy 125.73 93.98) (xy 143.51 93.98)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "66f56e2d-1243-4503-9e7d-ef68b390760b")
 	)
 	(wire
 		(pts
@@ -9348,6 +9702,16 @@
 		)
 		(uuid "ff59b9ea-74c1-44b6-97aa-79ebbef22566")
 	)
+	(wire
+		(pts
+			(xy 173.99 107.95) (xy 173.99 93.98)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ff6421a8-0c7c-4c4b-802b-22afd0e6c434")
+	)
 	(label "Line1_RM"
 		(at 210.82 228.6 0)
 		(effects
@@ -9367,6 +9731,16 @@
 			(justify right bottom)
 		)
 		(uuid "0a5fbe4e-6157-45ba-8d4d-c6053d5d53db")
+	)
+	(label "SD_MOSI"
+		(at 157.48 110.49 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "0a658360-0ce6-4cb5-9324-e8808880270c")
 	)
 	(label "CH1_Mic"
 		(at 289.56 85.09 180)
@@ -9448,6 +9822,16 @@
 		)
 		(uuid "169add40-9d0b-46e5-9bbd-c58ee61c66ea")
 	)
+	(label "+5V"
+		(at 157.48 113.03 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "1849e2a7-a328-429f-a793-204bd49d8b19")
+	)
 	(label "I2S_BCLK"
 		(at 205.74 121.92 180)
 		(effects
@@ -9497,6 +9881,16 @@
 			(justify left bottom)
 		)
 		(uuid "2962cc17-f19f-48bf-9cb6-a4ea95846856")
+	)
+	(label "SD_CLK"
+		(at 157.48 107.95 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "2c71a010-b1d7-4931-a693-8bdcf52fd522")
 	)
 	(label "EXP_2"
 		(at 242.57 236.22 180)
@@ -9557,16 +9951,6 @@
 			(justify left bottom)
 		)
 		(uuid "38aa42b0-2e27-49f3-af93-2b0d7129301d")
-	)
-	(label "MFB"
-		(at 140.97 93.98 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "39cadeb3-89af-4696-bf3d-25af91327e57")
 	)
 	(label "Line0Vin"
 		(at 172.72 73.66 0)
@@ -9687,6 +10071,16 @@
 			(justify left bottom)
 		)
 		(uuid "5783ab2c-417d-4f8d-849c-d8cf3a05e990")
+	)
+	(label "SD_MISO"
+		(at 167.64 110.49 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "59712c56-4bb4-4d41-a873-f2b019d8c371")
 	)
 	(label "CH0_Spk"
 		(at 238.76 132.08 0)
@@ -10047,6 +10441,16 @@
 			(justify right bottom)
 		)
 		(uuid "b2e124e1-1aa4-4a1f-a770-de8ba311d661")
+	)
+	(label "+5V"
+		(at 167.64 113.03 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "b7cc2664-a581-4924-befa-31c93dbf30cd")
 	)
 	(label "EXP_1"
 		(at 210.82 238.76 0)
@@ -15534,7 +15938,7 @@
 	)
 	(symbol
 		(lib_id "PCM_SparkFun-Resistor:R")
-		(at 147.32 93.98 0)
+		(at 173.99 90.17 90)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -15544,7 +15948,7 @@
 		(dnp no)
 		(uuid "32c1ff03-3aa6-489c-82ad-c2f017379a97")
 		(property "Reference" "R17"
-			(at 144.272 91.44 0)
+			(at 171.45 93.218 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -15555,7 +15959,7 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 149.352 91.186 0)
+			(at 176.276 92.71 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -15566,7 +15970,7 @@
 			)
 		)
 		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
-			(at 147.32 98.552 0)
+			(at 178.562 90.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15577,7 +15981,7 @@
 			)
 		)
 		(property "Datasheet" "https://www.vishay.com/docs/20035/dcrcwe3.pdf"
-			(at 146.05 102.87 0)
+			(at 182.88 91.44 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15588,7 +15992,7 @@
 			)
 		)
 		(property "Description" "Resistor"
-			(at 147.32 105.41 0)
+			(at 185.42 90.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15599,7 +16003,7 @@
 			)
 		)
 		(property "PROD_ID" "RES-07856"
-			(at 147.32 100.838 0)
+			(at 180.848 90.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15610,7 +16014,7 @@
 			)
 		)
 		(property "Availability" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15621,7 +16025,7 @@
 			)
 		)
 		(property "Check_prices" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15632,7 +16036,7 @@
 			)
 		)
 		(property "MF" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15643,7 +16047,7 @@
 			)
 		)
 		(property "MP" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15654,7 +16058,7 @@
 			)
 		)
 		(property "MPN" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15665,7 +16069,7 @@
 			)
 		)
 		(property "Package" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15676,7 +16080,7 @@
 			)
 		)
 		(property "Price" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15687,7 +16091,7 @@
 			)
 		)
 		(property "SnapEDA_Link" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15698,7 +16102,7 @@
 			)
 		)
 		(property "IMax" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15709,7 +16113,7 @@
 			)
 		)
 		(property "Iq" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -15720,7 +16124,7 @@
 			)
 		)
 		(property "VMax" ""
-			(at 147.32 93.98 90)
+			(at 173.99 90.17 90)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17045,6 +17449,84 @@
 			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR038")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 167.64 105.41 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "4b6fb5b0-1b89-449d-a8c3-dccccd4580be")
+		(property "Reference" "#PWR055"
+			(at 173.99 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 169.418 100.076 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" ""
+			(at 167.64 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 167.64 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 167.64 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "5eb40b0c-5caa-46b9-aea2-326a24975898")
+		)
+		(instances
+			(project "Analog Redial v7"
+				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+					(reference "#PWR055")
 					(unit 1)
 				)
 			)
@@ -19512,6 +19994,83 @@
 		)
 	)
 	(symbol
+		(lib_id "power:+3.3V")
+		(at 173.99 86.36 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "6b1a10e9-4d37-4b86-8bf6-e9d4192025f4")
+		(property "Reference" "#PWR026"
+			(at 173.99 90.17 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "+3.3V"
+			(at 177.546 85.09 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 173.99 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 173.99 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+3.3V\""
+			(at 173.99 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "8b284492-121e-411a-86cb-bf0c45c91229")
+		)
+		(instances
+			(project "Analog Redial v7"
+				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+					(reference "#PWR026")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "PCM_SparkFun-Capacitor:C_Small")
 		(at 172.72 226.06 0)
 		(unit 1)
@@ -19817,6 +20376,84 @@
 			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR06")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 157.48 105.41 270)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "71c76c88-cf64-4ff0-bbd0-e457bd74389e")
+		(property "Reference" "#PWR056"
+			(at 151.13 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "GND"
+			(at 154.178 104.648 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" ""
+			(at 157.48 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 157.48 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 157.48 105.41 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "e11d51c2-9b87-45a3-b8e3-586333c1d11d")
+		)
+		(instances
+			(project "Analog Redial v7"
+				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+					(reference "#PWR056")
 					(unit 1)
 				)
 			)
@@ -20698,6 +21335,104 @@
 			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "#PWR048")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "PCM_SL_Pin_Headers:PINHD_2x4_Male")
+		(at 162.56 109.22 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "78a2ceb2-db20-44c8-bc8e-87ad807e62d6")
+		(property "Reference" "J5"
+			(at 162.56 99.06 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "PINHD_2x4_Male"
+			(at 162.56 101.6 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Connector_PinHeader_2.54mm:PinHeader_2x04_P2.54mm_Vertical"
+			(at 162.56 97.79 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 161.29 99.06 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Pin Header male with pin space 2.54mm. Pin Count -8"
+			(at 162.56 109.22 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "4"
+			(uuid "f3118e76-60bc-4d36-860a-cac40052c6fb")
+		)
+		(pin "3"
+			(uuid "2158dc1c-be3f-4475-9eed-6b8b82127203")
+		)
+		(pin "6"
+			(uuid "f90a9b3c-79c5-4156-8963-898c61a8cd3d")
+		)
+		(pin "5"
+			(uuid "d82e7d74-50eb-4009-9f37-8bd5f81f1c0b")
+		)
+		(pin "7"
+			(uuid "f5a0809c-d018-4a20-a7f7-4b4107d24a29")
+		)
+		(pin "8"
+			(uuid "d584b595-92e0-4384-9b49-660741cb165f")
+		)
+		(pin "1"
+			(uuid "33b4d7bf-9e3d-4ae3-a78a-3664f5283a4f")
+		)
+		(pin "2"
+			(uuid "2e3a2a02-8b59-4e7f-8f78-b17c2e9eea13")
+		)
+		(instances
+			(project "Analog Redial v7"
+				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+					(reference "J5")
 					(unit 1)
 				)
 			)
@@ -25177,84 +25912,6 @@
 			(project "Analog Redial v7"
 				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 					(reference "H1")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "power:GND")
-		(at 151.13 93.98 90)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "aee61575-9196-440d-b911-d6ee56476322")
-		(property "Reference" "#PWR055"
-			(at 157.48 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "GND"
-			(at 154.178 93.98 90)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-			)
-		)
-		(property "Footprint" ""
-			(at 151.13 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Datasheet" ""
-			(at 151.13 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
-			(at 151.13 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(pin "1"
-			(uuid "d4b8d02d-50b1-4f34-864f-5a742f2f785e")
-		)
-		(instances
-			(project "Analog Redial v7"
-				(path "/a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-					(reference "#PWR055")
 					(unit 1)
 				)
 			)
