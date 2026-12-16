@@ -77,6 +77,41 @@ sudo redial-allowlist del 198.51.100.4
 Permanent entries go in `/etc/redial-allowlist/static`. Put your own address
 in fail2ban's `ignoreip` too: an Asterisk ban blocks every port, SSH included.
 
+## The admin page
+
+The provisioner serves an admin page on `127.0.0.1:8079`: households and
+their keys, each board's lines (online or not, round-trip time, last heard
+from, firmware), calls and talk time over 30 days, circles, and server memory
+and load. From it you make a household's key and its invite message (to copy,
+or open in email or Messages, plus a QR code), add and remove boards from
+circles, and remove boards or keys.
+
+Set its password once on the server:
+
+```bash
+sudo python3 /opt/redial-provisioner/redial_provisioner.py set-admin-password \
+    --config=/etc/redial-provisioner/config.json
+```
+
+Then reach it either way:
+
+- **SSH tunnel** (nothing exposed): add to `~/.ssh/config` on your computer
+
+  ```
+  Host voip-admin
+      HostName voip.example.com
+      User ubuntu
+      LocalForward 8079 127.0.0.1:8079
+      SessionType none
+  ```
+
+  run `ssh voip-admin` and open http://localhost:8079/admin.
+- **From fixed addresses**: list them in the Caddyfile's `@admin_ok` block and
+  open `https://voip.example.com/admin`. Everyone else gets "not found".
+
+It locks out an address for 15 minutes after 5 wrong passwords. Needs
+`qrencode` for the QR code (`sudo apt install qrencode`).
+
 ## Adding a household
 
 Each household gets its own enrollment key, so its boards can call each

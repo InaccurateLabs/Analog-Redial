@@ -111,6 +111,12 @@ DEFAULT_CONFIG = {
     # `context` (test numbers, services). false = every board can call every number.
     "circles": False,
     "invite_days": 7,
+    # Admin web page (redial_admin.py) on 127.0.0.1:admin_port; 0 = off. Password:
+    # `set-admin-password`. public_url = the address boards use, for invite messages
+    # ("" = https://<sip_server>).
+    "admin_port": 8079,
+    "admin_password_hash": "",
+    "public_url": "",
     "max_circles_per_board": 8,
     "keys": [],
 }
@@ -342,11 +348,30 @@ class Service:
 
     def authenticate(self, method, path, headers, body, ip):
         try:
-            return self._authenticate(method, path, headers, body)
+            auth = self._authenticate(method, path, headers, body)
         except ApiError as e:
             if e.status == 401:
                 self.rate_check(ip, failure=True)
             raise
+        if auth[0] == "board":
+            self.seen(auth[1], ip, body if path == "/api/v1/hello" else None)
+        return auth
+
+    def seen(self, board_id, ip, hello_body):
+        """Remembers when and from where a board last made a signed request
+        (shown on the admin page), and its firmware version if its hello says."""
+        fw = ""
+        if hello_body:
+            try:
+                fw = re.sub(r"[^A-Za-z0-9 ./_-]", "", str(json.loads(hello_body).get("fw", "")))[:40]
+            except (ValueError, AttributeError):
+                fw = ""
+        with locked_state(self.cfg) as st:
+            b = st["boards"].get(board_id)
+            if b is not None:
+                b["last_seen"], b["last_ip"] = int(time.time()), ip
+                if fw:
+                    b["fw"] = fw
 
     def _authenticate(self, method, path, headers, body):
         hdr = headers.get("Authorization", "")
@@ -799,24 +824,60 @@ def serve(args):
         apply_to_asterisk(svc.cfg, st)
     srv = http.server.ThreadingHTTPServer((svc.cfg["listen"], svc.cfg["port"]), make_handler(svc))
     print(f"redial-provisioner listening on {svc.cfg['listen']}:{svc.cfg['port']}", flush=True)
+    if svc.cfg["admin_port"]:
+        import redial_admin   # beside this file
+        redial_admin.start(svc)
     srv.serve_forever()
 
 
 # ------------------------------------------------------------- admin commands
 
-def cmd_add_key(args):
-    if not KEY_ID_RE.match(args.id):
-        raise SystemExit("key id: lowercase letters, digits and dashes, up to 32")
-    with open(args.config) as f:
+def add_key(config_path, key_id, label, number_min=1000, number_max=9999, max_boards=10):
+    """Adds an enrollment key to config.json; returns its secret."""
+    if not KEY_ID_RE.match(key_id):
+        raise ValueError("key id: lowercase letters, digits and dashes, up to 32")
+    with open(config_path) as f:
         raw = json.load(f)
-    if any(k["id"] == args.id for k in raw.get("keys", [])):
-        raise SystemExit(f"key {args.id!r} already exists")
+    if any(k["id"] == key_id for k in raw.get("keys", [])):
+        raise ValueError(f"key {key_id!r} already exists")
     secret = secrets.token_urlsafe(24)
     raw.setdefault("keys", []).append({
-        "id": args.id, "secret": secret, "label": args.label or args.id,
-        "number_min": args.min, "number_max": args.max, "max_boards": args.max_boards})
-    write_atomic(args.config, json.dumps(raw, indent=2) + "\n", 0o640)
+        "id": key_id, "secret": secret, "label": label or key_id,
+        "number_min": number_min, "number_max": number_max, "max_boards": max_boards})
+    write_atomic(config_path, json.dumps(raw, indent=2) + "\n", 0o640)
+    return secret
+
+
+def delete_key(config_path, key_id):
+    """Removes a key from config.json. Its boards keep working (they sign with
+    their own tokens) until they're revoked."""
+    with open(config_path) as f:
+        raw = json.load(f)
+    raw["keys"] = [k for k in raw.get("keys", []) if k["id"] != key_id]
+    write_atomic(config_path, json.dumps(raw, indent=2) + "\n", 0o640)
+
+
+def cmd_add_key(args):
+    try:
+        secret = add_key(args.config, args.id, args.label, args.min, args.max, args.max_boards)
+    except ValueError as e:
+        raise SystemExit(str(e))
     print(f"{args.id}.{secret}")
+
+
+def cmd_set_admin_password(args):
+    import getpass
+    import redial_admin
+    pw = sys.stdin.readline().rstrip("\n") if args.stdin else getpass.getpass("New admin password: ")
+    if len(pw) < 10:
+        raise SystemExit("Use at least 10 characters.")
+    if not args.stdin and getpass.getpass("Again: ") != pw:
+        raise SystemExit("They don't match.")
+    with open(args.config) as f:
+        raw = json.load(f)
+    raw["admin_password_hash"] = redial_admin.hash_password(pw)
+    write_atomic(args.config, json.dumps(raw, indent=2) + "\n", 0o640)
+    print("admin password set")
 
 
 def cmd_list(args):
@@ -971,6 +1032,9 @@ def main(argv=None):
     p = sub.add_parser("revoke-board", help="forget a board and free its numbers")
     p.add_argument("--config", required=True)
     p.add_argument("board_id")
+    p = sub.add_parser("set-admin-password", help="set the admin web page's password")
+    p.add_argument("--config", required=True)
+    p.add_argument("--stdin", action="store_true", help="read it from standard input")
     p = sub.add_parser("circle-remove", help="take a board out of a circle")
     p.add_argument("--config", required=True)
     p.add_argument("circle")
@@ -991,7 +1055,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     handlers = {"serve": serve, "add-key": cmd_add_key, "list": cmd_list, "release": cmd_release,
                 "revoke-board": cmd_revoke_board, "regenerate": cmd_regenerate, "client": cmd_client,
-                "circle-remove": cmd_circle_remove, "circle-delete": cmd_circle_delete}
+                "circle-remove": cmd_circle_remove, "circle-delete": cmd_circle_delete,
+                "set-admin-password": cmd_set_admin_password}
     return handlers[args.cmd](args)
 
 

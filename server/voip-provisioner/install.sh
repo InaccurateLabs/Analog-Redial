@@ -56,7 +56,7 @@ PY="python3 $APP/redial_provisioner.py"
 
 echo "== files"
 install -d -o root -g root -m 755 "$APP"
-install -o root -g root -m 755 "$HERE/redial_provisioner.py" "$APP/"
+install -o root -g root -m 755 "$HERE/redial_provisioner.py" "$HERE/redial_admin.py" "$APP/"
 install -d -o root -g asterisk -m 750 "$ETC"
 install -d -o asterisk -g asterisk -m 700 "$STATE"
 install -d -o asterisk -g asterisk -m 750 "$GEN"
