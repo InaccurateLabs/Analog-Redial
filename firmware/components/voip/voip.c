@@ -117,6 +117,11 @@ typedef struct {
     bool     hotline;             /* the SIP pass-through dial-tone call (voip_dial_exten()) */
     int64_t  invite_deadline_us;  /* CALL_OUTGOING: give up (CANCEL) at this time; 0 = none */
     int      peer_event_pt;       /* inbound call: the offer's telephone-event PT, -1 = none */
+    /* Our SDP for this call (RFC 3264 8): one session ID for the whole call,
+     * its version bumped only when what we say changes. 0 = no call yet. */
+    uint32_t sdp_id, sdp_ver;
+    int      sdp_ev_pt;           /* telephone-event PT in our SDP, -1 = left out */
+    sdp_dir_t sdp_dir;            /* the direction we give */
     int      last_result;         /* last outbound call: 200, a SIP code, or VOIP_RESULT_* */
     struct sockaddr_in dest;      /* where this dialog's requests go */
     char     home[12];            /* this line's home-network number ("" = none) */
@@ -541,16 +546,31 @@ static void send_register(int line, const char *auth_hdr, int safety_net_s)
     L->reg_refresh_at_us = esp_timer_get_time() + (int64_t)safety_net_s * 1000000;
 }
 
+/* A new call's SDP: a fresh session ID, version 1. */
+static void sdp_new_call(line_t *L, int event_pt, sdp_dir_t dir)
+{
+    L->sdp_id = (esp_random() & 0x7FFFFFFF) | 1;
+    L->sdp_ver = 1;
+    L->sdp_ev_pt = event_pt;
+    L->sdp_dir = dir;
+}
+
+/* Media goes the way our SDP direction says: sendonly sends, recvonly receives. */
+static void rtp_apply_direction(int line, sdp_dir_t ours)
+{
+    rtp_set_direction(line, ours == SDP_SENDRECV || ours == SDP_SENDONLY,
+                      ours == SDP_SENDRECV || ours == SDP_RECVONLY);
+}
+
 static void send_invite(int line, const char *auth_hdr)
 {
     line_t *L = &s_l[line];
     L->cseq++;
+    /* A resend after a 401 offers the same SDP. */
+    if (!L->sdp_id) sdp_new_call(L, 101, SDP_SENDRECV);
     char sdp[400];
-    int slen = snprintf(sdp, sizeof(sdp),
-        "v=0\r\no=- %u %u IN IP4 %s\r\ns=phone\r\nc=IN IP4 %s\r\nt=0 0\r\n"
-        "m=audio %u RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\n"
-        "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
-        (unsigned)esp_random(), (unsigned)esp_random(), s_myip, s_myip, rtp_local_port(line));
+    int slen = sdp_build(sdp, sizeof(sdp), L->sdp_id, L->sdp_ver, s_myip, rtp_local_port(line),
+                         L->sdp_ev_pt, L->sdp_dir);
     /* Outbound caller ID: the board's own name ("MaxPhone"), as the From
      * display name -- this is what shows up on the callee's screen and in
      * the PBX's CDR. Quoted per RFC 3261, with any embedded quote/backslash
@@ -709,11 +729,8 @@ static int build_response(line_t *L, int code, const char *reason, const char *m
     char extra[240] = "";
     size_t xl = 0;
     if (with_sdp) {
-        slen = snprintf(sdp, sizeof(sdp),
-            "v=0\r\no=- %u %u IN IP4 %s\r\ns=phone\r\nc=IN IP4 %s\r\nt=0 0\r\n"
-            "m=audio %u RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\n"
-            "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
-            (unsigned)esp_random(), (unsigned)esp_random(), s_myip, s_myip, rtp_local_port(line));
+        slen = sdp_build(sdp, sizeof(sdp), L->sdp_id, L->sdp_ver, s_myip, rtp_local_port(line),
+                         L->sdp_ev_pt, L->sdp_dir);
         xl += snprintf(extra + xl, sizeof(extra) - xl, "Content-Type: application/sdp\r\n");
     }
     /* A 2xx to an INVITE or UPDATE refreshes the dialog's target. */
@@ -806,6 +823,10 @@ static void respond_stateless(const char *msg, const struct sockaddr_in *src, co
     line_t t = {0};
     if (owner) {
         t.local_call = owner->local_call;
+        t.sdp_id = owner->sdp_id;
+        t.sdp_ver = owner->sdp_ver;
+        t.sdp_ev_pt = owner->sdp_ev_pt;
+        t.sdp_dir = owner->sdp_dir;
         strlcpy(t.user, owner->user, sizeof(t.user));
         strlcpy(t.home, owner->home, sizeof(t.home));
     }
@@ -928,6 +949,7 @@ static void reset_call(line_t *L)
     L->local_call = false;
     L->hotline = false;
     L->invite_deadline_us = 0;
+    L->sdp_id = 0;
     /* Nothing more to resend for this call. A final non-2xx (603, 487) keeps
      * going until its ACK: it was sent just before the call ended here. */
     int line = (int)(L - s_l);
@@ -1041,6 +1063,8 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             bool pcmu = sdp_offers_pcmu(msg);
             if (!pcmu) ESP_LOGW(TAG, "line %d: the answer has no PCMU -- ending the call", line);
             if (pcmu && L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
+                /* An answer that holds us from the start (rare) is followed too. */
+                rtp_apply_direction(line, sdp_answer_direction(sdp_direction(msg)));
                 L->state = CALL_ACTIVE;
                 L->last_result = code;
                 emit(line, VOIP_EV_ANSWERED, NULL);
@@ -1113,6 +1137,40 @@ static bool from_home_peer(const char *method, const char *msg, const char *call
     return line_for_home(user) >= 0;
 }
 
+/* A new offer inside a call (re-INVITE or UPDATE): take its address,
+ * telephone-event number and direction, and bump our SDP's version if our
+ * answer changes. False if it has no PCMU: then the caller answers 488 and
+ * the call carries on as it was (RFC 3261 14.2). */
+static bool apply_offer(int line, line_t *L, const char *msg)
+{
+    if (!sdp_offers_pcmu(msg)) return false;
+    char ip[16];
+    uint16_t port = 0;
+    bool moved = false;
+    if (parse_sdp(msg, ip, sizeof(ip), &port) && strcmp(ip, "0.0.0.0") != 0 &&
+        (strcmp(ip, L->peer_rtp_ip) != 0 || port != L->peer_rtp_port)) {
+        strlcpy(L->peer_rtp_ip, ip, sizeof(L->peer_rtp_ip));
+        L->peer_rtp_port = port;
+        moved = true;
+    }
+    int ev = sdp_event_pt(msg);
+    sdp_dir_t dir = sdp_answer_direction(sdp_direction(msg));
+    if (ev != L->sdp_ev_pt || dir != L->sdp_dir) {
+        L->sdp_ev_pt = ev;
+        L->sdp_dir = dir;
+        L->sdp_ver++;
+    }
+    L->peer_event_pt = ev;
+    if (L->state == CALL_ACTIVE) {
+        if (moved) rtp_set_remote(line, L->peer_rtp_ip, L->peer_rtp_port);
+        rtp_set_event_pt(line, ev);
+        rtp_apply_direction(line, dir);
+    }
+    ESP_LOGI(TAG, "line %d: new offer -- %s:%u, %s, telephone-event %d", line,
+             L->peer_rtp_ip, L->peer_rtp_port, sdp_dir_name(dir), ev);
+    return true;
+}
+
 /* Any request other than INVITE, ACK, OPTIONS, or a BYE or CANCEL for a call
  * we have: answered from its own headers, so the line's saved INVITE headers
  * (which our 200 OK and resends are built from) stay as they are. line is the
@@ -1121,7 +1179,7 @@ static bool from_home_peer(const char *method, const char *msg, const char *call
 static void answer_other(const char *msg, const struct sockaddr_in *src, const char *callid,
                          const char *method, int line)
 {
-    const line_t *L = line >= 0 ? &s_l[line] : NULL;
+    line_t *L = line >= 0 ? &s_l[line] : NULL;
     int at = line >= 0 ? line : 0;
     if (!strcmp(method, "BYE") || !strcmp(method, "CANCEL")) {
         /* For a call that has already ended here: answer, so it isn't resent. */
@@ -1131,14 +1189,20 @@ static void answer_other(const char *msg, const struct sockaddr_in *src, const c
         if (L) respond_stateless(msg, src, callid, 200, "OK", method, at, L, false);
         else   respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, at, NULL, false);
     } else if (!strcmp(method, "UPDATE")) {
-        /* A session refresh, or Asterisk's connected-line update. With an
-         * offer, answer with the SDP we already have, as for a re-INVITE. */
+        /* A session refresh, or Asterisk's connected-line update. An offer
+         * is applied (new address, hold) and answered, as for a re-INVITE. */
         char ip[16];
         uint16_t port = 0;
         bool offer = parse_sdp(msg, ip, sizeof(ip), &port);
-        if (L) respond_stateless(msg, src, callid, 200, "OK", method, at, L, offer);
-        else   respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, at, NULL, false);
-        if (L) ESP_LOGI(TAG, "line %d: UPDATE%s answered", line, offer ? " with SDP," : "");
+        if (!L) {
+            respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, at, NULL, false);
+        } else if (offer && !apply_offer(line, L, msg)) {
+            respond_stateless(msg, src, callid, 488, "Not Acceptable Here", method, at, NULL, false);
+            ESP_LOGW(TAG, "line %d: UPDATE refused (488): its offer has no PCMU", line);
+        } else {
+            respond_stateless(msg, src, callid, 200, "OK", method, at, L, offer);
+            ESP_LOGI(TAG, "line %d: UPDATE%s answered", line, offer ? " with SDP," : "");
+        }
     } else if (!strcmp(method, "NOTIFY")) {
         /* We subscribe to nothing, but Asterisk sends voicemail-waiting
          * NOTIFYs unasked (message-summary): take those, refuse others. */
@@ -1236,8 +1300,19 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
             get_header(msg, "To", "t", L->in_to, sizeof(L->in_to));
             L->in_cseq = cseq_num;
             L->reply_addr = *src;
-            ist_send_final(re_line, L, 200, "OK", true);
-            ESP_LOGI(TAG, "line %d: re-INVITE, re-confirmed existing SDP", re_line);
+            char oip[16];
+            uint16_t oport = 0;
+            if (!parse_sdp(msg, oip, sizeof(oip), &oport)) {
+                /* No offer: ours goes in the 200, unchanged; the answer
+                 * comes in the ACK, and we keep the media as it is. */
+                ist_send_final(re_line, L, 200, "OK", true);
+                ESP_LOGI(TAG, "line %d: re-INVITE without SDP, offered ours unchanged", re_line);
+            } else if (apply_offer(re_line, L, msg)) {
+                ist_send_final(re_line, L, 200, "OK", true);
+            } else {
+                ist_send_final(re_line, L, 488, "Not Acceptable Here", false);
+                ESP_LOGW(TAG, "line %d: re-INVITE refused (488): its offer has no PCMU; the call goes on", re_line);
+            }
             return;
         }
 
@@ -1288,6 +1363,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         L->in_to[sizeof(L->in_to) - 1] = '\0';
         parse_sdp(msg, L->peer_rtp_ip, sizeof(L->peer_rtp_ip), &L->peer_rtp_port);
         L->peer_event_pt = sdp_event_pt(msg);
+        sdp_new_call(L, L->peer_event_pt, sdp_answer_direction(sdp_direction(msg)));
         L->reply_addr = *src;
         L->state = CALL_INCOMING;
 
@@ -1882,6 +1958,7 @@ static esp_err_t answer_locked(int line)
         reset_call(L);
         return ESP_FAIL;
     }
+    rtp_apply_direction(line, L->sdp_dir);
     ist_send_final(line, L, 200, "OK", true);
     L->state = CALL_ACTIVE;
     emit(line, VOIP_EV_ANSWERED, NULL);

@@ -123,12 +123,94 @@ static void test_pcmu(void)
     CHECK(!sdp_offers_pcmu(NULL), "NULL");
 }
 
+static void test_direction(void)
+{
+    CHECK(sdp_direction("x\r\n\r\nv=0\r\nm=audio 4000 RTP/AVP 0\r\n") == SDP_SENDRECV, "default");
+    CHECK(sdp_direction("v=0\r\nm=audio 4000 RTP/AVP 0\r\na=sendonly\r\n") == SDP_SENDONLY, "media sendonly");
+    CHECK(sdp_direction("v=0\r\na=inactive\r\nm=audio 4000 RTP/AVP 0\r\n") == SDP_INACTIVE, "session level");
+    CHECK(sdp_direction("v=0\r\na=sendonly\r\nm=audio 4000 RTP/AVP 0\r\na=sendrecv\r\n") == SDP_SENDRECV,
+          "media overrides session");
+    CHECK(sdp_direction("v=0\r\nm=audio 4000 RTP/AVP 0\r\nm=video 5000 RTP/AVP 31\r\na=inactive\r\n")
+          == SDP_SENDRECV, "video's attribute ignored");
+    CHECK(sdp_direction("v=0\r\nc=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\n") == SDP_SENDONLY,
+          "0.0.0.0 hold");
+    CHECK(sdp_direction("v=0\r\nc=IN IP4 0.0.0.0\r\nm=audio 4000 RTP/AVP 0\r\na=recvonly\r\n")
+          == SDP_INACTIVE, "0.0.0.0 and recvonly");
+    CHECK(sdp_direction("v=0\r\na=sendonlyx\r\nm=audio 4000 RTP/AVP 0\r\n") == SDP_SENDRECV, "whole word");
+    CHECK(sdp_answer_direction(SDP_SENDONLY) == SDP_RECVONLY && sdp_answer_direction(SDP_RECVONLY) == SDP_SENDONLY &&
+          sdp_answer_direction(SDP_INACTIVE) == SDP_INACTIVE && sdp_answer_direction(SDP_SENDRECV) == SDP_SENDRECV,
+          "answer directions");
+}
+
+static void test_build(void)
+{
+    char b[400];
+    int n = sdp_build(b, sizeof(b), 7, 2, "10.0.0.5", 4000, 96, SDP_RECVONLY);
+    CHECK(n > 0 && (size_t)n == strlen(b), "length");
+    CHECK(strstr(b, "o=- 7 2 IN IP4 10.0.0.5\r\n") != NULL, "origin");
+    CHECK(strstr(b, "m=audio 4000 RTP/AVP 0 96\r\n") && strstr(b, "a=rtpmap:96 telephone-event/8000\r\n") &&
+          strstr(b, "a=fmtp:96 0-16\r\n"), "event PT 96");
+    CHECK(strstr(b, "a=recvonly\r\n") != NULL, "direction");
+    CHECK(sdp_event_pt(b) == 96 && sdp_offers_pcmu(b) && sdp_direction(b) == SDP_RECVONLY, "reads back");
+    sdp_build(b, sizeof(b), 7, 2, "10.0.0.5", 4000, -1, SDP_SENDRECV);
+    CHECK(strstr(b, "m=audio 4000 RTP/AVP 0\r\n") && !strstr(b, "telephone-event"), "no event PT");
+    CHECK(sdp_build(b, 40, 7, 2, "10.0.0.5", 4000, 101, SDP_SENDRECV) == 0, "too small");
+}
+
+static void test_parse(void)
+{
+    rtp_hdr_t h;
+    uint8_t p[64] = { 0x80, 0x80 | 0, 0x12, 0x34, 0, 0, 0x01, 0x00, 0xAA, 0xBB, 0xCC, 0xDD };
+    CHECK(rtp_parse(p, 12 + 20, &h) && h.payload == 12 && h.payload_len == 20 && h.pt == 0 && h.marker &&
+          h.seq == 0x1234 && h.ts == 256 && h.ssrc == 0xAABBCCDD, "plain");
+    p[0] = 0x82;   /* two CSRCs */
+    CHECK(rtp_parse(p, 12 + 8 + 10, &h) && h.payload == 20 && h.payload_len == 10, "CSRCs");
+    CHECK(!rtp_parse(p, 16, &h), "CSRCs past the end");
+    p[0] = 0x90;   /* extension of 2 words */
+    p[12] = 0xBE; p[13] = 0xDE; p[14] = 0; p[15] = 2;
+    CHECK(rtp_parse(p, 12 + 4 + 8 + 5, &h) && h.payload == 24 && h.payload_len == 5, "extension");
+    CHECK(!rtp_parse(p, 20, &h), "extension past the end");
+    p[0] = 0xA0;   /* padding: last byte says 3 */
+    p[12 + 9] = 3;
+    CHECK(rtp_parse(p, 12 + 10, &h) && h.payload_len == 7, "padding");
+    p[12 + 9] = 0;
+    CHECK(!rtp_parse(p, 12 + 10, &h), "zero padding");
+    p[12 + 9] = 11;
+    CHECK(!rtp_parse(p, 12 + 10, &h), "padding longer than payload");
+    p[0] = 0x40;
+    CHECK(!rtp_parse(p, 30, &h), "version 1");
+    CHECK(!rtp_parse(p, 11, &h), "runt");
+}
+
+static void test_seq(void)
+{
+    rtp_seq_state_t s = {0};
+    uint32_t lost;
+    CHECK(rtp_seq_check(&s, 1, 100, &lost) == RTP_SEQ_FIRST, "first");
+    CHECK(rtp_seq_check(&s, 1, 101, &lost) == RTP_SEQ_OK && lost == 0, "next");
+    CHECK(rtp_seq_check(&s, 1, 104, &lost) == RTP_SEQ_OK && lost == 2, "gap of two");
+    CHECK(rtp_seq_check(&s, 1, 103, &lost) == RTP_SEQ_LATE, "late");
+    CHECK(rtp_seq_check(&s, 1, 104, &lost) == RTP_SEQ_LATE, "duplicate");
+    CHECK(rtp_seq_check(&s, 1, 105, &lost) == RTP_SEQ_OK, "resumes");
+    s.expect = 65535;
+    CHECK(rtp_seq_check(&s, 1, 65535, &lost) == RTP_SEQ_OK && rtp_seq_check(&s, 1, 0, &lost) == RTP_SEQ_OK,
+          "wraps");
+    CHECK(rtp_seq_check(&s, 1, 20000, &lost) == RTP_SEQ_RESYNC, "jump");
+    CHECK(rtp_seq_check(&s, 1, 20001, &lost) == RTP_SEQ_OK && lost == 0, "follows the jump");
+    CHECK(rtp_seq_check(&s, 2, 5, &lost) == RTP_SEQ_NEW_SOURCE, "new SSRC");
+    CHECK(rtp_seq_check(&s, 2, 6, &lost) == RTP_SEQ_OK, "tracks the new SSRC");
+}
+
 int main(void)
 {
     test_packets();
     test_codes();
     test_sdp();
     test_pcmu();
+    test_direction();
+    test_build();
+    test_parse();
+    test_seq();
     printf("test_rtp_event: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }
