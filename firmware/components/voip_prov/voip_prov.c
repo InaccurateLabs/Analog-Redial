@@ -16,6 +16,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
@@ -309,8 +310,36 @@ static bool is_auth_rejection(const char *resp)
     return r;
 }
 
+/* A TLS handshake briefly needs ~45 KB, more than a board has to spare with
+ * everything running (measured: setting up a number from the web page took a
+ * 1-line board down to 740 bytes free). Like the weather download and the
+ * update check, every operation here hands back the echo cancellers' buffers
+ * (idle lines only) while it talks to the server. Counted, so the hello task
+ * and a web page request can overlap. */
+static SemaphoreHandle_t s_tls_mu;
+static int               s_tls_users;
+static bool              s_tls_aec_freed;
+
+static void tls_enter(void)
+{
+    if (!s_tls_mu) s_tls_mu = xSemaphoreCreateMutex();
+    xSemaphoreTake(s_tls_mu, portMAX_DELAY);
+    if (s_tls_users++ == 0) s_tls_aec_freed = aec_release_buffers();
+    xSemaphoreGive(s_tls_mu);
+}
+
+static void tls_exit(void)
+{
+    xSemaphoreTake(s_tls_mu, portMAX_DELAY);
+    if (--s_tls_users == 0 && s_tls_aec_freed) {
+        aec_restore_buffers();
+        s_tls_aec_freed = false;
+    }
+    xSemaphoreGive(s_tls_mu);
+}
+
 /* Common front half of every operation: config present, server reachable,
- * clock offset known. Returns a response buffer the caller frees. */
+ * clock offset known. Returns a response buffer the caller hands to finish(). */
 static char *begin(long *offset, char *msg, size_t msg_len)
 {
     load();
@@ -318,12 +347,21 @@ static char *begin(long *offset, char *msg, size_t msg_len)
     if (!s_key[0] && !s_token[0]) { snprintf(msg, msg_len, "Enter the enrollment key first"); return NULL; }
     char *resp = malloc(RESP_MAX);
     if (!resp) { snprintf(msg, msg_len, "Out of memory"); return NULL; }
+    tls_enter();
     if (server_offset(offset, resp, RESP_MAX) != ESP_OK) {
         snprintf(msg, msg_len, "Can't reach the provisioner at %s", s_url);
+        tls_exit();
         free(resp);
         return NULL;
     }
     return resp;
+}
+
+/* Back half: the server work is done. */
+static void finish(char *resp)
+{
+    tls_exit();
+    free(resp);
 }
 
 /* Posts with the board token, falling back once to the enrollment key if
@@ -371,7 +409,7 @@ esp_err_t voip_prov_check(const char *number, bool *available, char *msg, size_t
     } else {
         server_message(resp, st, msg, msg_len);
     }
-    free(resp);
+    finish(resp);
     return err;
 }
 
@@ -437,7 +475,7 @@ esp_err_t voip_prov_register(int line, const char *number, char *msg, size_t msg
     } else {
         server_message(resp, st, msg, msg_len);
     }
-    free(resp);
+    finish(resp);
     return err;
 }
 
@@ -449,7 +487,7 @@ esp_err_t voip_prov_release(int line, char *msg, size_t msg_len)
     if (!resp) return ESP_FAIL;
     if (!s_token[0]) {
         snprintf(msg, msg_len, "This board hasn't registered a number yet");
-        free(resp);
+        finish(resp);
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -465,7 +503,7 @@ esp_err_t voip_prov_release(int line, char *msg, size_t msg_len)
     } else {
         server_message(resp, st, msg, msg_len);
     }
-    free(resp);
+    finish(resp);
     return err;
 }
 
@@ -490,7 +528,7 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
     } else {
         server_message(resp, st, msg, msg_len);
     }
-    free(resp);
+    finish(resp);
     return err;
 }
 
@@ -544,7 +582,7 @@ esp_err_t voip_prov_hello(char *msg, size_t msg_len)
     } else {
         server_message(resp, st, msg, msg_len);
     }
-    free(resp);
+    finish(resp);
     return err;
 }
 
@@ -554,9 +592,7 @@ static void hello_task(void *arg)
 {
     (void)arg;
     char msg[VOIP_PROV_MSG_LEN];
-    /* Like the weather download and the update check: hand back the echo
-     * cancellers' buffers (idle lines only) for the length of the handshake. */
-    bool aec_freed = aec_release_buffers();
+    tls_enter();   /* hand back the echo cancellers' buffers before measuring */
     esp_err_t err;
     if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < HELLO_MIN_FREE ||
         heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < HELLO_MIN_BLOCK) {
@@ -567,7 +603,7 @@ static void hello_task(void *arg)
     } else {
         err = voip_prov_hello(msg, sizeof(msg));
     }
-    if (aec_freed) aec_restore_buffers();
+    tls_exit();
     int64_t now = esp_timer_get_time();
     s_hello_try_us = now;
     if (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED) s_hello_ok_us = now;
@@ -698,14 +734,14 @@ esp_err_t voip_prov_tts(const char *text, const char *name, char *msg, size_t ms
     if (!resp) return ESP_FAIL;
     if (s_tts == 0) {
         snprintf(msg, msg_len, "This provisioner doesn't offer text-to-speech");
-        free(resp);
+        finish(resp);
         return ESP_ERR_NOT_SUPPORTED;
     }
     cJSON *j = cJSON_CreateObject();
     cJSON_AddStringToObject(j, "text", text);
     char *body = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
-    if (!body) { free(resp); snprintf(msg, msg_len, "Out of memory"); return ESP_ERR_NO_MEM; }
+    if (!body) { finish(resp); snprintf(msg, msg_len, "Out of memory"); return ESP_ERR_NO_MEM; }
 
     size_t saved = 0;
     int st = tts_post(body, true, offset, name, resp, RESP_MAX, &saved);
@@ -721,6 +757,6 @@ esp_err_t voip_prov_tts(const char *text, const char *name, char *msg, size_t ms
         server_message(resp, st < 0 && resp[0] ? 500 : st, msg, msg_len);
     }
     ESP_LOGI(TAG, "tts '%s': %s", name, msg);
-    free(resp);
+    finish(resp);
     return err;
 }

@@ -1146,8 +1146,11 @@ static const char FW_UPDATE_JS[] =
  * A board with a Bluetooth module, a microSD card and the games set up can run so short of memory that an
  * audio upload or a software update fails, or the board restarts. Warn when it has come close: memory fell
  * below MEM_LOW_MIN at some point since it started (the lowest point is what crashes), or is below
- * MEM_LOW_NOW right now. Dismiss hides it until the next restart. */
-#define MEM_LOW_MIN (10 * 1024)
+ * MEM_LOW_NOW right now. Dismiss hides it until the next restart. HTTPS downloads (weather, updates,
+ * the VoIP provisioner) dip to 8-17 KB by design, with the echo cancellers' buffers handed back for
+ * the handshake; that's expected, so the line is drawn below it. (Phrase lists aren't a tip: a
+ * list keeps only 2 bytes per phrase in memory; text and audio stay on flash.) */
+#define MEM_LOW_MIN (4 * 1024)
 #define MEM_LOW_NOW (30 * 1024)
 static bool s_mem_warn_dismissed;
 
@@ -1174,12 +1177,6 @@ static int append_memory_banner(char *buf, size_t cap, int off)
         t += snprintf(tips + t, sizeof(tips) - t, "<li>%s</li>",
                       i18n_str("hazard.low_memory.hunt", "Turn off the scavenger hunt and delete its steps if you're not "
                                "running one (<a href=\"/settings?tab=hunt\">Settings &rarr; Scavenger hunt</a>)."));
-    int phrases = 0;
-    for (int l = 0; l < PHRASES_LISTS; l++) { phrases_info_t in; phrases_info(l, &in); phrases += in.count; }
-    if (phrases > 0 && t < (int)sizeof(tips))
-        t += snprintf(tips + t, sizeof(tips) - t, "<li>%s</li>",
-                      i18n_str("hazard.low_memory.phrases", "Empty the phrase lists you don't use "
-                               "(<a href=\"/settings?tab=games\">Settings &rarr; Phrase lists</a>)."));
     return appendf(buf, cap, off,
         "<div class=\"hazard-banner\">%s (%u KB free now, %u KB at the lowest since it started)"
         "%s%s%s"
