@@ -224,7 +224,7 @@ builds, the fixed 10.0.0.x fallback, OSC, the weather and Bluetooth changes.
 ## Tests (first board)
 
 1. Without the module, Ethernet None: everything as on v6 (calls, microSD,
-   BT401, J10, J15).
+   BT401, J10 including GPIO3).
 2. Module fitted, setting None: GPIO15 never toggles (logic probe), no change.
 3. Ethernet on: DHCP address, `name.local`, web page, OTA update over the
    cable.
