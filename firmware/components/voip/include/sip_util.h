@@ -41,6 +41,30 @@ sip_chal_err_t sip_challenge_parse(const char *hdrval, sip_challenge_t *c, char 
  * Expires header, else `requested`. A whole message, headers only searched. */
 int sip_granted_expires(const char *msg, const char *ours, int requested);
 
+/* Every header line called name (or its compact form cname), in order and
+ * as written apart from the name, as "Name: value\r\n" lines. Returns the
+ * length, 0 if there are none or they didn't fit. */
+size_t sip_copy_headers(const char *msg, const char *name, const char *cname, char *out, size_t outsz);
+
+/* The request's Via lines for a response (RFC 3261 8.2.6.2), the top one
+ * stamped with where it really came from: received=src_ip, and rport=
+ * src_port if it asked for rport (RFC 3581). Returns the length, 0 if none
+ * or they didn't fit. */
+size_t sip_response_vias(const char *msg, const char *src_ip, unsigned src_port, char *out, size_t outsz);
+
+/* A dialog's route set from a message's Record-Route headers, as one
+ * comma-separated list ("<sip:a;lr>, <sip:b;lr>"). reverse: we sent the
+ * INVITE (the 2xx lists them from us outward); else we received it.
+ * "" if none. False if it didn't fit. */
+bool sip_route_set(const char *msg, bool reverse, char *out, size_t outsz);
+
+/* An in-dialog request's Request-URI and Route header (RFC 3261 12.2.1.1).
+ * With no route set, the target; with a loose-routing first hop (;lr), the
+ * target and the whole set; with a strict router, that router's URI, and the
+ * rest of the set with the target last. route_hdr is "Route: ...\r\n" or "". */
+void sip_route_request(const char *route_set, const char *target, char *ruri, size_t rurisz,
+                       char *route_hdr, size_t hdrsz);
+
 #ifdef __cplusplus
 }
 #endif

@@ -68,7 +68,7 @@ static const char *TAG = "voip";
                                     * processed, which was silently defeating REG_FAIL_BACKOFF_S
                                     * above (see send_register()'s doc comment). */
 #define REG_MAX_BACKOFF_S 300      /* other failures: 5, 10, 20... s, up to this */
-#define MSG_MAX         1600
+#define MSG_MAX         2048   /* room for proxies' Via and Record-Route headers */
 /* How long an outbound INVITE may wait (see invite_deadline_us). The dial-tone
  * hotline must answer at once (Asterisk's Answer()), and the board's own dial
  * tone covers the wait, so 3 s is plenty before falling back to local dialing.
@@ -139,7 +139,12 @@ typedef struct {
     /* where to send responses for the most recent inbound request in-dialog */
     struct sockaddr_in reply_addr;
     /* saved inbound-request headers, to build responses */
-    char     in_via[256];
+    char     in_via[640];         /* every Via, as "Via: ...\r\n" lines, the top one stamped */
+    char     in_rr[512];          /* the INVITE's Record-Route lines, echoed in 18x and 2xx */
+    /* The dialog's route set (RFC 3261 12.1), "<uri>, <uri>": Route headers
+     * for our BYE and 2xx ACK, through any proxy that asked to stay in the
+     * path. "" straight to the server or another board. */
+    char     route[512];
     char     in_from[160];
     char     in_to[224];          /* with our tag appended */
     uint32_t in_cseq;
@@ -426,7 +431,7 @@ static void udp_send(const char *msg, const struct sockaddr_in *to)
 
 /* A BYE is sent again (0.5, 1, 2 and 4 s later) until its 200 OK arrives: over
  * UDP a single lost hang-up would leave the other phone in the call. */
-#define BYE_RETX_MAX 640
+#define BYE_RETX_MAX 1024
 typedef struct {
     char               msg[BYE_RETX_MAX];
     struct sockaddr_in to;
@@ -525,13 +530,18 @@ typedef struct {
 static ist_t s_ist[NLINES];
 
 /* One REGISTER (expires 0 removes the binding). */
+/* Our outgoing messages are built here, not on the stack: several are sent
+ * from other tasks' (smaller) stacks through the public API, and all of
+ * them under the lock, one at a time. */
+static char s_tx[MSG_MAX];
+
 static void register_send(const char *server, const struct sockaddr_in *to, const char *user,
                           const char *tag, const char *call_id, uint32_t cseq, int expires,
                           const char *auth_hdr)
 {
     char branch[40]; rand_hex(branch, sizeof(branch));
-    char buf[MSG_MAX];
-    int n = snprintf(buf, sizeof(buf),
+    char *buf = s_tx;   /* static: see s_tx */
+    int n = snprintf(buf, MSG_MAX,
         "REGISTER sip:%s SIP/2.0\r\n"
         "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
         "Max-Forwards: 70\r\n"
@@ -552,7 +562,7 @@ static void register_send(const char *server, const struct sockaddr_in *to, cons
         user, s_myip, SIP_PORT,
         expires,
         auth_hdr ? auth_hdr : "");
-    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, to);
+    if (n > 0 && n < (int)MSG_MAX) udp_send(buf, to);
 }
 
 /* auth: answer the registrar's last challenge, if we have one, so a refresh
@@ -640,8 +650,8 @@ static void send_invite(int line, const char *auth_hdr)
     }
     cid[ci] = '\0';
 
-    char buf[MSG_MAX];
-    int n = snprintf(buf, sizeof(buf),
+    char *buf = s_tx;   /* static: see s_tx */
+    int n = snprintf(buf, MSG_MAX,
         "INVITE %s SIP/2.0\r\n"
         "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
         "Max-Forwards: 70\r\n"
@@ -663,7 +673,7 @@ static void send_invite(int line, const char *auth_hdr)
         my_user(L), s_myip, SIP_PORT,
         auth_hdr ? auth_hdr : "",
         slen, sdp);
-    if (n > 0 && n < (int)sizeof(buf)) {
+    if (n > 0 && n < (int)MSG_MAX) {
         udp_send(buf, &L->dest);
         inv_retx_t *r = &s_inv[line];
         strlcpy(r->msg, buf, sizeof(r->msg));
@@ -681,8 +691,8 @@ static void send_invite(int line, const char *auth_hdr)
 static void send_cancel(int line)
 {
     line_t *L = &s_l[line];
-    char buf[MSG_MAX];
-    int n = snprintf(buf, sizeof(buf),
+    char *buf = s_tx;   /* static: see s_tx */
+    int n = snprintf(buf, MSG_MAX,
         "CANCEL %s SIP/2.0\r\n"
         "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
         "Max-Forwards: 70\r\n"
@@ -696,7 +706,7 @@ static void send_cancel(int line)
         my_user(L), my_host(L), L->from_tag,
         L->dial_uri, L->to_tag[0] ? ";tag=" : "", L->to_tag,
         L->call_id, (unsigned)L->cseq);
-    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &L->dest);
+    if (n > 0 && n < (int)MSG_MAX) udp_send(buf, &L->dest);
 }
 
 /* ACK. For a 2xx it's a new transaction (fresh branch) to the peer's target;
@@ -707,22 +717,29 @@ static void send_ack(int line, bool twoxx)
     char newbranch[40];
     const char *branch = L->branch;
     if (twoxx) { rand_hex(newbranch, sizeof(newbranch)); branch = newbranch; }
-    char buf[MSG_MAX];
-    int n = snprintf(buf, sizeof(buf),
+    /* A 2xx's ACK is in the dialog and follows its route set; a non-2xx's
+     * goes where the INVITE went (17.1.1.3). */
+    char ruri[160], route[600] = "";
+    const char *target = L->remote_target[0] ? L->remote_target : L->dial_uri;
+    if (twoxx) sip_route_request(L->route, target, ruri, sizeof(ruri), route, sizeof(route));
+    else strlcpy(ruri, L->dial_uri, sizeof(ruri));
+    char *buf = s_tx;   /* static: see s_tx */
+    int n = snprintf(buf, MSG_MAX,
         "ACK %s SIP/2.0\r\n"
         "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
         "Max-Forwards: 70\r\n"
+        "%s"
         "From: <sip:%s@%s>;tag=%s\r\n"
         "To: <%s>;tag=%s\r\n"
         "Call-ID: %s\r\n"
         "CSeq: %u ACK\r\n"
         "Content-Length: 0\r\n\r\n",
-        L->remote_target[0] ? L->remote_target : L->dial_uri,
-        s_myip, SIP_PORT, branch,
+        ruri,
+        s_myip, SIP_PORT, branch, route,
         my_user(L), my_host(L), L->from_tag,
         L->remote_uri, L->to_tag,
         L->call_id, (unsigned)L->cseq);
-    if (n <= 0 || n >= (int)sizeof(buf)) return;
+    if (n <= 0 || n >= (int)MSG_MAX) return;
     udp_send(buf, &L->dest);
     if (twoxx && n < (int)sizeof(s_ack[line].msg)) {
         ack_keep_t *a = &s_ack[line];
@@ -753,25 +770,42 @@ static void send_bye(int line)
     line_t *L = &s_l[line];
     char branch[40]; rand_hex(branch, sizeof(branch));
     L->cseq++;
-    char buf[MSG_MAX];
-    int n = snprintf(buf, sizeof(buf),
+    char ruri[160], route[600];
+    sip_route_request(L->route, L->remote_target[0] ? L->remote_target : L->remote_uri,
+                      ruri, sizeof(ruri), route, sizeof(route));
+    char *buf = s_tx;   /* static: see s_tx */
+    int n = snprintf(buf, MSG_MAX,
         "BYE %s SIP/2.0\r\n"
         "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
         "Max-Forwards: 70\r\n"
+        "%s"
         "From: <sip:%s@%s>;tag=%s\r\n"
         "To: <%s>;tag=%s\r\n"
         "Call-ID: %s\r\n"
         "CSeq: %u BYE\r\n"
         "Content-Length: 0\r\n\r\n",
-        L->remote_target[0] ? L->remote_target : L->remote_uri,
-        s_myip, SIP_PORT, branch,
+        ruri,
+        s_myip, SIP_PORT, branch, route,
         my_user(L), my_host(L), L->from_tag,
         L->remote_uri, L->to_tag,
         L->call_id, (unsigned)L->cseq);
-    if (n > 0 && n < (int)sizeof(buf)) {
+    if (n > 0 && n < (int)MSG_MAX) {
         udp_send(buf, &L->dest);
         bye_arm(line, buf, &L->dest, L->call_id);
     }
+}
+
+/* A request's Via lines, kept for our responses to it. If they don't fit,
+ * at least the top one (the next hop back). */
+static void save_vias(char *out, size_t outsz, const char *msg, const struct sockaddr_in *src)
+{
+    char ip[16];
+    inet_ntoa_r(src->sin_addr, ip, sizeof(ip));
+    if (sip_response_vias(msg, ip, ntohs(src->sin_port), out, outsz)) return;
+    char top[256];
+    get_header(msg, "Via", "v", top, sizeof(top));
+    snprintf(out, outsz, "Via: %s\r\n", top);
+    ESP_LOGW(TAG, "too many Via headers to keep -- answering with the first only");
 }
 
 /* Response to an inbound request, echoing its Via/From/To/Call-ID/CSeq, built
@@ -797,14 +831,18 @@ static int build_response(line_t *L, int code, const char *reason, const char *m
     if (code >= 200 && xl < sizeof(extra)) snprintf(extra + xl, sizeof(extra) - xl, "%s", ALLOW_HDR);
     int n = snprintf(buf, bufsz,
         "SIP/2.0 %d %s\r\n"
-        "Via: %s\r\n"
+        "%s"
+        "%s"
         "From: %s\r\n"
         "To: %s\r\n"
         "Call-ID: %s\r\n"
         "CSeq: %u %s\r\n"
         "%s"
         "Content-Length: %d\r\n\r\n%s",
-        code, reason, L->in_via, L->in_from, L->in_to, L->call_id, (unsigned)L->in_cseq, method,
+        code, reason, L->in_via,
+        /* Responses that set up the dialog carry its Record-Route back (12.1.1). */
+        (!strcmp(method, "INVITE") && code > 100 && code < 300) ? L->in_rr : "",
+        L->in_from, L->in_to, L->call_id, (unsigned)L->in_cseq, method,
         extra, slen, sdp);
     return (n > 0 && n < (int)bufsz) ? n : 0;
 }
@@ -812,8 +850,8 @@ static int build_response(line_t *L, int code, const char *reason, const char *m
 static void send_response(line_t *L, int code, const char *reason, const char *method,
                           bool with_sdp, int line)
 {
-    char buf[MSG_MAX];
-    if (build_response(L, code, reason, method, with_sdp, line, buf, sizeof(buf)))
+    char *buf = s_tx;   /* static: see s_tx */
+    if (build_response(L, code, reason, method, with_sdp, line, buf, MSG_MAX))
         udp_send(buf, &L->reply_addr);
 }
 
@@ -875,7 +913,8 @@ static void respond_stateless(const char *msg, const struct sockaddr_in *src, co
                               int code, const char *reason, const char *method, int line,
                               const line_t *owner, bool with_sdp)
 {
-    line_t t = {0};
+    static line_t t;   /* too big for the stack; callers hold the lock */
+    memset(&t, 0, sizeof(t));
     if (owner) {
         t.local_call = owner->local_call;
         t.sdp_id = owner->sdp_id;
@@ -885,7 +924,7 @@ static void respond_stateless(const char *msg, const struct sockaddr_in *src, co
         strlcpy(t.user, owner->user, sizeof(t.user));
         strlcpy(t.home, owner->home, sizeof(t.home));
     }
-    get_header(msg, "Via", "v", t.in_via, sizeof(t.in_via));
+    save_vias(t.in_via, sizeof(t.in_via), msg, src);
     get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
     get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
     char tag[8];
@@ -926,24 +965,30 @@ static bool zombie_response(const char *msg, const char *callid, uint32_t cseq, 
         if (!z->until_us || now >= z->until_us || z->cseq != cseq || strcmp(z->call_id, callid) != 0) continue;
         if (code < 200) return true;
         char to[224], contact[160], target[128], branch[40], buf[MSG_MAX];
+        char rset[512], ruri[160], route[600] = "";
         get_header(msg, "To", "t", to, sizeof(to));
         bool ok = code < 300;
         target[0] = '\0';
         if (ok && get_header(msg, "Contact", "m", contact, sizeof(contact)))
             get_uri(contact, target, sizeof(target));
         if (!target[0]) strlcpy(target, z->dial_uri, sizeof(target));
+        if (ok && sip_route_set(msg, true, rset, sizeof(rset)))
+            sip_route_request(rset, target, ruri, sizeof(ruri), route, sizeof(route));
+        else
+            strlcpy(ruri, ok ? target : z->dial_uri, sizeof(ruri));
         /* ACK: a new transaction for a 2xx, the INVITE's own branch otherwise. */
         if (ok) rand_hex(branch, sizeof(branch)); else strlcpy(branch, z->branch, sizeof(branch));
         int n = snprintf(buf, sizeof(buf),
             "ACK %s SIP/2.0\r\n"
             "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
             "Max-Forwards: 70\r\n"
+            "%s"
             "From: <%s>;tag=%s\r\n"
             "To: %s\r\n"
             "Call-ID: %s\r\n"
             "CSeq: %u ACK\r\n"
             "Content-Length: 0\r\n\r\n",
-            ok ? target : z->dial_uri, s_myip, SIP_PORT, branch,
+            ruri, s_myip, SIP_PORT, branch, route,
             z->from_uri, z->from_tag, to, z->call_id, (unsigned)z->cseq);
         if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &z->dest);
         if (ok && !z->bye_sent) {
@@ -953,12 +998,13 @@ static bool zombie_response(const char *msg, const char *callid, uint32_t cseq, 
                 "BYE %s SIP/2.0\r\n"
                 "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
                 "Max-Forwards: 70\r\n"
+                "%s"
                 "From: <%s>;tag=%s\r\n"
                 "To: %s\r\n"
                 "Call-ID: %s\r\n"
                 "CSeq: %u BYE\r\n"
                 "Content-Length: 0\r\n\r\n",
-                target, s_myip, SIP_PORT, branch,
+                ruri, s_myip, SIP_PORT, branch, route,
                 z->from_uri, z->from_tag, to, z->call_id, (unsigned)(z->cseq + 1));
             if (n > 0 && n < (int)sizeof(buf)) {
                 udp_send(buf, &z->dest);
@@ -1006,6 +1052,7 @@ static void reset_call(line_t *L)
     L->invite_deadline_us = 0;
     L->sdp_id = 0;
     L->rang = L->early_media = false;
+    L->route[0] = L->in_rr[0] = '\0';
     /* Nothing more to resend for this call. A final non-2xx (603, 487) keeps
      * going until its ACK: it was sent just before the call ended here. */
     int line = (int)(L - s_l);
@@ -1242,6 +1289,9 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
             if (get_header(msg, "Contact", "m", contact, sizeof(contact)))
                 get_uri(contact, L->remote_target, sizeof(L->remote_target));
+            /* The route set, from our end outward (12.1.2). */
+            if (!sip_route_set(msg, true, L->route, sizeof(L->route)))
+                ESP_LOGW(TAG, "line %d: Record-Route too long to keep -- in-call requests go direct", line);
             char sip_[16];
             uint16_t sport_ = 0;
             bool has_sdp = parse_sdp(msg, sip_, sizeof(sip_), &sport_);
@@ -1518,7 +1568,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
                 respond_stateless(msg, src, callid, 491, "Request Pending", "INVITE", re_line, NULL, false);
                 return;
             }
-            get_header(msg, "Via", "v", L->in_via, sizeof(L->in_via));
+            save_vias(L->in_via, sizeof(L->in_via), msg, src);
             get_header(msg, "From", "f", L->in_from, sizeof(L->in_from));
             get_header(msg, "To", "t", L->in_to, sizeof(L->in_to));
             L->in_cseq = cseq_num;
@@ -1566,7 +1616,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         strncpy(L->call_id, callid, sizeof(L->call_id) - 1);
         L->local_call = home;
         L->dest = home ? *src : s_server_addr;
-        get_header(msg, "Via", "v", L->in_via, sizeof(L->in_via));
+        save_vias(L->in_via, sizeof(L->in_via), msg, src);
         get_header(msg, "From", "f", L->in_from, sizeof(L->in_from));
         get_header(msg, "To", "t", to, sizeof(to));
         get_header(msg, "From", "f", from, sizeof(from));
@@ -1576,6 +1626,9 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         if (get_header(msg, "Contact", "m", contact, sizeof(contact)))
             get_uri(contact, L->remote_target, sizeof(L->remote_target));
         get_tag(from, L->to_tag, sizeof(L->to_tag)); /* peer's tag (their From) */
+        sip_copy_headers(msg, "Record-Route", NULL, L->in_rr, sizeof(L->in_rr));
+        if (!sip_route_set(msg, false, L->route, sizeof(L->route)))
+            ESP_LOGW(TAG, "line %d: Record-Route too long to keep -- in-call requests go direct", line);
         L->in_cseq = cseq_num;
         rand_hex(L->from_tag, sizeof(L->from_tag));   /* our tag */
         /* Build via a local temp: snprintf'ing L->in_to from L->from_tag (both
@@ -1607,7 +1660,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         return;
     }
     line_t *L = &s_l[line];
-    get_header(msg, "Via", "v", L->in_via, sizeof(L->in_via));
+    save_vias(L->in_via, sizeof(L->in_via), msg, src);
     get_header(msg, "From", "f", L->in_from, sizeof(L->in_from));
     /* A CANCEL's To is the INVITE's, without our tag: keep the tagged one, so
      * the 200 and the 487 carry the same tag as our 180 did. */
@@ -2005,7 +2058,7 @@ esp_err_t voip_init(voip_event_cb cb, void *ctx)
              s_server, s_l[0].user, s_l[1].user);
     /* 8 KB: the send_*() helpers each put a 1600-byte SIP datagram on the
      * stack, called nested inside the recvfrom handlers. */
-    xTaskCreate(sip_task, "sip", 8192, NULL, 5, &s_task);
+    xTaskCreate(sip_task, "sip", 12288, NULL, 5, &s_task);
     return ESP_OK;
 }
 
@@ -2158,7 +2211,7 @@ void voip_set_home_number(int line, const char *number)
     /* The SIP task exits at boot when there's nothing for it to do; a home
      * number set later needs it running. */
     if (s_l[line].home[0] && !s_task && s_cb) {
-        xTaskCreate(sip_task, "sip", 8192, NULL, 5, &s_task);
+        xTaskCreate(sip_task, "sip", 12288, NULL, 5, &s_task);
     }
 }
 
