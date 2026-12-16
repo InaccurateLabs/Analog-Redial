@@ -42,6 +42,58 @@ int sdp_event_pt(const char *msg);
  * sdp_event_pt(). */
 bool sdp_offers_pcmu(const char *msg);
 
+/* An SDP media direction (RFC 3264 6.1). */
+typedef enum { SDP_SENDRECV = 0, SDP_SENDONLY, SDP_RECVONLY, SDP_INACTIVE } sdp_dir_t;
+
+/* The direction of the first audio stream: its own a= attribute, else the
+ * session's, else sendrecv. An old-style hold (c=IN IP4 0.0.0.0) means the
+ * far end receives nothing: sendrecv becomes sendonly, recvonly inactive. */
+sdp_dir_t sdp_direction(const char *msg);
+/* Our side of an offer's direction: sendonly <-> recvonly, the rest as is. */
+sdp_dir_t sdp_answer_direction(sdp_dir_t offer);
+const char *sdp_dir_name(sdp_dir_t d);
+
+/* Our SDP: PCMU, plus telephone-event at event_pt unless it is -1 (an answer
+ * to an offer without one must leave it out). Returns the length, 0 if it
+ * didn't fit. */
+int sdp_build(char *buf, size_t sz, uint32_t sess_id, uint32_t sess_ver, const char *ip,
+              uint16_t port, int event_pt, sdp_dir_t dir);
+
+/* One received RTP packet's header (RFC 3550 5.1). */
+typedef struct {
+    uint8_t  pt;
+    bool     marker;
+    uint16_t seq;
+    uint32_t ts;
+    uint32_t ssrc;
+    size_t   payload;       /* offset of the payload, past CSRCs and any extension */
+    size_t   payload_len;   /* without padding */
+} rtp_hdr_t;
+
+/* Parses an RTP packet: version 2, CSRCs, the X extension and P padding.
+ * False if it isn't one or doesn't add up. */
+bool rtp_parse(const uint8_t *buf, size_t n, rtp_hdr_t *h);
+
+/* Receive sequence tracking for one stream. */
+typedef struct {
+    bool     seen;
+    uint32_t ssrc;
+    uint16_t expect;
+} rtp_seq_state_t;
+
+typedef enum {
+    RTP_SEQ_OK,           /* in order, possibly after a gap (lost is set) */
+    RTP_SEQ_FIRST,        /* the first packet */
+    RTP_SEQ_NEW_SOURCE,   /* a new SSRC: tracking starts over */
+    RTP_SEQ_LATE,         /* older than one already played, or a duplicate: drop it */
+    RTP_SEQ_RESYNC,       /* far out of line: the sender restarted; play and follow it */
+} rtp_seq_t;
+
+#define RTP_SEQ_MAX_JUMP 3000   /* a gap up to 60 s of 20 ms packets is loss */
+#define RTP_SEQ_MAX_LATE 100    /* up to 2 s behind is a late packet */
+
+rtp_seq_t rtp_seq_check(rtp_seq_state_t *s, uint32_t ssrc, uint16_t seq, uint32_t *lost);
+
 #ifdef __cplusplus
 }
 #endif

@@ -37,6 +37,7 @@ typedef struct {
     uint32_t rx_max_gap_ms;
     uint32_t jitter_us;
     uint32_t dl_drops;         /* packets the playback buffer could not take in full */
+    uint32_t rx_stray;         /* packets from a source other than the call's, dropped */
     uint32_t tx_pkts, tx_underruns, tx_send_fail;
     int      rssi_start, rssi_end;   /* dBm; 0 = unknown */
     uint32_t heap_min_free;    /* lowest free heap since boot, at the last update */
@@ -56,6 +57,13 @@ esp_err_t rtp_jitter_buffer_set(bool on);
  * the suggestion is dismissed for good. */
 bool      rtp_jitter_buffer_suggested(void);
 void      rtp_jitter_buffer_hint_dismiss(void);
+/* A re-INVITE or UPDATE moved the far end's media: send there from now on,
+ * and take media from it. No-op if unchanged. */
+void rtp_set_remote(int line, const char *remote_ip, uint16_t remote_port);
+
+/* Hold, from the SDP direction we answered with: send and receive, either,
+ * or neither. rtp_start() turns both on; set it after. */
+void rtp_set_direction(int line, bool send, bool recv);
 
 /* Tear down the session on `line` (call ended). Safe if not running. */
 void rtp_stop(int line);

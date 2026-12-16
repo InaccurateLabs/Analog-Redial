@@ -46,7 +46,12 @@ typedef enum { EV_IDLE = 0, EV_ACTIVE, EV_END, EV_GAP } ev_phase_t;
 typedef struct {
     volatile bool active;
     int          sock;
-    struct sockaddr_in remote;
+    struct sockaddr_in remote;   /* where we send: the SDP's address */
+    /* Hold (rtp_set_direction()): with send off the tx task keeps its pace
+     * and reads the mic but sends nothing; with recv off rx drops packets. */
+    volatile bool send_on, recv_on;
+    /* Bumped by rtp_set_remote(), so rx_task re-latches its source. */
+    volatile uint32_t remote_gen;
     uint16_t     local_port;
     /* tx RTP state */
     uint16_t     seq;
@@ -86,6 +91,30 @@ typedef struct {
 static rtp_line_t s_rtp[AUDIO_NUM_LINES] = {
     [0 ... AUDIO_NUM_LINES - 1] = { .event_pt = -1, .sock = -1 },
 };
+
+void rtp_set_remote(int line, const char *remote_ip, uint16_t remote_port)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES || !remote_ip || !remote_port) return;
+    rtp_line_t *r = &s_rtp[line];
+    uint32_t addr = inet_addr(remote_ip);
+    if (r->remote.sin_addr.s_addr == addr && r->remote.sin_port == htons(remote_port)) return;
+    /* The tx task may send one packet to half the change: harmless. */
+    r->remote.sin_addr.s_addr = addr;
+    r->remote.sin_port = htons(remote_port);
+    r->remote_gen++;
+    ESP_LOGI(TAG, "line %d: media now goes to %s:%u", line, remote_ip, remote_port);
+}
+
+void rtp_set_direction(int line, bool send, bool recv)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES) return;
+    rtp_line_t *r = &s_rtp[line];
+    if (r->send_on == send && r->recv_on == recv) return;
+    r->send_on = send;
+    r->recv_on = recv;
+    ESP_LOGI(TAG, "line %d: media %s", line,
+             send && recv ? "both ways" : send ? "send only" : recv ? "receive only (on hold)" : "off (on hold)");
+}
 
 void rtp_set_event_pt(int line, int pt)
 {
@@ -402,7 +431,11 @@ static void tx_task(void *arg)
         r->seq++;
         r->ts += SAMPLES_8K;   /* every tick, event or not, so audio resumes on time */
 
-        if (sendto(r->sock, out, out_len, 0,
+        /* On hold the sequence and clock still advance, as RFC 3550 expects
+         * of a paused sender. */
+        if (!r->send_on) {
+            /* nothing sent */
+        } else if (sendto(r->sock, out, out_len, 0,
                    (struct sockaddr *)&r->remote, sizeof(r->remote)) < 0) {
             r->st.tx_send_fail++;
 #if RTP_SEND_DIAG
@@ -460,63 +493,94 @@ static void rx_task(void *arg)
         }
     }
 
-    bool     seen = false;
-    uint16_t expect = 0;
+    rtp_seq_state_t sq = {0};
     int64_t  last_arr_us = 0;
     int64_t  prev_transit = 0;
     bool     have_transit = false;
     int32_t  jit16 = 0;                 /* RFC 3550 jitter, in 1/16 of a microsecond */
+    /* The source we take media from (symmetric RTP: usually the SDP's
+     * address, but a NAT may change the port). */
+    struct sockaddr_in latched = {0};
+    bool     have_latch = false;
+    int64_t  latched_us = 0;            /* when it last sent us anything */
+    uint32_t gen = r->remote_gen;
 
     while (r->active) {
-        int n = recv(r->sock, buf, RTP_HDR_LEN + 512, 0);
+        struct sockaddr_in src;
+        socklen_t sl = sizeof(src);
+        int n = recvfrom(r->sock, buf, RTP_HDR_LEN + 512, 0, (struct sockaddr *)&src, &sl);
         if (n < RTP_HDR_LEN + 1) {           /* timeout or runt */
             if (jb && !audio_uplink_inject_get(line)) jb_service(r, line, jb, out);
             continue;
         }
+        int64_t now = esp_timer_get_time();
+
+        /* Source: packets from the SDP's address are always taken; another
+         * source only when nothing has come from ours for a second (the far
+         * end moved, or a NAT changed the port). Anyone else on the network
+         * can't play audio into the call. */
+        if (gen != r->remote_gen) { gen = r->remote_gen; have_latch = false; }
+        bool from_sdp = src.sin_addr.s_addr == r->remote.sin_addr.s_addr && src.sin_port == r->remote.sin_port;
+        bool from_latch = have_latch && src.sin_addr.s_addr == latched.sin_addr.s_addr &&
+                          src.sin_port == latched.sin_port;
+        if (!from_latch) {
+            if (!from_sdp && have_latch && now - latched_us < 1000000) { r->st.rx_stray++; continue; }
+            if (have_latch || !from_sdp)
+                ESP_LOGI(TAG, "line %d: taking media from %s:%u", line, inet_ntoa(src.sin_addr),
+                         ntohs(src.sin_port));
+            latched = src;
+            have_latch = true;
+        }
+        latched_us = now;
+
+        rtp_hdr_t h;
+        if (!rtp_parse(buf, (size_t)n, &h)) continue;
+        if (!r->recv_on) continue;          /* on hold: we asked for nothing */
 
         /* Counters: sequence gaps, reordering, inter-arrival gap, jitter. */
-        {
-            int64_t now = esp_timer_get_time();
-            uint16_t seq = ((uint16_t)buf[2] << 8) | buf[3];
-            uint32_t ts = ((uint32_t)buf[4] << 24) | ((uint32_t)buf[5] << 16) | ((uint32_t)buf[6] << 8) | buf[7];
-            r->st.rx_pkts++;
-            if (seen) {
-                int16_t d = (int16_t)(seq - expect);
-                if (d > 0) { r->st.rx_lost += (uint32_t)d; expect = seq + 1; }
-                else if (d < 0) { r->st.rx_late++; if (r->st.rx_lost) r->st.rx_lost--; }
-                else expect = seq + 1;
-                uint32_t gap_ms = (uint32_t)((now - last_arr_us) / 1000);
-                if (gap_ms > r->st.rx_max_gap_ms) r->st.rx_max_gap_ms = gap_ms;
-                if (gap_ms > 60) r->st.rx_gaps60++;
-            } else {
-                seen = true;
-                expect = seq + 1;
-            }
-            last_arr_us = now;
-            int64_t transit = now - (int64_t)ts * 125;   /* 8 kHz ticks -> microseconds */
-            if (have_transit) {
-                int64_t dd = transit - prev_transit;
-                if (dd < 0) dd = -dd;
-                jit16 += (int32_t)(dd - (jit16 >> 4));
-                r->st.jitter_us = (uint32_t)(jit16 >> 4);
-            }
-            prev_transit = transit;
-            have_transit = true;
+        uint32_t lost = 0;
+        rtp_seq_t sv = rtp_seq_check(&sq, h.ssrc, h.seq, &lost);
+        r->st.rx_pkts++;
+        if (sv == RTP_SEQ_LATE) {
+            /* Already played past it: playing it now would only garble the
+             * audio. The gap it left was counted as lost; it wasn't. */
+            r->st.rx_late++;
+            if (r->st.rx_lost) r->st.rx_lost--;
+            continue;
         }
+        if (sv == RTP_SEQ_NEW_SOURCE || sv == RTP_SEQ_RESYNC) {
+            /* A new stream (transfer, re-INVITE, restart): its clock and
+             * numbers have nothing to do with the old one's. */
+            have_transit = false;
+            ESP_LOGI(TAG, "line %d: new RTP stream (%s)", line,
+                     sv == RTP_SEQ_NEW_SOURCE ? "SSRC changed" : "sequence jumped");
+        }
+        r->st.rx_lost += lost;
+        if (sv == RTP_SEQ_OK) {
+            uint32_t gap_ms = (uint32_t)((now - last_arr_us) / 1000);
+            if (gap_ms > r->st.rx_max_gap_ms) r->st.rx_max_gap_ms = gap_ms;
+            if (gap_ms > 60) r->st.rx_gaps60++;
+        }
+        last_arr_us = now;
+        int64_t transit = now - (int64_t)h.ts * 125;   /* 8 kHz ticks -> microseconds */
+        if (have_transit) {
+            int64_t dd = transit - prev_transit;
+            if (dd < 0) dd = -dd;
+            jit16 += (int32_t)(dd - (jit16 >> 4));
+            r->st.jitter_us = (uint32_t)(jit16 >> 4);
+        }
+        prev_transit = transit;
+        have_transit = true;
 
-        /* Skip the RTP header (+ any CSRCs); ignore extensions for our peers. */
-        int cc = buf[0] & 0x0F;
-        int hdr = RTP_HDR_LEN + cc * 4;
-        if (n <= hdr) continue;
-        if ((buf[1] & 0x7F) != RTP_PT_PCMU) continue; /* only PCMU */
+        if (h.pt != RTP_PT_PCMU || !h.payload_len) continue; /* only PCMU */
 
-        const uint8_t *pl = buf + hdr;
-        int npl = n - hdr;
+        const uint8_t *pl = buf + h.payload;
+        int npl = (int)h.payload_len;
 
         /* Answering machine (uplink inject): the caller's audio goes to the
          * recorder, not the earpiece queue, so pace nothing: play it straight. */
         if (jb && npl == SAMPLES_8K && !audio_uplink_inject_get(line)) {
-            jb_put(r, jb, ((uint16_t)buf[2] << 8) | buf[3], pl);
+            jb_put(r, jb, h.seq, pl);
             jb_service(r, line, jb, out);
             continue;
         }
@@ -571,6 +635,8 @@ esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
     r->remote.sin_addr.s_addr = inet_addr(remote_ip);
 
     r->sock = sock;
+    r->send_on = r->recv_on = true;
+    r->remote_gen++;
     r->local_port = rtp_local_port(line);
     r->seq = (uint16_t)esp_random();
     r->ts = esp_random();
@@ -633,14 +699,15 @@ void rtp_stop(int line)
         const rtp_stats_t *t = &r->st;
         uint32_t expected = t->rx_pkts + t->rx_lost;
         ESP_LOGI(TAG, "line %d: RTP stopped after %lu s -- rx %lu pkts, lost %lu (%lu.%lu%%), late %lu, "
-                 "jitter %lu.%lu ms, max gap %lu ms (%lu over 60), playback drops %lu; "
+                 "jitter %lu.%lu ms, max gap %lu ms (%lu over 60), playback drops %lu, stray %lu; "
                  "tx %lu pkts, mic underruns %lu, send fails %lu; Wi-Fi %d -> %d dBm, min free heap %lu",
                  line, (unsigned long)t->duration_s, (unsigned long)t->rx_pkts, (unsigned long)t->rx_lost,
                  (unsigned long)(expected ? t->rx_lost * 100 / expected : 0),
                  (unsigned long)(expected ? (t->rx_lost * 1000 / expected) % 10 : 0),
                  (unsigned long)t->rx_late, (unsigned long)(t->jitter_us / 1000),
                  (unsigned long)((t->jitter_us % 1000) / 100), (unsigned long)t->rx_max_gap_ms,
-                 (unsigned long)t->rx_gaps60, (unsigned long)t->dl_drops, (unsigned long)t->tx_pkts,
+                 (unsigned long)t->rx_gaps60, (unsigned long)t->dl_drops, (unsigned long)t->rx_stray,
+                 (unsigned long)t->tx_pkts,
                  (unsigned long)t->tx_underruns, (unsigned long)t->tx_send_fail,
                  t->rssi_start, t->rssi_end, (unsigned long)t->heap_min_free);
         /* At least 10 s long, and a gap over 60 ms every 5 s or more often:
