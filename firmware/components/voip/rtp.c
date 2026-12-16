@@ -1,5 +1,6 @@
 #include "rtp.h"
 #include "rtp_event.h"
+#include "jitbuf.h"
 #include "g711.h"
 #include "dtmf.h"
 #include "audio.h"
@@ -200,124 +201,12 @@ static bool event_tick(rtp_line_t *r, uint8_t *payload, uint8_t *evpkt)
     }
 }
 
-/* ---- Optional jitter buffer (Diagnostics -> Call diagnostics, off by default) ----
- * Without it, each packet is played the moment it arrives, so a Wi-Fi gap
- * longer than ~20-40 ms plays as silence and the burst after it overflows the
- * playback buffer: a skip every second or two on a busy network. With it, the
- * µ-law packets wait here in sequence order and are played at the earpiece's
- * pace: it starts after a 60 ms head start, adds 20 ms (up to 160 ms) each
- * time it runs dry, and gives 20 ms back after 10 s without running dry. A
- * missing packet is replaced by the last one, halved in level each time.
- * Memory: ~2 KB per line, allocated by rx_task only while a call runs. */
+/* ---- Jitter buffer setting (Diagnostics -> Call diagnostics) ----
+ * On: received packets go through the playout buffer (jitbuf.c), which
+ * reorders, conceals loss and plays one frame every 20 ms. Off: each packet
+ * is played the moment it arrives. The buffer (~3.2 KB) is allocated by
+ * rx_task only during a call with it on. */
 #define JB_KEY         "jitbuf"
-#define JB_SLOTS       10                      /* 200 ms of 20 ms packets */
-#define JB_MIN_TARGET  3                       /* 60 ms head start */
-#define JB_MAX_TARGET  8                       /* 160 ms */
-#define JB_EXT_KEEP    (SAMPLES_48K * 3 / 2)   /* keep ~30 ms queued for the audio task */
-#define JB_CALM_US     10000000LL              /* 10 s without running dry: shrink by one packet */
-
-typedef struct {
-    uint16_t seq;
-    bool     full;
-    uint8_t  ulaw[SAMPLES_8K];
-} jb_slot_t;
-
-typedef struct {
-    jb_slot_t slot[JB_SLOTS];
-    int16_t   last[SAMPLES_8K];  /* the last frame played, for concealment */
-    uint16_t  next;              /* next sequence number to play */
-    uint16_t  top;               /* one past the highest sequence number received */
-    bool      started, playing;
-    uint8_t   target;            /* packets to collect before playing */
-    int64_t   calm_since_us;
-} jitbuf_t;
-
-static inline uint16_t jb_depth(const jitbuf_t *jb) { return (uint16_t)(jb->top - jb->next); }
-
-/* Store one packet (exactly SAMPLES_8K µ-law bytes). */
-static void jb_put(rtp_line_t *r, jitbuf_t *jb, uint16_t seq, const uint8_t *pl)
-{
-    if (!jb->started) {
-        jb->started = true;
-        jb->next = jb->top = seq;
-    }
-    int16_t d = (int16_t)(seq - jb->next);
-    if (d < 0) return;                          /* already played or concealed: too late */
-    if (d >= JB_SLOTS) {                        /* far ahead: let the oldest go */
-        uint16_t new_next = (uint16_t)(seq - (JB_SLOTS - 1));
-        while (jb->next != new_next) {
-            jb->slot[jb->next % JB_SLOTS].full = false;
-            jb->next++;
-            r->st.jb_skipped++;
-        }
-        if ((int16_t)(jb->top - jb->next) < 0) jb->top = jb->next;
-    }
-    jb_slot_t *sl = &jb->slot[seq % JB_SLOTS];
-    sl->seq = seq;
-    sl->full = true;
-    memcpy(sl->ulaw, pl, SAMPLES_8K);
-    if ((int16_t)(seq + 1 - jb->top) > 0) jb->top = (uint16_t)(seq + 1);
-}
-
-/* 8 kHz -> 48 kHz (the same linear interpolation as the direct path) and queue it. */
-static void jb_play8k(rtp_line_t *r, int line, const int16_t *pcm, int16_t *out)
-{
-    size_t oo = 0;
-    for (int i = 0; i < SAMPLES_8K; i++) {
-        int16_t cur = pcm[i];
-        if (!r->up_primed) { r->up_prev = cur; r->up_primed = true; }
-        for (int k = 0; k < DECIM; k++)
-            out[oo++] = (int16_t)(r->up_prev + (int32_t)(cur - r->up_prev) * k / DECIM);
-        r->up_prev = cur;
-    }
-    if (audio_ext_write_downlink(line, out, oo) < oo) r->st.dl_drops++;
-}
-
-static void jb_conceal(rtp_line_t *r, int line, jitbuf_t *jb, int16_t *out)
-{
-    for (int i = 0; i < SAMPLES_8K; i++) jb->last[i] /= 2;
-    jb_play8k(r, line, jb->last, out);
-    r->st.jb_concealed++;
-}
-
-/* Called after every recv (a packet, or the 10 ms timeout): keep the earpiece fed. */
-static void jb_service(rtp_line_t *r, int line, jitbuf_t *jb, int16_t *out)
-{
-    int64_t now = esp_timer_get_time();
-    if (!jb->playing) {
-        if (!jb->started || jb_depth(jb) < jb->target) return;
-        jb->playing = true;
-    }
-    while (audio_ext_queued(line) < JB_EXT_KEEP) {
-        if (jb_depth(jb) == 0) {                /* ran dry: collect a bigger head start */
-            jb_conceal(r, line, jb, out);
-            jb->playing = false;
-            r->st.jb_rebuffers++;
-            if (jb->target < JB_MAX_TARGET) jb->target++;
-            jb->calm_since_us = now;
-            break;
-        }
-        jb_slot_t *sl = &jb->slot[jb->next % JB_SLOTS];
-        if (sl->full && sl->seq == jb->next) {
-            for (int i = 0; i < SAMPLES_8K; i++) jb->last[i] = ulaw_decode(sl->ulaw[i]);
-            sl->full = false;
-            jb_play8k(r, line, jb->last, out);
-        } else {
-            jb_conceal(r, line, jb, out);       /* lost (or later than the ones after it) */
-        }
-        jb->next++;
-    }
-    if (now - jb->calm_since_us > JB_CALM_US) {
-        jb->calm_since_us = now;
-        if (jb->target > JB_MIN_TARGET) jb->target--;
-        if (jb_depth(jb) > jb->target + 2) {    /* more queued than needed: give 20 ms back */
-            jb->slot[jb->next % JB_SLOTS].full = false;
-            jb->next++;
-            r->st.jb_skipped++;
-        }
-    }
-    r->st.jb_target_ms = (uint16_t)(jb->target * PTIME_MS);
-}
 
 /* Set at the end of a call that had the jitter buffer off and kept breaking
  * up (rtp_stop()); the web UI shows a banner suggesting it. */
@@ -557,29 +446,69 @@ out:
     vTaskDelete(NULL);
 }
 
+/* Playout (the rx task's other half): every 20 ms one frame from the
+ * jitter buffer, upsampled to the engine's rate and queued for the phone.
+ * The audio engine's own buffer holds a 10 ms cushion on top; its level
+ * nudges our 20 ms clock so the two never drift apart. */
+#define PLAY_US        (PTIME_MS * 1000)
+#define CUSHION_48K    (SAMPLES_48K / 2)      /* 10 ms */
+
+typedef struct {
+    int64_t next_us;      /* 0: not started */
+    bool    writing;      /* audio going to the engine, cushion laid */
+} playout_t;
+
+static void play_frame(int line, rtp_line_t *r, jb_t *jb, playout_t *po, int16_t *pcm8, int16_t *out)
+{
+    jb_out_t o = jb_get(jb, pcm8);
+    r->st.jb_delay_ms = jb->st.delay_ms;
+    r->st.jb_max_delay_ms = jb->st.max_delay_ms;
+    r->st.concealed = jb->st.concealed;
+    r->st.jb_dropped = jb->st.dropped;
+    r->st.too_late = jb->st.too_late;
+    if (o == JB_SILENT) {
+        /* Nothing to say: let the engine run dry into silence, as when no
+         * packets come at all -- and leave its buffer to the player. */
+        po->writing = false;
+        return;
+    }
+    int q = audio_ext_queued(line);
+    if (!po->writing) {
+        memset(out, 0, CUSHION_48K * sizeof(int16_t));
+        if (q >= 0 && q < CUSHION_48K) audio_ext_write_downlink(line, out, CUSHION_48K - q);
+        po->writing = true;
+    } else if (q >= 0) {
+        /* Keep the engine's buffer near the cushion: slow down or speed
+         * up our clock a little rather than overflow or run dry. */
+        if (q > CUSHION_48K + SAMPLES_48K) po->next_us += 1000;
+        else if (q < CUSHION_48K / 2) po->next_us -= 1000;
+    }
+    /* 8k -> 48k, linear interpolation, continuous across frames */
+    size_t oo = 0;
+    for (int i = 0; i < JB_FRAME; i++) {
+        int16_t cur = pcm8[i];
+        if (!r->up_primed) { r->up_prev = cur; r->up_primed = true; }
+        for (int k = 0; k < DECIM; k++) out[oo++] = (int16_t)(r->up_prev + (int32_t)(cur - r->up_prev) * k / DECIM);
+        r->up_prev = cur;
+    }
+    if (audio_ext_write_downlink(line, out, oo) < oo) r->st.dl_drops++;
+}
+
 static void rx_task(void *arg)
 {
     int line = (int)(intptr_t)arg;
     rtp_line_t *r = &s_rtp[line];
-    jitbuf_t *jb = NULL;
     uint8_t *buf = malloc(RTP_HDR_LEN + 512);
     int16_t *out = malloc(SAMPLES_48K * sizeof(int16_t));
-    if (!buf || !out) { ESP_LOGE(TAG, "line %d rx alloc failed", line); goto out; }
-
-    if (r->st.jb_on) {
-        jb = calloc(1, sizeof(*jb));
-        if (jb) {
-            jb->target = JB_MIN_TARGET;
-            jb->calm_since_us = esp_timer_get_time();
-            r->st.jb_target_ms = JB_MIN_TARGET * PTIME_MS;
-            /* Wake at least every 10 ms, so the earpiece is fed through a gap. */
-            struct timeval tv = { .tv_sec = 0, .tv_usec = 10000 };
-            setsockopt(r->sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        } else {
-            ESP_LOGW(TAG, "line %d: no memory for the jitter buffer, playing packets as they come", line);
-            r->st.jb_on = false;
-        }
+    int16_t *pcm8 = malloc(JB_FRAME * sizeof(int16_t));
+    jb_t *jb = r->st.jb_on ? malloc(sizeof(jb_t)) : NULL;
+    if (!buf || !out || !pcm8) { ESP_LOGE(TAG, "line %d rx alloc failed", line); goto out; }
+    if (r->st.jb_on && !jb) {
+        ESP_LOGW(TAG, "line %d: no memory for the jitter buffer, playing packets as they come", line);
+        r->st.jb_on = false;
     }
+    if (jb) jb_init(jb);
+    playout_t po = {0};
 
     int64_t  last_arr_us = 0;
     int64_t  prev_transit = 0;
@@ -593,13 +522,24 @@ static void rx_task(void *arg)
     uint32_t gen = r->remote_gen;
 
     while (r->active) {
-        struct sockaddr_in src;
-        socklen_t sl = sizeof(src);
-        int n = recvfrom(r->sock, buf, RTP_HDR_LEN + 512, 0, (struct sockaddr *)&src, &sl);
-        if (n < RTP_HDR_LEN + 1) {           /* timeout or runt */
-            if (jb && !audio_uplink_inject_get(line)) jb_service(r, line, jb, out);
+        int64_t now0 = esp_timer_get_time();
+        if (po.next_us && now0 >= po.next_us) {
+            play_frame(line, r, jb, &po, pcm8, out);
+            po.next_us += PLAY_US;
+            if (po.next_us <= now0) po.next_us = now0 + PLAY_US;   /* held up: don't race to catch up */
             continue;
         }
+        /* Wait for a packet until the next frame is due. */
+        int64_t wait = po.next_us ? po.next_us - now0 : 200000;
+        struct timeval tv = { .tv_sec = (time_t)(wait / 1000000), .tv_usec = (suseconds_t)(wait % 1000000) };
+        fd_set rf;
+        FD_ZERO(&rf);
+        FD_SET(r->sock, &rf);
+        if (select(r->sock + 1, &rf, NULL, NULL, &tv) <= 0) continue;
+        struct sockaddr_in src;
+        socklen_t sl = sizeof(src);
+        int n = recvfrom(r->sock, buf, RTP_HDR_LEN + 512, MSG_DONTWAIT, (struct sockaddr *)&src, &sl);
+        if (n < RTP_HDR_LEN + 1) continue; /* nothing, or a runt */
         if (buf[1] >= 192 && buf[1] <= 223) continue;   /* RTCP sent to the RTP port (RFC 5761) */
         int64_t now = esp_timer_get_time();
 
@@ -629,14 +569,15 @@ static void rx_task(void *arg)
         uint32_t lost = 0;
         rtp_seq_t sv = rtp_seq_check(&r->sq, h.ssrc, h.seq, &lost);
         r->st.rx_pkts++;
-        if (sv == RTP_SEQ_LATE) {
-            /* Already played past it: playing it now would only garble the
-             * audio. The gap it left was counted as lost; it wasn't. */
+        bool reordered = sv == RTP_SEQ_LATE;
+        if (reordered) {
+            /* Out of order: the gap it left was counted as lost; it wasn't.
+             * The jitter buffer still plays it if its turn hasn't gone. */
             r->st.rx_late++;
             if (r->st.rx_lost) r->st.rx_lost--;
-            continue;
         }
         if (sv == RTP_SEQ_NEW_SOURCE || sv == RTP_SEQ_RESYNC) {
+            if (jb) jb_restart(jb);
             /* A new stream (transfer, re-INVITE, restart): its clock and
              * numbers have nothing to do with the old one's. */
             have_transit = false;
@@ -644,12 +585,12 @@ static void rx_task(void *arg)
                      sv == RTP_SEQ_NEW_SOURCE ? "SSRC changed" : "sequence jumped");
         }
         r->st.rx_lost += lost;
-        if (sv == RTP_SEQ_OK) {
+        if (!reordered && sv == RTP_SEQ_OK) {
             uint32_t gap_ms = (uint32_t)((now - last_arr_us) / 1000);
             if (gap_ms > r->st.rx_max_gap_ms) r->st.rx_max_gap_ms = gap_ms;
             if (gap_ms > 60) r->st.rx_gaps60++;
         }
-        last_arr_us = now;
+        if (!reordered) last_arr_us = now;
         int64_t transit = now - (int64_t)h.ts * 125;   /* 8 kHz ticks -> microseconds */
         if (have_transit) {
             int64_t dd = transit - prev_transit;
@@ -662,34 +603,30 @@ static void rx_task(void *arg)
 
         if (h.pt != RTP_PT_PCMU || !h.payload_len) continue; /* only PCMU */
 
-        const uint8_t *pl = buf + h.payload;
-        int npl = (int)h.payload_len;
-
-        /* Answering machine (uplink inject): the caller's audio goes to the
-         * recorder, not the earpiece queue, so pace nothing: play it straight. */
-        if (jb && npl == SAMPLES_8K && !audio_uplink_inject_get(line)) {
-            jb_put(r, jb, h.seq, pl);
-            jb_service(r, line, jb, out);
+        if (!jb) {
+            /* Jitter buffer off: play each packet the moment it arrives.
+             * µ-law -> 8k PCM -> linear-interp upsample x6 -> 48k */
+            const uint8_t *pl = buf + h.payload;
+            size_t oo = 0;
+            for (size_t i = 0; i < h.payload_len && oo + DECIM <= SAMPLES_48K; i++) {
+                int16_t cur = ulaw_decode(pl[i]);
+                if (!r->up_primed) { r->up_prev = cur; r->up_primed = true; }
+                for (int k = 0; k < DECIM; k++)
+                    out[oo++] = (int16_t)(r->up_prev + (int32_t)(cur - r->up_prev) * k / DECIM);
+                r->up_prev = cur;
+            }
+            if (oo && audio_ext_write_downlink(line, out, oo) < oo) r->st.dl_drops++;
             continue;
         }
-
-        /* µ-law -> 8k PCM -> linear-interp upsample x6 -> 48k */
-        size_t oo = 0;
-        for (int i = 0; i < npl && oo + DECIM <= SAMPLES_48K; i++) {
-            int16_t cur = ulaw_decode(pl[i]);
-            if (!r->up_primed) { r->up_prev = cur; r->up_primed = true; }
-            for (int k = 0; k < DECIM; k++) {
-                int32_t v = r->up_prev + (int32_t)(cur - r->up_prev) * k / DECIM;
-                out[oo++] = (int16_t)v;
-            }
-            r->up_prev = cur;
-        }
-        if (oo && audio_ext_write_downlink(line, out, oo) < oo) r->st.dl_drops++;
+        jb_set_jitter(jb, r->st.jitter_us / 125);
+        jb_put(jb, h.ts, buf + h.payload, h.payload_len);
+        if (!po.next_us) po.next_us = now;   /* first audio: start the playout clock */
     }
 out:
-    free(jb);
     free(buf);
     free(out);
+    free(pcm8);
+    free(jb);
     r->rx_task = NULL;
     vTaskDelete(NULL);
 }
@@ -835,10 +772,6 @@ void rtp_stop(int line)
                      "%u other (last errno %d); longest run %u packets", line, r->sf_nomem,
                      r->sf_again, r->sf_other, r->sf_other_errno, r->sf_longest_run);
 #endif
-        if (t->jb_on)
-            ESP_LOGI(TAG, "line %d: jitter buffer: %lu packets concealed, ran dry %lu times, "
-                     "%lu skipped, ended at %u ms", line, (unsigned long)t->jb_concealed,
-                     (unsigned long)t->jb_rebuffers, (unsigned long)t->jb_skipped, t->jb_target_ms);
         if (t->rtcp_rx)
             ESP_LOGI(TAG, "line %d: the far end heard: lost %ld (%u%% lately), jitter %lu.%lu ms, round trip %s%ld ms",
                      line, (long)t->far_lost, (unsigned)(t->far_fraction * 100 / 256),
@@ -846,5 +779,9 @@ void rtp_stop(int line)
                      t->rtt_ms < 0 ? "unknown " : "", (long)(t->rtt_ms < 0 ? 0 : t->rtt_ms));
         else
             ESP_LOGI(TAG, "line %d: no RTCP from the far end", line);
+        if (t->jb_on) ESP_LOGI(TAG, "line %d: playout -- delay %u ms (max %u), made up %lu frames, dropped %lu to catch up, "
+                 "%lu packets too late to play",
+                 line, t->jb_delay_ms, t->jb_max_delay_ms, (unsigned long)t->concealed,
+                 (unsigned long)t->jb_dropped, (unsigned long)t->too_late);
     }
 }

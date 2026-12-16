@@ -3,7 +3,9 @@
  *
  * One session per line while a call is up:
  *   uplink   (phone -> net): audio_rx_read() 48k -> decimate 8k -> µ-law -> RTP
- *   downlink (net -> phone): RTP -> µ-law -> upsample 48k -> audio_ext_write()
+ *   downlink (net -> phone): RTP -> jitter buffer (jitbuf.h: reordering, loss
+ *                            concealment) -> every 20 ms µ-law -> upsample 48k
+ *                            -> audio_ext_write()
  *
  * The SIP layer (voip.c) picks the local port, advertises it in SDP, learns
  * the remote ip:port from the answer, then calls rtp_start().
@@ -36,7 +38,7 @@ typedef struct {
     uint32_t rx_gaps60;        /* gaps between packets over 60 ms */
     uint32_t rx_max_gap_ms;
     uint32_t jitter_us;
-    uint32_t dl_drops;         /* packets the playback buffer could not take in full */
+    uint32_t dl_drops;         /* frames the engine's playback buffer could not take in full */
     uint32_t rx_stray;         /* packets from a source other than the call's, dropped */
     /* From the far end's RTCP reports: how our audio arrives there. */
     uint32_t rtcp_rx;          /* reports received (0: none, the rest unknown) */
@@ -44,19 +46,22 @@ typedef struct {
     uint8_t  far_fraction;     /* lost lately, /256 */
     uint32_t far_jitter_us;
     int32_t  rtt_ms;           /* round trip; -1 = unknown */
+    /* Playout (jitter) buffer: rx_late above counts packets out of order,
+     * which it still plays if they come in time; too_late those it couldn't. */
+    uint16_t jb_delay_ms;      /* playout delay now (at the end: last) */
+    uint16_t jb_max_delay_ms;
+    uint32_t concealed;        /* 20 ms frames made up for lost or late audio */
+    uint32_t jb_dropped;       /* frames skipped to bring the delay back down */
+    uint32_t too_late;         /* packets that came after their turn */
     uint32_t tx_pkts, tx_underruns, tx_send_fail;
     int      rssi_start, rssi_end;   /* dBm; 0 = unknown */
     uint32_t heap_min_free;    /* lowest free heap since boot, at the last update */
-    bool     jb_on;            /* this call used the jitter buffer */
-    uint32_t jb_concealed;     /* packets replaced (lost, or missing when due) */
-    uint32_t jb_rebuffers;     /* times it ran dry and waited for a bigger head start */
-    uint32_t jb_skipped;       /* packets dropped to keep the delay down */
-    uint16_t jb_target_ms;     /* its head start (delay) at the moment */
+    bool     jb_on;            /* this call used the jitter buffer (the playout figures above) */
 } rtp_stats_t;
 void rtp_stats_get(int line, rtp_stats_t *out);
 
-/* The optional jitter buffer (saved setting, off by default; applies from the
- * next call). See rtp.c. */
+/* The jitter buffer setting (saved; off by default; applies from the next
+ * call). See rtp.c. */
 bool      rtp_jitter_buffer_get(void);
 esp_err_t rtp_jitter_buffer_set(bool on);
 /* True after a call (with it off) kept breaking up, until it's turned on or
