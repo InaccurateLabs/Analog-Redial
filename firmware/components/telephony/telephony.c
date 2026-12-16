@@ -2624,7 +2624,8 @@ static void pt_forward(int line, char ch)
     if (ln < sizeof(L->last_number) - 1) { L->last_number[ln] = ch; L->last_number[ln + 1] = '\0'; }
     if (L->state == TEL_INCALL) {
         esp_err_t r = voip_send_dtmf(line, ch);
-        if (r != ESP_OK) ESP_LOGW(TAG, "line %d: digit '%c' not sent: %s", line, ch, esp_err_to_name(r));
+        if (r == ESP_OK) ESP_LOGI(TAG, "line %d: digit '%c' sent to the server", line, ch);
+        else ESP_LOGW(TAG, "line %d: digit '%c' not sent: %s", line, ch, esp_err_to_name(r));
     } else if (L->pt_n < PT_BUF_MAX) {
         L->pt_buf[L->pt_n++] = ch;
         L->pt_buf[L->pt_n] = '\0';
