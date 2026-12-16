@@ -148,8 +148,11 @@ const char *voip_peer_number(int line); /* user part of the URI, e.g. "1066" */
 bool      voip_is_stub(void);
 
 /* Save SIP config to NVS: server host/IP + per-line SIP user/password. Pass
- * NULL for any field to leave it unchanged. Takes effect on reboot (the SIP
- * task binds + registers at startup). */
+ * NULL for any field to leave it unchanged. Applies at once while the SIP
+ * task is running: a line whose user or server changed (or was cleared)
+ * unregisters the old account, then registers the new one; a new password
+ * re-registers. A first server, on a board that booted without one, waits
+ * for a reboot (the SIP task only starts looking for a server at boot). */
 esp_err_t voip_set_config(const char *server, const char *user0, const char *pass0,
                           const char *user1, const char *pass1);
 
@@ -161,8 +164,9 @@ esp_err_t voip_set_config(const char *server, const char *user0, const char *pas
  * keeps returning ESP_ERR_INVALID_STATE exactly as it already does for an
  * unreachable server -- so a 555-xxxx dial while disabled just plays the
  * existing reorder/fast-busy tone (see telephony.c's ACT_VOIP_DIAL
- * handler), nothing new to build there. Same "saved now, applied on next
- * reboot" convention as voip_set_config(). Defaults true (see voip.c). */
+ * handler), nothing new to build there. Turning it off unregisters every
+ * line at once; turning it on registers again at once if the board booted
+ * with it on, otherwise after a reboot. Defaults true (see voip.c). */
 bool      voip_is_enabled(void);
 
 /* True once the configured server's name has been turned into an address on
@@ -192,8 +196,8 @@ const char *voip_pass(int line);
  * related to the VoIP provisioner, which uses its own enrollment key
  * (voip_prov.h). voip_init() generates a random
  * 10-character default on first boot, so it is never empty after that. Unlike
- * voip_set_config(), takes effect immediately -- nothing caches this at
- * boot, so no reboot is needed after saving. */
+ * voip_set_config(), nothing caches this at boot, so it applies to the
+ * very next request. */
 const char *voip_setup_password(void);
 esp_err_t   voip_set_setup_password(const char *password);
 

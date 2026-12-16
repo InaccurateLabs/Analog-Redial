@@ -26,6 +26,7 @@
 #include "voip.h"
 #include "rtp.h"
 #include "rtp_event.h"
+#include "sip_util.h"
 #include "audio.h"
 #include "wifi.h"
 #include "board.h"
@@ -63,9 +64,10 @@ static const char *TAG = "voip";
 #define REG_AUTH_RETRY_SAFETY_S 20 /* safety-net for the authenticated retry specifically --
                                     * longer than REG_RETRY_S so a slow (not lost) 401/200 on a
                                     * lossy link doesn't get raced by the periodic safety-net
-                                    * resetting reg_authed_once before that response is even
+                                    * resetting reg_auth_tries before that response is even
                                     * processed, which was silently defeating REG_FAIL_BACKOFF_S
                                     * above (see send_register()'s doc comment). */
+#define REG_MAX_BACKOFF_S 300      /* other failures: 5, 10, 20... s, up to this */
 #define MSG_MAX         1600
 /* How long an outbound INVITE may wait (see invite_deadline_us). The dial-tone
  * hotline must answer at once (Asterisk's Answer()), and the board's own dial
@@ -97,7 +99,13 @@ typedef struct {
     bool registered;
     uint32_t reg_cseq;
     int64_t  reg_refresh_at_us;   /* 0 = not scheduled */
-    bool     reg_authed_once;     /* avoid infinite 401 loops */
+    uint8_t  reg_auth_tries;      /* answers to fresh challenges since the last scheduled send */
+    uint8_t  reg_fails;           /* failed REGISTERs in a row, for the back-off */
+    int      reg_expires;         /* the registration time we ask for (raised by a 423) */
+    /* Registration has its own Call-ID and From tag, kept for as long as the
+     * account is (RFC 3261 10.2): a call's are its own. */
+    char     reg_call_id[40];
+    char     reg_tag[24];
 
     /* current dialog */
     call_state_t state;
@@ -111,7 +119,7 @@ typedef struct {
     char     remote_name[40];     /* caller-ID display name, "" if none sent */
     char     peer_rtp_ip[16];
     uint16_t peer_rtp_port;
-    bool     call_authed_once;
+    uint8_t  call_auth_tries;     /* this call's answers to challenges */
     char     dial_uri[96];        /* for resending INVITE after a 401 */
     bool     local_call;          /* a home-network call: peer is a board, not the server */
     bool     hotline;             /* the SIP pass-through dial-tone call (voip_dial_exten()) */
@@ -249,28 +257,6 @@ static void get_tag(const char *hdrval, char *out, size_t outsz)
     out[i] = '\0';
 }
 
-/* Pull a quoted or token auth param (realm, nonce, qop) from an
- * Authenticate header value. */
-static void auth_param(const char *h, const char *key, char *out, size_t outsz)
-{
-    out[0] = '\0';
-    char pat[24];
-    snprintf(pat, sizeof(pat), "%s=", key);
-    const char *p = strstr(h, pat);
-    if (!p) return;
-    p += strlen(pat);
-    if (*p == '"') {
-        p++;
-        size_t i = 0;
-        while (*p && *p != '"' && i < outsz - 1) out[i++] = *p++;
-        out[i] = '\0';
-    } else {
-        size_t i = 0;
-        while (*p && *p != ',' && *p != '\r' && *p != ' ' && i < outsz - 1) out[i++] = *p++;
-        out[i] = '\0';
-    }
-}
-
 /* Angle-bracketed URI from a Contact/To value: <sip:...> -> sip:... */
 /* Caller-ID name from a From/To header value: the display name that precedes
  * the <sip:...> URI, quoted ("Max Phone" <sip:...>) or bare (Max <sip:...>).
@@ -351,38 +337,82 @@ static bool parse_sdp(const char *msg, char *ip, size_t ipsz, uint16_t *port)
 
 /* ---------- digest auth ---------- */
 
-static void build_authorization(line_t *L, const char *method, const char *uri,
-                                const char *hdrval, char *out, size_t outsz,
-                                const char *hdrname)
-{
-    char realm[64], nonce[128], qop[16];
-    auth_param(hdrval, "realm", realm, sizeof(realm));
-    auth_param(hdrval, "nonce", nonce, sizeof(nonce));
-    auth_param(hdrval, "qop", qop, sizeof(qop));
+/* A challenge we answer: the registrar's is kept and reused on refreshes,
+ * with nc counting up (RFC 2617 3.2.2), until it says the nonce is stale. */
+typedef struct {
+    sip_challenge_t ch;
+    bool     proxy;       /* 407: answer in Proxy-Authorization */
+    uint32_t nc;
+} digest_t;
+static digest_t s_reg_dg[NLINES];
 
-    char ha1[33], ha2[33], resp[33], tmp[400];
-    snprintf(tmp, sizeof(tmp), "%s:%s:%s", L->user, realm, L->pass);
+/* Takes the challenge in a 401 or 407. False, logged, if there's none we can
+ * answer; *stale says whether the server only let the nonce expire. */
+static bool digest_take(digest_t *d, const char *msg, int code, bool *stale, int line, const char *what)
+{
+    char www[600];
+    bool proxy = code == 407;
+    *stale = false;
+    if (!get_header(msg, proxy ? "Proxy-Authenticate" : "WWW-Authenticate", NULL, www, sizeof(www)) &&
+        !get_header(msg, proxy ? "WWW-Authenticate" : "Proxy-Authenticate", NULL, www, sizeof(www))) {
+        ESP_LOGW(TAG, "line %d: %s got %d with no challenge in it", line, what, code);
+        d->ch.nonce[0] = '\0';
+        return false;
+    }
+    char alg[24];
+    sip_chal_err_t e = sip_challenge_parse(www, &d->ch, alg, sizeof(alg));
+    if (e != SIP_CHAL_OK) {
+        ESP_LOGW(TAG, "line %d: can't answer the server's %s challenge: %s%s", line, what,
+                 e == SIP_CHAL_ALGORITHM ? "it wants algorithm " :
+                 e == SIP_CHAL_QOP ? "it wants qop=auth-int" :
+                 e == SIP_CHAL_TOO_LONG ? "its realm, nonce or opaque is too long" : "it isn't Digest",
+                 e == SIP_CHAL_ALGORITHM ? alg : "");
+        d->ch.nonce[0] = '\0';
+        return false;
+    }
+    d->proxy = proxy;
+    d->nc = 0;
+    *stale = d->ch.stale;
+    return true;
+}
+
+/* The Authorization (or Proxy-Authorization) header line answering d, with
+ * its CRLF; "" if it doesn't fit. */
+static void digest_header(digest_t *d, const char *user, const char *pass, const char *method,
+                          const char *uri, char *out, size_t outsz)
+{
+    char ha1[33], ha2[33], resp[33], cnonce[17], nc[9] = "", tmp[512];
+    rand_hex(cnonce, sizeof(cnonce));
+    snprintf(tmp, sizeof(tmp), "%s:%s:%s", user, d->ch.realm, pass);
     md5_hex(tmp, ha1);
+    if (d->ch.sess) {   /* MD5-sess: HA1 = MD5(MD5(user:realm:pass):nonce:cnonce) */
+        snprintf(tmp, sizeof(tmp), "%s:%s:%s", ha1, d->ch.nonce, cnonce);
+        md5_hex(tmp, ha1);
+    }
     snprintf(tmp, sizeof(tmp), "%s:%s", method, uri);
     md5_hex(tmp, ha2);
-
-    if (qop[0]) { /* qop=auth: MD5(HA1:nonce:nc:cnonce:qop:HA2) */
-        char cnonce[17];
-        rand_hex(cnonce, sizeof(cnonce));
-        snprintf(tmp, sizeof(tmp), "%s:%s:00000001:%s:auth:%s", ha1, nonce, cnonce, ha2);
-        md5_hex(tmp, resp);
-        snprintf(out, outsz,
-            "%s: Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", "
-            "response=\"%s\", qop=auth, nc=00000001, cnonce=\"%s\", algorithm=MD5\r\n",
-            hdrname, L->user, realm, nonce, uri, resp, cnonce);
-    } else {      /* plain: MD5(HA1:nonce:HA2) */
-        snprintf(tmp, sizeof(tmp), "%s:%s:%s", ha1, nonce, ha2);
-        md5_hex(tmp, resp);
-        snprintf(out, outsz,
-            "%s: Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", "
-            "response=\"%s\", algorithm=MD5\r\n",
-            hdrname, L->user, realm, nonce, uri, resp);
+    if (d->ch.qop_auth) {   /* MD5(HA1:nonce:nc:cnonce:qop:HA2) */
+        d->nc++;
+        snprintf(nc, sizeof(nc), "%08lx", (unsigned long)d->nc);
+        snprintf(tmp, sizeof(tmp), "%s:%s:%s:%s:auth:%s", ha1, d->ch.nonce, nc, cnonce, ha2);
+    } else {                /* MD5(HA1:nonce:HA2) */
+        snprintf(tmp, sizeof(tmp), "%s:%s:%s", ha1, d->ch.nonce, ha2);
     }
+    md5_hex(tmp, resp);
+    size_t n = 0;
+    int k = snprintf(out, outsz,
+        "%s: Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\", algorithm=%s",
+        d->proxy ? "Proxy-Authorization" : "Authorization", user, d->ch.realm, d->ch.nonce, uri, resp,
+        d->ch.sess ? "MD5-sess" : "MD5");
+    if (k > 0) n = (size_t)k;
+    if (n < outsz && d->ch.qop_auth)
+        n += (size_t)snprintf(out + n, outsz - n, ", qop=auth, nc=%s, cnonce=\"%s\"", nc, cnonce);
+    else if (n < outsz && d->ch.sess)
+        n += (size_t)snprintf(out + n, outsz - n, ", cnonce=\"%s\"", cnonce);
+    if (n < outsz && d->ch.opaque[0])
+        n += (size_t)snprintf(out + n, outsz - n, ", opaque=\"%s\"", d->ch.opaque);
+    if (n < outsz) n += (size_t)snprintf(out + n, outsz - n, "\r\n");
+    if (k <= 0 || n >= outsz) out[0] = '\0';
 }
 
 /* ---------- outbound signaling ---------- */
@@ -492,11 +522,12 @@ typedef struct {
 } ist_t;
 static ist_t s_ist[NLINES];
 
-static void send_register(int line, const char *auth_hdr, int safety_net_s)
+/* One REGISTER (expires 0 removes the binding). */
+static void register_send(const char *server, const struct sockaddr_in *to, const char *user,
+                          const char *tag, const char *call_id, uint32_t cseq, int expires,
+                          const char *auth_hdr)
 {
-    line_t *L = &s_l[line];
     char branch[40]; rand_hex(branch, sizeof(branch));
-    L->reg_cseq++;
     char buf[MSG_MAX];
     int n = snprintf(buf, sizeof(buf),
         "REGISTER sip:%s SIP/2.0\r\n"
@@ -508,17 +539,39 @@ static void send_register(int line, const char *auth_hdr, int safety_net_s)
         "CSeq: %u REGISTER\r\n"
         "Contact: <sip:%s@%s:%d>\r\n"
         "Expires: %d\r\n"
+        ALLOW_HDR
         "User-Agent: RotaryPhone-ESP32\r\n"
         "%s"
         "Content-Length: 0\r\n\r\n",
-        s_server, s_myip, SIP_PORT, branch,
-        L->user, s_server, L->from_tag,
-        L->user, s_server,
-        L->call_id, (unsigned)L->reg_cseq,
-        L->user, s_myip, SIP_PORT,
-        REG_EXPIRES,
+        server, s_myip, SIP_PORT, branch,
+        user, server, tag,
+        user, server,
+        call_id, (unsigned)cseq,
+        user, s_myip, SIP_PORT,
+        expires,
         auth_hdr ? auth_hdr : "");
-    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &s_server_addr);
+    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, to);
+}
+
+/* auth: answer the registrar's last challenge, if we have one, so a refresh
+ * needs one round trip instead of two. */
+static void send_register(int line, bool auth, int safety_net_s)
+{
+    line_t *L = &s_l[line];
+    if (!L->reg_call_id[0]) {
+        rand_hex(L->reg_call_id, sizeof(L->reg_call_id));
+        rand_hex(L->reg_tag, sizeof(L->reg_tag));
+    }
+    if (!L->reg_expires) L->reg_expires = REG_EXPIRES;
+    L->reg_cseq++;
+    char ah[768] = "";
+    if (auth && s_reg_dg[line].ch.nonce[0]) {
+        char uri[80];
+        snprintf(uri, sizeof(uri), "sip:%s", s_server);
+        digest_header(&s_reg_dg[line], L->user, L->pass, "REGISTER", uri, ah, sizeof(ah));
+    }
+    register_send(s_server, &s_server_addr, L->user, L->reg_tag, L->reg_call_id, L->reg_cseq,
+                  L->reg_expires, ah);
     /* Safety-net retry: REGISTER's 401-challenge/authenticated-retry dance
      * is two UDP round trips with no reliability of its own -- if any leg
      * (this send, the 401, the retry, or the final 200 OK) gets lost, there
@@ -536,9 +589,9 @@ static void send_register(int line, const char *auth_hdr, int safety_net_s)
      * send uses the short REG_RETRY_S, but the authenticated retry (sent
      * from handle_response()'s 401 handler) needs longer -- on a lossy link,
      * REG_RETRY_S can elapse before that retry's OWN response comes back,
-     * and this same periodic path is what resets reg_authed_once to false
+     * and this same periodic path is what resets reg_auth_tries to 0
      * to try again. If that happens before the retry's 401/200 is even
-     * processed, reg_authed_once never gets to be true when a second 401
+     * processed, reg_auth_tries never gets past 0 when a second 401
      * actually arrives, so handle_response()'s "definitive rejection, back
      * off" branch can never fire -- seen live: a bad password produced a
      * 401 every ~5-9s forever instead of the intended one-shot-then-120s-
@@ -945,7 +998,7 @@ static void reset_call(line_t *L)
     L->state = CALL_IDLE;
     L->to_tag[0] = L->remote_target[0] = L->remote_uri[0] = L->remote_name[0] = 0;
     L->peer_rtp_ip[0] = 0; L->peer_rtp_port = 0;
-    L->call_authed_once = false;
+    L->call_auth_tries = 0;
     L->local_call = false;
     L->hotline = false;
     L->invite_deadline_us = 0;
@@ -955,6 +1008,111 @@ static void reset_call(line_t *L)
     int line = (int)(L - s_l);
     s_inv[line].active = false;
     if (s_ist[line].is_2xx && strcmp(s_ist[line].call_id, L->call_id) == 0) s_ist[line].retx = false;
+}
+
+/* Removing a registration when its account changes or VoIP is turned off
+ * (REGISTER with Expires: 0), so the server stops sending the old number's
+ * calls here. Kept apart from the line, whose account has already changed:
+ * the old one's name, password, server and challenge are copied here. If it
+ * gets lost, the binding still lapses within REG_EXPIRES. */
+typedef struct {
+    bool     active;
+    bool     due;         /* not sent yet: the SIP task sends it (callers may be short of stack) */
+    char     user[32], pass[48], server[64], call_id[40], tag[24];
+    uint32_t cseq;
+    uint8_t  tries;
+    struct sockaddr_in to;
+    digest_t dg;
+    int64_t  until_us;
+} unreg_t;
+static unreg_t s_unreg[NLINES];
+
+static void unreg_send(int i)
+{
+    unreg_t *u = &s_unreg[i];
+    u->cseq++;
+    char ah[768] = "";
+    if (u->dg.ch.nonce[0]) {
+        char uri[80];
+        snprintf(uri, sizeof(uri), "sip:%s", u->server);
+        digest_header(&u->dg, u->user, u->pass, "REGISTER", uri, ah, sizeof(ah));
+    }
+    register_send(u->server, &u->to, u->user, u->tag, u->call_id, u->cseq, 0, ah);
+}
+
+/* Unregisters line's current binding, if it has one, and starts the line
+ * afresh: a new Call-ID and no challenge, as for a new account. */
+static void unreg_start(int line)
+{
+    line_t *L = &s_l[line];
+    if (L->registered && L->user[0] && s_server_ip[0]) {
+        unreg_t *u = &s_unreg[line];
+        strlcpy(u->user, L->user, sizeof(u->user));
+        strlcpy(u->pass, L->pass, sizeof(u->pass));
+        strlcpy(u->server, s_server, sizeof(u->server));
+        strlcpy(u->call_id, L->reg_call_id, sizeof(u->call_id));
+        strlcpy(u->tag, L->reg_tag, sizeof(u->tag));
+        u->cseq = L->reg_cseq;
+        u->tries = 0;
+        u->to = s_server_addr;
+        u->dg = s_reg_dg[line];
+        u->until_us = esp_timer_get_time() + (int64_t)TXN_MS * 1000;
+        u->active = true;
+        u->due = true;
+        ESP_LOGI(TAG, "line %d: unregistering '%s' from %s", line, u->user, u->server);
+    }
+    L->registered = false;
+    L->reg_refresh_at_us = 0;
+    L->reg_auth_tries = 0;
+    L->reg_fails = 0;
+    L->reg_expires = REG_EXPIRES;
+    L->reg_call_id[0] = L->reg_tag[0] = '\0';
+    s_reg_dg[line].ch.nonce[0] = '\0';
+}
+
+/* A response to one of our unregisters. True if it was one. */
+static bool unreg_response(const char *msg, const char *callid, uint32_t cseq, int code)
+{
+    for (int i = 0; i < NLINES; i++) {
+        unreg_t *u = &s_unreg[i];
+        if (!u->active || strcmp(u->call_id, callid) != 0) continue;
+        if (cseq != u->cseq || code < 200) return true;
+        bool stale;
+        if ((code == 401 || code == 407) && u->tries < 2 &&
+            digest_take(&u->dg, msg, code, &stale, i, "unregister")) {
+            u->tries++;
+            unreg_send(i);
+            return true;
+        }
+        if (code < 300) ESP_LOGI(TAG, "line %d: '%s' unregistered", i, u->user);
+        else ESP_LOGW(TAG, "line %d: unregistering '%s' failed (%d); it lapses by itself", i, u->user, code);
+        u->active = false;
+        return true;
+    }
+    return false;
+}
+
+/* A REGISTER that failed: try again later, sooner for the first failures
+ * and never sooner than min_wait_s or the server's Retry-After. */
+static void reg_failed(int line, int code, const char *why, int min_wait_s, const char *msg)
+{
+    line_t *L = &s_l[line];
+    L->registered = false;
+    if (L->reg_fails < 255) L->reg_fails++;
+    int wait = REG_RETRY_S;
+    for (int k = 1; k < L->reg_fails && wait < REG_MAX_BACKOFF_S; k++) wait *= 2;
+    if (wait > REG_MAX_BACKOFF_S) wait = REG_MAX_BACKOFF_S;
+    if (wait < min_wait_s) wait = min_wait_s;
+    char ra[16];
+    if (get_header(msg, "Retry-After", NULL, ra, sizeof(ra))) {
+        int r = atoi(ra);
+        if (r > 3600) r = 3600;
+        if (r > wait) wait = r;
+    }
+    L->reg_refresh_at_us = esp_timer_get_time() + (int64_t)wait * 1000000;
+    emit(line, VOIP_EV_REGISTER_FAILED, NULL);
+    ESP_LOGW(TAG, "line %d: REGISTER failed (%d)%s%s -- trying again in %d s", line, code,
+             why ? ": " : "", why ? why : "", wait);
 }
 
 static void handle_response(const char *msg, const struct sockaddr_in *src)
@@ -971,8 +1129,11 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     if (is_inv && code >= 200 && code < 300 && ack_resend(callid, cseq_num)) return;
     if (is_inv && zombie_response(msg, callid, cseq_num, code)) return;
 
+    if (is_reg && unreg_response(msg, callid, cseq_num, code)) return;
+
     int line = -1;
-    for (int i = 0; i < NLINES; i++) if (strcmp(s_l[i].call_id, callid) == 0) { line = i; break; }
+    for (int i = 0; i < NLINES; i++)
+        if (!strcmp(is_reg ? s_l[i].reg_call_id : s_l[i].call_id, callid)) { line = i; break; }
     if (line < 0) return;
     line_t *L = &s_l[line];
 
@@ -981,40 +1142,62 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
          * try (a resend, or the challenge before the authenticated retry)
          * would otherwise count as a second 401 and look like a bad password. */
         if (cseq_num != L->reg_cseq) return;
+        if (code < 200) return;
         if (code == 401 || code == 407) {
-            if (L->reg_authed_once) {
-                L->registered = false;
-                /* Definitive rejection, not silence -- retrying the same bad
-                 * credentials via the REG_RETRY_S safety net every 5s would
-                 * just repeat this forever (seen live: it starved the WiFi/
-                 * UDP stack badly enough to hang the web UI). Back off hard;
-                 * still retries eventually in case the server-side password
-                 * changes without a device reboot. */
-                L->reg_refresh_at_us = esp_timer_get_time() + (int64_t)REG_FAIL_BACKOFF_S * 1000000;
-                ESP_LOGW(TAG, "line %d: REGISTER auth rejected (%d) -- wrong SIP password? "
-                              "set it with 'sip_set'. Backing off %ds.", line, code, REG_FAIL_BACKOFF_S);
-                emit(line, VOIP_EV_REGISTER_FAILED, NULL);
+            /* Answer a fresh challenge once, and a stale nonce (refreshes
+             * reuse the last one) a few times. Another 401 to a fresh answer
+             * means the password is wrong: back off hard, since retrying bad
+             * credentials every few seconds was seen to starve the board's
+             * Wi-Fi badly enough to hang the web UI. */
+            bool stale = false;
+            bool ok = digest_take(&s_reg_dg[line], msg, code, &stale, line, "REGISTER");
+            if (ok && (L->reg_auth_tries == 0 || (stale && L->reg_auth_tries < 3))) {
+                L->reg_auth_tries++;
+                send_register(line, true, REG_AUTH_RETRY_SAFETY_S);
                 return;
             }
-            char www[400];
-            if (get_header(msg, "WWW-Authenticate", NULL, www, sizeof(www)) ||
-                get_header(msg, "Proxy-Authenticate", NULL, www, sizeof(www))) {
-                char uri[80], auth[512];
-                snprintf(uri, sizeof(uri), "sip:%s", s_server);
-                build_authorization(L, "REGISTER", uri, www, auth, sizeof(auth),
-                                     code == 407 ? "Proxy-Authorization" : "Authorization");
-                L->reg_authed_once = true;
-                send_register(line, auth, REG_AUTH_RETRY_SAFETY_S);
-            }
+            reg_failed(line, code, ok ? "wrong SIP password? set it with 'sip_set'"
+                                      : "the server's challenge can't be answered",
+                       REG_FAIL_BACKOFF_S, msg);
         } else if (code >= 200 && code < 300) {
+            char ours[96];
+            snprintf(ours, sizeof(ours), "sip:%s@%s:%d", L->user, s_myip, SIP_PORT);
+            int granted = sip_granted_expires(msg, ours, L->reg_expires);
+            if (granted <= 0) {
+                reg_failed(line, code, "the server granted no registration time", 0, msg);
+                return;
+            }
             if (!L->registered) { L->registered = true; emit(line, VOIP_EV_REGISTERED, NULL); }
-            L->reg_refresh_at_us = esp_timer_get_time() + (int64_t)(REG_EXPIRES / 2) * 1000000;
-            L->reg_authed_once = false;
-            ESP_LOGI(TAG, "line %d: registered as '%s' @ %s", line, L->user, s_server);
-        } else if (code >= 300) {
-            L->registered = false;
-            emit(line, VOIP_EV_REGISTER_FAILED, NULL);
-            ESP_LOGW(TAG, "line %d: REGISTER failed %d", line, code);
+            /* Refresh at half the time, and no later than half what we asked
+             * for: a server granting more mustn't let a NAT forget us. */
+            int eff = granted < L->reg_expires ? granted : L->reg_expires;
+            int refresh = eff / 2 < 5 ? 5 : eff / 2;
+            L->reg_refresh_at_us = esp_timer_get_time() + (int64_t)refresh * 1000000;
+            L->reg_auth_tries = 0;
+            L->reg_fails = 0;
+            if (granted != L->reg_expires)
+                ESP_LOGI(TAG, "line %d: registered as '%s' @ %s for %d s (asked %d)", line, L->user,
+                         s_server, granted, L->reg_expires);
+            else
+                ESP_LOGI(TAG, "line %d: registered as '%s' @ %s", line, L->user, s_server);
+        } else if (code == 423) {
+            /* Interval Too Brief: ask again for at least Min-Expires. */
+            char me[16];
+            get_header(msg, "Min-Expires", NULL, me, sizeof(me));
+            int m = atoi(me);
+            if (m > L->reg_expires && m <= 7200) {
+                ESP_LOGI(TAG, "line %d: the server wants registrations of at least %d s", line, m);
+                L->reg_expires = m;
+                send_register(line, true, REG_RETRY_S);
+                return;
+            }
+            reg_failed(line, code, "no usable Min-Expires", 0, msg);
+        } else {
+            /* 403 Forbidden or 404 Not Found won't change soon: no point
+             * asking every few seconds. */
+            reg_failed(line, code, code == 403 ? "forbidden -- is the account set up on the server?" :
+                                   code == 404 ? "the server doesn't know this user" : NULL,
+                       (code == 403 || code == 404) ? REG_FAIL_BACKOFF_S : 0, msg);
         }
         return;
     }
@@ -1029,27 +1212,28 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
         s_inv[line].active = false;
         if (!L->hotline) L->invite_deadline_us = 0;
         if (code == 401 || code == 407) {
-            if (L->call_authed_once) {
+            /* Every final response to an INVITE is ACKed, the one we give
+             * up on too (same branch). */
+            char to[160];
+            get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
+            send_ack(line, false);
+            digest_t d;
+            bool stale = false;
+            bool ok = digest_take(&d, msg, code, &stale, line, "INVITE");
+            if (!ok || L->call_auth_tries >= 3 || (L->call_auth_tries > 0 && !stale)) {
                 L->last_result = code;
                 reset_call(L);
                 emit(line, VOIP_EV_CLOSED, NULL);
                 return;
             }
-            char www[400], to[160];
-            get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
-            send_ack(line, false); /* ACK the 401 on the INVITE transaction (same branch) */
-            if (get_header(msg, "WWW-Authenticate", NULL, www, sizeof(www)) ||
-                get_header(msg, "Proxy-Authenticate", NULL, www, sizeof(www))) {
-                char auth[512];
-                build_authorization(L, "INVITE", L->dial_uri, www, auth, sizeof(auth),
-                                     code == 407 ? "Proxy-Authorization" : "Authorization");
-                L->call_authed_once = true;
-                rand_hex(L->branch, sizeof(L->branch));
-                L->to_tag[0] = 0;
-                if (!L->hotline)
-                    L->invite_deadline_us = esp_timer_get_time() + (int64_t)INVITE_NORESP_MS * 1000;
-                send_invite(line, auth);
-            }
+            char auth[768];
+            digest_header(&d, L->user, L->pass, "INVITE", L->dial_uri, auth, sizeof(auth));
+            L->call_auth_tries++;
+            rand_hex(L->branch, sizeof(L->branch));
+            L->to_tag[0] = 0;
+            if (!L->hotline)
+                L->invite_deadline_us = esp_timer_get_time() + (int64_t)INVITE_NORESP_MS * 1000;
+            send_invite(line, auth);
         } else if (code >= 200 && code < 300) {
             char to[160], contact[160];
             get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
@@ -1485,11 +1669,9 @@ static void register_all(void)
 {
     for (int i = 0; i < NLINES; i++) {
         if (!s_l[i].enabled || !s_l[i].user[0]) continue;
-        rand_hex(s_l[i].from_tag, sizeof(s_l[i].from_tag));
-        rand_hex(s_l[i].call_id, sizeof(s_l[i].call_id));
-        s_l[i].reg_authed_once = false;
+        s_l[i].reg_auth_tries = 0;
         ESP_LOGI(TAG, "REGISTER -> %s:%d as '%s'", s_server_ip, ntohs(s_server_addr.sin_port), s_l[i].user);
-        send_register(i, NULL, REG_RETRY_S);
+        send_register(i, true, REG_RETRY_S);
     }
 }
 
@@ -1646,11 +1828,13 @@ static void sip_task(void *arg)
              * send_register() always does), so a line stuck never having
              * registered at all -- e.g. its very first REGISTER's response
              * lost -- retries instead of waiting forever. */
+            if (s_unreg[i].active && s_unreg[i].due) { s_unreg[i].due = false; unreg_send(i); }
             if (s_l[i].reg_refresh_at_us && now >= s_l[i].reg_refresh_at_us) {
                 s_l[i].reg_refresh_at_us = 0;
-                s_l[i].reg_authed_once = false;
-                send_register(i, NULL, REG_RETRY_S);
+                s_l[i].reg_auth_tries = 0;
+                if (s_voip_enabled && s_l[i].user[0] && s_server_ip[0]) send_register(i, true, REG_RETRY_S);
             }
+            if (s_unreg[i].active && now >= s_unreg[i].until_us) s_unreg[i].active = false;
         }
         /* The board moved to another network, or its address changed (DHCP):
          * what we resolved and registered on the old one is stale, and the
@@ -1789,7 +1973,8 @@ esp_err_t voip_register(const voip_account_t *acct)
 {
     if (acct && acct->line >= 0 && acct->line < NLINES && s_server_ip[0]) {
         lock();
-        send_register(acct->line, NULL, REG_RETRY_S);
+        s_l[acct->line].reg_auth_tries = 0;
+        if (s_l[acct->line].user[0]) send_register(acct->line, true, REG_RETRY_S);
         unlock();
         return ESP_OK;
     }
@@ -1825,7 +2010,7 @@ static esp_err_t dial_server_locked(int line, const char *ext, bool hotline)
     rand_hex(L->branch, sizeof(L->branch));
     L->to_tag[0] = 0;
     L->cseq = 0;
-    L->call_authed_once = false;
+    L->call_auth_tries = 0;
     L->hotline = hotline;
     L->last_result = 0;
     L->invite_deadline_us = esp_timer_get_time() +
@@ -1907,7 +2092,7 @@ static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
     rand_hex(L->branch, sizeof(L->branch));
     L->to_tag[0] = 0;
     L->cseq = 0;
-    L->call_authed_once = false;
+    L->call_auth_tries = 0;
     L->last_result = 0;
     L->invite_deadline_us = esp_timer_get_time() + (int64_t)INVITE_NORESP_MS * 1000;
     L->state = CALL_OUTGOING;
@@ -2071,22 +2256,42 @@ esp_err_t voip_set_config(const char *server, const char *user0, const char *pas
     err = nvs_commit(h);
     nvs_close(h);
 
-    /* Update the in-RAM cache immediately too -- voip_server()/voip_user()
-     * otherwise keep returning whatever load_config() read at boot until the
-     * next reboot, which made the just-saved values vanish from the web UI's
-     * form and its copy-paste config examples even though the save itself
-     * succeeded. Actual SIP re-registration against the new values still only
-     * happens on reboot, matching the "(takes effect on reboot)" button label
-     * -- only the display-facing cache needs to be fresh here. */
-    if (err == ESP_OK) {
-        if (server) { strncpy(s_server, server, sizeof(s_server) - 1); s_server[sizeof(s_server) - 1] = '\0'; }
-        if (user0)  { strncpy(s_l[0].user, user0, sizeof(s_l[0].user) - 1); s_l[0].user[sizeof(s_l[0].user) - 1] = '\0'; }
-        if (pass0)  { strncpy(s_l[0].pass, pass0, sizeof(s_l[0].pass) - 1); s_l[0].pass[sizeof(s_l[0].pass) - 1] = '\0'; }
-        if (user1)  { strncpy(s_l[1].user, user1, sizeof(s_l[1].user) - 1); s_l[1].user[sizeof(s_l[1].user) - 1] = '\0'; }
-        if (pass1)  { strncpy(s_l[1].pass, pass1, sizeof(s_l[1].pass) - 1); s_l[1].pass[sizeof(s_l[1].pass) - 1] = '\0'; }
-    }
+    if (err != ESP_OK) return err;
 
-    ESP_LOGI(TAG, "VoIP config saved; reboot to apply");
+    /* The in-RAM copy changes now too (the web UI shows it). A line whose
+     * account changed -- another user or server, or released ("") -- first
+     * unregisters the old one, so its calls stop coming here, then
+     * registers the new one: at once on the same server, after looking the
+     * new one up otherwise. A new password alone just re-registers. VoIP
+     * turned on, or a first server, still waits for a reboot (the SIP task
+     * only starts looking for a server at boot). */
+    lock();
+    const char *users[NLINES] = { user0, user1 }, *passes[NLINES] = { pass0, pass1 };
+    bool server_changed = server && strcmp(server, s_server) != 0;
+    bool acct_changed[NLINES], pass_changed[NLINES];
+    for (int i = 0; i < NLINES; i++) {
+        acct_changed[i] = server_changed || (users[i] && strcmp(users[i], s_l[i].user) != 0);
+        pass_changed[i] = passes[i] && strcmp(passes[i], s_l[i].pass) != 0;
+        if (acct_changed[i]) unreg_start(i);
+    }
+    if (server) strlcpy(s_server, server, sizeof(s_server));
+    for (int i = 0; i < NLINES; i++) {
+        if (users[i])  strlcpy(s_l[i].user, users[i], sizeof(s_l[i].user));
+        if (passes[i]) strlcpy(s_l[i].pass, passes[i], sizeof(s_l[i].pass));
+    }
+    if (server_changed) {
+        s_server_ip[0] = '\0';   /* the SIP task looks it up and registers every line */
+    } else {
+        int64_t now = esp_timer_get_time();
+        for (int i = 0; i < NLINES; i++) {
+            if (!acct_changed[i] && !pass_changed[i]) continue;
+            s_l[i].reg_fails = 0;
+            s_l[i].reg_refresh_at_us = s_l[i].user[0] ? now : 0;
+        }
+    }
+    unlock();
+
+    ESP_LOGI(TAG, "VoIP config saved%s", server_changed ? "; looking up the new server" : "");
     return err;
 }
 
@@ -2108,13 +2313,22 @@ esp_err_t voip_set_enabled(bool enabled)
     err = nvs_set_u8(h, "enabled", enabled ? 1 : 0);
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
-    /* Same "display cache updates now, sip_task only reads it at boot"
-     * split as voip_set_config() -- s_voip_enabled here just makes
-     * voip_is_enabled() (the status pill/checkbox state) reflect the save
-     * immediately; actually starting or stopping registration still only
-     * happens on reboot. */
-    if (err == ESP_OK) s_voip_enabled = enabled;
-    ESP_LOGI(TAG, "VoIP %s; reboot to apply", enabled ? "enabled" : "disabled");
+    if (err != ESP_OK) return err;
+    /* Turning VoIP off unregisters every line now, so the server stops
+     * sending calls here. Turning it back on re-registers if the SIP task is
+     * already running with a server found; otherwise (off at boot) it waits
+     * for a reboot, as the SIP task only starts looking for one then. */
+    lock();
+    bool was = s_voip_enabled;
+    s_voip_enabled = enabled;
+    if (was && !enabled) {
+        for (int i = 0; i < NLINES; i++) unreg_start(i);
+    } else if (!was && enabled && s_server_ip[0]) {
+        for (int i = 0; i < NLINES; i++)
+            if (s_l[i].user[0]) s_l[i].reg_refresh_at_us = esp_timer_get_time();
+    }
+    unlock();
+    ESP_LOGI(TAG, "VoIP %s", enabled ? "enabled" : "disabled -- unregistered");
     return err;
 }
 

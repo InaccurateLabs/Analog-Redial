@@ -10139,7 +10139,8 @@ static esp_err_t selftest_save_handler(httpd_req_t *req)
  * still has a leftover line-2 account from before it was reconfigured, and
  * otherwise retries registering it forever. Clearing user1 also clears
  * pass1 (an orphaned password serves no purpose once its extension is
- * gone). Takes effect on reboot, same as the console's sip_set command. */
+ * gone). Applies at once (see voip_set_config()), same as the console's sip_set
+ * command: a changed account unregisters the old one first. */
 /* Server + two users + two passwords at full length, fully %XX-encoded. */
 #define VOIP_FORM_MAX_BODY 1024
 
