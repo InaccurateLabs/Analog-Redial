@@ -367,5 +367,100 @@ class ProvisionerTest(unittest.TestCase):
         self.assertEqual(status, 409)
 
 
+    # -- circles --
+
+    def board(self, board_id, number, key="home"):
+        """Registers a number for a board with an enrollment key; returns its token."""
+        secret = self.secret if key == "home" else self.other_secret
+        status, out = self.post("/api/v1/register", {"board_id": board_id, "board_name": "b" + board_id[:3],
+                                                     "line": 0, "number": number},
+                                ident=f"key:{key}", secret=secret)
+        self.assertEqual(status, 200, out)
+        return out["board_token"]
+
+    def as_board(self, board_id, token, path, body):
+        return self.post(path, body, ident=f"board:{board_id}", secret=token)
+
+    def contexts(self):
+        """{context: [numbers it can Dial]} from the generated extensions file."""
+        ctx, out = None, {}
+        for line in open(os.path.join(self.tmp.name, "extensions_redial.conf")):
+            line = line.strip()
+            if line.startswith("["):
+                ctx = line[1:-1]
+                out[ctx] = []
+            elif line.startswith("exten => ") and "Dial(" in line:
+                out[ctx].append(line.split("=>")[1].split(",")[0].strip())
+        return out
+
+    def test_circles_off_by_default(self):
+        tok = self.board(BOARD_A, "1005")
+        status, out = self.as_board(BOARD_A, tok, "/api/v1/circle/create", {"name": "x"})
+        self.assertEqual((status, out["error"]), (404, "circles_off"))
+        self.assertIn("internal", self.contexts())
+
+    def test_households_and_circles(self):
+        self.set_cfg(circles=True)
+        ta = self.board(BOARD_A, "1005")                  # home
+        tb = self.board(BOARD_B, "1006")                  # home: same household as A
+        tc = self.board("cccccccccccc", "2001", "friend") # another household
+        ctx = self.contexts()
+        self.assertEqual(sorted(ctx[f"redial-b-{BOARD_A}"]), ["1005", "1006"])
+        self.assertEqual(ctx["redial-b-cccccccccccc"], ["2001"])
+        pj = open(os.path.join(self.tmp.name, "pjsip_redial.conf")).read()
+        self.assertIn("context=redial-b-cccccccccccc", pj)
+        ext = open(os.path.join(self.tmp.name, "extensions_redial.conf")).read()
+        block = ext.split(f"[redial-b-{BOARD_A}]")[1].split("\n\n")[0]
+        self.assertTrue(block.rstrip().endswith("include => redial-noservice"), block)
+
+        status, c = self.as_board(BOARD_A, ta, "/api/v1/circle/create", {"name": "Phone club!"})
+        self.assertEqual((status, c["name"]), (200, "Phone club"))
+        status, inv = self.as_board(BOARD_A, ta, "/api/v1/circle/invite", {"circle": c["id"]})
+        self.assertEqual(status, 200)
+        self.assertRegex(inv["code"], r"^[A-Z2-9]{4}-[A-Z2-9]{4}$")
+        status, j = self.as_board("cccccccccccc", tc, "/api/v1/circle/join", {"code": inv["code"].lower()})
+        self.assertEqual((status, j["id"]), (200, c["id"]))
+        ctx = self.contexts()
+        self.assertEqual(sorted(ctx["redial-b-cccccccccccc"]), ["1005", "2001"])   # A, not B
+        self.assertEqual(sorted(ctx[f"redial-b-{BOARD_A}"]), ["1005", "1006", "2001"])
+        self.assertEqual(sorted(ctx[f"redial-b-{BOARD_B}"]), ["1005", "1006"])   # B isn't in the circle
+
+        status, st = self.as_board("cccccccccccc", tc, "/api/v1/status", {})
+        self.assertEqual([m["numbers"] for m in st["circles"][0]["members"]], [["2001"], ["1005"]])
+        self.assertTrue(st["circles"][0]["members"][0]["me"])
+
+        status, out = self.as_board(BOARD_B, tb, "/api/v1/circle/join", {"code": inv["code"]})
+        self.assertEqual((status, out["error"]), (404, "bad_code"))               # used up
+        status, out = self.as_board(BOARD_B, tb, "/api/v1/circle/invite", {"circle": c["id"]})
+        self.assertEqual((status, out["error"]), (404, "no_circle"))              # not a member
+
+        status, _ = self.as_board(BOARD_A, ta, "/api/v1/circle/leave", {"circle": c["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.contexts()["redial-b-cccccccccccc"], ["2001"])
+        status, _ = self.as_board("cccccccccccc", tc, "/api/v1/circle/leave", {"circle": c["id"]})
+        with rp.locked_state(self.svc.cfg) as st:
+            self.assertEqual(st["circles"], {})                                    # empty circles go away
+
+    def test_bad_invite_codes_are_rate_limited(self):
+        self.set_cfg(circles=True)
+        ta = self.board(BOARD_A, "1005")
+        for _ in range(rp.RATE_MAX_AUTH_FAILURES + 1):
+            status, out = self.as_board(BOARD_A, ta, "/api/v1/circle/join", {"code": "ABCD-EFGH"})
+        self.assertEqual(status, 429)
+
+    def test_admin_circle_commands(self):
+        self.set_cfg(circles=True)
+        ta = self.board(BOARD_A, "1005")
+        tc = self.board("cccccccccccc", "2001", "friend")
+        _, c = self.as_board(BOARD_A, ta, "/api/v1/circle/create", {"name": "club"})
+        _, inv = self.as_board(BOARD_A, ta, "/api/v1/circle/invite", {"circle": c["id"]})
+        self.as_board("cccccccccccc", tc, "/api/v1/circle/join", {"code": inv["code"]})
+        rp.main(["circle-remove", "--config", self.cfg_path, c["id"], "cccccccccccc"])
+        self.assertEqual(self.contexts()["redial-b-cccccccccccc"], ["2001"])
+        rp.main(["revoke-board", "--config", self.cfg_path, BOARD_A])
+        with rp.locked_state(self.svc.cfg) as st:
+            self.assertEqual(st["circles"], {})
+
+
 if __name__ == "__main__":
     unittest.main()
