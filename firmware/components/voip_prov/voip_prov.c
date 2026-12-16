@@ -532,6 +532,182 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
     return err;
 }
 
+/* ---- circles ------------------------------------------------------------
+ *
+ * On a server with circles on, a board can call its own household (boards
+ * enrolled with the same key) and the members of its circles. The list is
+ * kept in a small file, not in memory, and fetched again after every change
+ * or when the page's Refresh button is pressed. */
+
+#define CIRCLES_FILE      ".circles.json"
+#define CIRCLES_RESP_MAX  4096
+
+/* Keeps only what the page shows: {"h":[member...],"c":[{"id","name","m":[member...]}]},
+ * member = {"n": name, "num": [numbers], "me": bool}. */
+static cJSON *compact_members(const cJSON *arr)
+{
+    cJSON *out = cJSON_CreateArray();
+    const cJSON *m;
+    cJSON_ArrayForEach(m, arr) {
+        cJSON *o = cJSON_CreateObject();
+        const cJSON *n = cJSON_GetObjectItem(m, "name");
+        cJSON_AddStringToObject(o, "n", cJSON_IsString(n) ? n->valuestring : "");
+        cJSON_AddItemToObject(o, "num", cJSON_Duplicate(cJSON_GetObjectItem(m, "numbers"), true));
+        cJSON_AddBoolToObject(o, "me", cJSON_IsTrue(cJSON_GetObjectItem(m, "me")));
+        cJSON_AddItemToArray(out, o);
+    }
+    return out;
+}
+
+esp_err_t voip_prov_circles_refresh(char *msg, size_t msg_len)
+{
+    long offset;
+    char *resp = begin(&offset, msg, msg_len);
+    if (!resp) return ESP_FAIL;
+    if (!s_token[0]) {
+        snprintf(msg, msg_len, "Register a number on this board first");
+        finish(resp);
+        return ESP_ERR_INVALID_STATE;
+    }
+    char *big = malloc(CIRCLES_RESP_MAX);
+    if (!big) { finish(resp); snprintf(msg, msg_len, "Out of memory"); return ESP_ERR_NO_MEM; }
+    int st = signed_post("/api/v1/status", "{}", true, offset, big, CIRCLES_RESP_MAX);
+    esp_err_t err = ESP_FAIL;
+    if (st == 200) {
+        cJSON *j = cJSON_Parse(big);
+        if (!j) {
+            snprintf(msg, msg_len, "The server's circle list was too long to read");
+        } else if (!cJSON_IsTrue(cJSON_GetObjectItem(j, "circles_on"))) {
+            storage_delete(CIRCLES_FILE);
+            snprintf(msg, msg_len, "This server doesn't use circles: every board on it can call every other");
+            err = ESP_ERR_NOT_SUPPORTED;
+        } else {
+            cJSON *out = cJSON_CreateObject();
+            cJSON_AddItemToObject(out, "h", compact_members(cJSON_GetObjectItem(j, "household")));
+            cJSON *cs = cJSON_AddArrayToObject(out, "c");
+            const cJSON *c;
+            cJSON_ArrayForEach(c, cJSON_GetObjectItem(j, "circles")) {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddItemToObject(o, "id", cJSON_Duplicate(cJSON_GetObjectItem(c, "id"), false));
+                cJSON_AddItemToObject(o, "name", cJSON_Duplicate(cJSON_GetObjectItem(c, "name"), false));
+                cJSON_AddItemToObject(o, "m", compact_members(cJSON_GetObjectItem(c, "members")));
+                cJSON_AddItemToArray(cs, o);
+            }
+            char *txt = cJSON_PrintUnformatted(out);
+            cJSON_Delete(out);
+            if (txt && storage_write(CIRCLES_FILE, txt, strlen(txt)) == ESP_OK) {
+                snprintf(msg, msg_len, "Up to date");
+                err = ESP_OK;
+            } else {
+                snprintf(msg, msg_len, "Couldn't save the circle list");
+            }
+            free(txt);
+        }
+        cJSON_Delete(j);
+    } else {
+        server_message(big, st, msg, msg_len);
+    }
+    free(big);
+    finish(resp);
+    return err;
+}
+
+char *voip_prov_circles_load(void)
+{
+    storage_reader_t r;
+    if (storage_read_open(CIRCLES_FILE, &r) != ESP_OK) return NULL;
+    size_t n = storage_read_size(&r);
+    char *txt = (n && n < CIRCLES_RESP_MAX) ? malloc(n + 1) : NULL;
+    if (txt) {
+        size_t got = storage_read_chunk(&r, txt, n);
+        txt[got] = '\0';
+    }
+    storage_read_close(&r);
+    return txt;
+}
+
+/* Letters, digits, spaces, ' _ - only: safe to put in JSON as-is. */
+static void clean_name(const char *in, char *out, size_t out_len)
+{
+    size_t k = 0;
+    for (const char *p = in; p && *p && k < out_len - 1; p++) {
+        if (isalnum((unsigned char)*p) || *p == ' ' || *p == '\'' || *p == '_' || *p == '-') out[k++] = *p;
+    }
+    out[k] = '\0';
+}
+
+static bool circle_id_ok(const char *id)
+{
+    if (!id || id[0] != 'c' || strlen(id) != 9) return false;
+    for (const char *p = id + 1; *p; p++) if (!isxdigit((unsigned char)*p)) return false;
+    return true;
+}
+
+esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size_t code_len,
+                           char *msg, size_t msg_len)
+{
+    char body[96], clean[40];
+    const char *path;
+    if (code && code_len) code[0] = '\0';
+    if (strcmp(action, "create") == 0) {
+        clean_name(arg, clean, sizeof(clean));
+        if (!clean[0]) { snprintf(msg, msg_len, "Give the circle a name"); return ESP_ERR_INVALID_ARG; }
+        path = "/api/v1/circle/create";
+        snprintf(body, sizeof(body), "{\"name\":\"%s\"}", clean);
+    } else if (strcmp(action, "invite") == 0 || strcmp(action, "leave") == 0) {
+        if (!circle_id_ok(arg)) return ESP_ERR_INVALID_ARG;
+        path = strcmp(action, "invite") == 0 ? "/api/v1/circle/invite" : "/api/v1/circle/leave";
+        snprintf(body, sizeof(body), "{\"circle\":\"%s\"}", arg);
+    } else if (strcmp(action, "join") == 0) {
+        size_t k = 0;
+        for (const char *p = arg; p && *p && k < sizeof(clean) - 1; p++)
+            if (isalnum((unsigned char)*p)) clean[k++] = (char)toupper((unsigned char)*p);
+        clean[k] = '\0';
+        if (k != 8) { snprintf(msg, msg_len, "An invite code is 8 letters and digits, like ABCD-2345"); return ESP_ERR_INVALID_ARG; }
+        path = "/api/v1/circle/join";
+        snprintf(body, sizeof(body), "{\"code\":\"%s\"}", clean);
+    } else {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    long offset;
+    char *resp = begin(&offset, msg, msg_len);
+    if (!resp) return ESP_FAIL;
+    if (!s_token[0]) {
+        snprintf(msg, msg_len, "Register a number on this board first");
+        finish(resp);
+        return ESP_ERR_INVALID_STATE;
+    }
+    int st = signed_post(path, body, true, offset, resp, RESP_MAX);
+    esp_err_t err = ESP_FAIL;
+    if (st == 200) {
+        cJSON *j = cJSON_Parse(resp);
+        const cJSON *name = cJSON_GetObjectItem(j, "name");
+        const char *nm = cJSON_IsString(name) ? name->valuestring : "the circle";
+        if (strcmp(action, "invite") == 0) {
+            const cJSON *c = cJSON_GetObjectItem(j, "code");
+            if (code && cJSON_IsString(c)) snprintf(code, code_len, "%s", c->valuestring);
+            snprintf(msg, msg_len, "Invite code for %s: %s", nm, cJSON_IsString(c) ? c->valuestring : "?");
+        } else if (strcmp(action, "join") == 0) {
+            snprintf(msg, msg_len, "You're in %s", nm);
+        } else if (strcmp(action, "create") == 0) {
+            snprintf(msg, msg_len, "Made %s. Invite people with its Invite button", nm);
+        } else {
+            snprintf(msg, msg_len, "You've left the circle");
+        }
+        cJSON_Delete(j);
+        err = ESP_OK;
+    } else {
+        server_message(resp, st, msg, msg_len);
+    }
+    finish(resp);
+    if (err == ESP_OK && strcmp(action, "invite") != 0) {
+        char m2[VOIP_PROV_MSG_LEN];
+        voip_prov_circles_refresh(m2, sizeof(m2));   /* the page shows the new list */
+    }
+    return err;
+}
+
 /* ---- hello: keep this board's address on the server's allowlist ---------
  *
  * An internet server only lets SIP and call audio in from addresses that a

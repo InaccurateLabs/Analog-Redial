@@ -62,6 +62,17 @@ esp_err_t   voip_prov_release(int line, char *msg, size_t msg_len);
  * lets it through its firewall (POST /api/v1/hello). voip_prov_start() sends
  * it on its own: once after Wi-Fi connects, daily, and when a line stops
  * registering. voip_prov_hello_status() is the last result ("" = none yet). */
+/* Circles (servers with circles on): who this board can call. refresh fetches
+ * the list into a small file; load returns that file's JSON (malloc'd, caller
+ * frees; NULL if none): {"h":[member],"c":[{"id","name","m":[member]}]},
+ * member = {"n": board name, "num": [numbers], "me": true for this board}.
+ * voip_prov_circle(): action "create" (arg = name), "invite" or "leave"
+ * (arg = circle id), "join" (arg = invite code); refreshes the list after a
+ * change. An invite's code lands in `code`, and msg says what happened. */
+esp_err_t   voip_prov_circles_refresh(char *msg, size_t msg_len);
+char       *voip_prov_circles_load(void);
+esp_err_t   voip_prov_circle(const char *action, const char *arg, char *code, size_t code_len,
+                             char *msg, size_t msg_len);
 esp_err_t   voip_prov_hello(char *msg, size_t msg_len);
 void        voip_prov_start(void);
 const char *voip_prov_hello_status(void);

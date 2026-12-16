@@ -151,6 +151,25 @@ If the Asterisk server also has a trunk to the phone network, read up on
 **toll fraud** first: limit outbound dialing to the destinations you mean
 to pay for, and set a spending cap with your provider.
 
+## Circles (servers shared by several households)
+
+With `"circles": true` in `config.json`, a board can call only:
+
+- its **household**: the boards enrolled with the same key;
+- the members of its **circles**: named groups whose members can all call each other;
+- the numbers in the shared context (`--context`, e.g. test numbers).
+
+Anything else plays "not in service". On a board, Settings → VOIP →
+Circles makes a circle, makes a one-time invite code (8 characters, valid for
+7 days) to send to a friend, joins with a code, and shows who's in each circle.
+Numbers the dialplan uses itself go in `"reserved"` so nobody can register them.
+
+```bash
+$P list $C                              # also lists circles and unused codes
+$P circle-remove $C c1a2b3c4d a1b2c3d4e5f6   # take a board out of a circle
+$P circle-delete $C c1a2b3c4d                # delete a circle
+```
+
 ## Protocol
 
 All bodies are JSON. Every POST carries
@@ -163,8 +182,13 @@ with `sig = HMAC-SHA256(secret, METHOD\nPATH\nts\nnonce\nhex(SHA-256(body)))`.
 | `POST /api/v1/check` `{number}` | key or board | `{available, reason: free / taken / yours}`, plus the number range |
 | `POST /api/v1/register` `{board_id, board_name, line, number}` | key or board | SIP `username`, `password`, `sip_server`; plus `board_token` when signed with a key |
 | `POST /api/v1/release` `{line}` | board | numbers released |
-| `POST /api/v1/status` `{}` | key or board | the key's number range (`number_min`, `number_max`), and for a board the numbers it holds; `tts` says whether text-to-speech is set up |
+| `POST /api/v1/status` `{}` | key or board | the key's number range (`number_min`, `number_max`), and for a board the numbers it holds; `tts` says whether text-to-speech is set up; with circles on, also `household` and `circles` (members by name and number) |
 | `POST /api/v1/hello` `{}` | key or board | `{ip, allowed}`: adds the caller's address to the server's firewall allowlist (only with `--allowlist`; boards send it at boot, when registration fails and once a day). A successful `register` does the same |
+| `POST /api/v1/circle/create` `{name}` | board | `{id, name}`: a new circle with this board in it |
+| `POST /api/v1/circle/invite` `{circle}` | board (member) | `{code, expires}`: a one-time code |
+| `POST /api/v1/circle/join` `{code}` | board | `{id, name}`; a wrong code counts as a failed sign-in |
+| `POST /api/v1/circle/leave` `{circle}` | board | an empty circle is deleted |
+| `POST /api/v1/circle/rename` `{circle, name}` | board (member) | `{id, name}` |
 | `POST /api/v1/tts` `{text}` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`) |
 
 Errors come back as `{"error": "<code>", "message": "<readable text>"}`.
