@@ -1,0 +1,43 @@
+#!/bin/sh
+# Allowlist for SIP (UDP 5160) and RTP (UDP 10000-10199): ipset "redial-sip".
+# ufw's /etc/ufw/before.rules accepts those ports only from addresses in it.
+#
+#   redial-allowlist boot            create the set, load static + saved entries
+#   redial-allowlist add <ip> [sec]  add/refresh an address (default 14 days; 0 = forever)
+#   redial-allowlist del <ip>
+#   redial-allowlist list
+#   redial-allowlist save            keep timed entries across a reboot
+#
+# Static entries (never expire): /etc/redial-allowlist/static, one IP or CIDR per line.
+set -eu
+SET=redial-sip
+TTL=1209600
+STATIC=/etc/redial-allowlist/static
+SAVED=/var/lib/redial-allowlist/saved
+IPSET=/usr/sbin/ipset
+
+case "${1:-}" in
+boot)
+    $IPSET create -exist $SET hash:net timeout $TTL
+    if [ -f "$SAVED" ]; then
+        # lines: "add redial-sip 1.2.3.4 timeout 12345"
+        grep '^add ' "$SAVED" | while read -r _ _ ip _ t; do
+            [ "${t:-0}" -gt 0 ] 2>/dev/null && $IPSET add -exist $SET "$ip" timeout "$t" || true
+        done
+    fi
+    if [ -f "$STATIC" ]; then
+        grep -vE '^\s*(#|$)' "$STATIC" | while read -r ip _; do
+            $IPSET add -exist $SET "$ip" timeout 0
+        done
+    fi
+    ;;
+add)  $IPSET add -exist $SET "$2" timeout "${3:-$TTL}" ;;
+del)  $IPSET del -exist $SET "$2" ;;
+list) $IPSET list $SET ;;
+save)
+    mkdir -p "$(dirname "$SAVED")"
+    $IPSET save $SET | grep '^add ' | grep -v ' timeout 0$' > "$SAVED.tmp" || true
+    mv "$SAVED.tmp" "$SAVED"
+    ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
+esac

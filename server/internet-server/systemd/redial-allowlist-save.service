@@ -1,0 +1,6 @@
+[Unit]
+Description=Save the Analog Redial allowlist
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/redial-allowlist save

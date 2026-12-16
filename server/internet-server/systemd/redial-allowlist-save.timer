@@ -1,0 +1,9 @@
+[Unit]
+Description=Save the Analog Redial allowlist hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

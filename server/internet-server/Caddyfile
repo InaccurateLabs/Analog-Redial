@@ -1,0 +1,22 @@
+# Analog Redial internet server.
+# Certificates: TLS-ALPN challenge on 443 only, so port 80 stays closed.
+{
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+voip.example.com {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	handle /api/v1/* {
+		reverse_proxy 127.0.0.1:8077
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

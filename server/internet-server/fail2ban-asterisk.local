@@ -1,0 +1,12 @@
+# /etc/fail2ban/jail.d/asterisk.local
+# Asterisk: ban addresses that fail SIP authentication. Uses its own ipset
+# rule at the top of INPUT, ahead of ufw's allowlist rules, so a ban also
+# overrides the redial-sip allowlist. A ban blocks every port, SSH included,
+# so put your own address in ignoreip.
+[asterisk]
+enabled  = true
+backend  = auto
+logpath  = /var/log/asterisk/messages.log
+banaction = iptables-ipset[type=allports]
+maxretry = 5
+ignoreip = 127.0.0.1/8 ::1
