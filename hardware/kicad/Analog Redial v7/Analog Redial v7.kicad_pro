@@ -76,7 +76,16 @@
           "width": 0.0
         }
       ],
-      "drc_exclusions": [],
+      "drc_exclusions": [
+        [
+          "solder_mask_bridge|96750000|97000000|8a6c7de3-18b7-4f48-b143-2a40bac737aa|c5bfb7ed-0e08-410a-8232-1e254f12ab4b",
+          ""
+        ],
+        [
+          "starved_thermal|108064907|82370000|f2535b57-e0dd-42bc-b890-3f763e9bc5c8|7c1caec6-c027-49df-9739-3e9aa09112c1|F.Cu",
+          ""
+        ]
+      ],
       "meta": {
         "version": 2
       },
@@ -212,6 +221,7 @@
       "track_widths": [
         0.0,
         0.2,
+        0.3,
         0.4,
         0.8,
         1.0,
@@ -897,7 +907,7 @@
         "uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
       }
     ],
-    "used_designators": "#PWR26,#PWR55-56,J5,C29-30",
+    "used_designators": "",
     "variants": []
   },
   "sheets": [
