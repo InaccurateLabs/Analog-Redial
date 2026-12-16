@@ -77,8 +77,50 @@ sudo redial-allowlist del 198.51.100.4
 Permanent entries go in `/etc/redial-allowlist/static`. Put your own address
 in fail2ban's `ignoreip` too: an Asterisk ban blocks every port, SSH included.
 
-## Not done yet
+## Adding a household
 
-- Firmware: the SIP port is fixed at 5060 on the board, so boards can't
-  register with this server until that changes.
-- Circles (who can call whom).
+Each household gets its own enrollment key, so its boards can call each
+other and nobody else until they share a circle.
+
+1. **Check their firmware.** Their board needs a release with circles and
+   the SIP port setting (v1.5.1 or later). An older board can't register on
+   port 5160.
+2. **Make their key** on the server, and send it to them privately (a
+   message app, not email):
+
+   ```bash
+   sudo python3 /opt/redial-provisioner/redial_provisioner.py add-key \
+       --config=/etc/redial-provisioner/config.json smiths --label "The Smiths"
+   ```
+
+   It prints `smiths.<secret>`. That key can enroll up to 10 boards
+   (`--max-boards`). Removing it from `config.json` stops new boards but
+   leaves the ones already set up working.
+3. **They set up their board:** Settings → VOIP → Automatic setup:
+   provisioner address `https://voip.example.com`, the key, **Save**; then a
+   number for each line, **Check**, **Register**. Registering lets their
+   address through the firewall; their board keeps it there from then on.
+4. **They test it:** dial **555** + the echo-test number. They hear a prompt,
+   then their own voice.
+5. **Connect the households:** on your board, Settings → VOIP → Circles: make
+   a circle (or use one you have), press **Invite** and send them the code.
+   They type it under **Join** on their board. Now you can call each other
+   with 555 + the number.
+6. **Check on the server** if something doesn't work:
+
+   ```bash
+   P="sudo -u asterisk python3 /opt/redial-provisioner/redial_provisioner.py"
+   C=--config=/etc/redial-provisioner/config.json
+   $P list $C                                     # keys, boards, numbers, circles
+   sudo asterisk -rx "pjsip show contacts"        # who is registered right now
+   sudo redial-allowlist list                     # addresses let through
+   sudo fail2ban-client status asterisk           # anyone banned
+   ```
+
+**Their router** needs no changes: no port forwarding. If calls connect but
+have no sound, turn off "SIP ALG" in the router. Echo cancellation (Settings
+→ Hardware) should be on at both ends: the echo you hear comes from the other
+phone.
+
+**Removing someone:** `revoke-board` frees a board's numbers and takes it out
+of its circles; delete their key from `config.json` too.
