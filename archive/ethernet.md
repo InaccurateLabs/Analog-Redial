@@ -50,27 +50,31 @@ mistake is a mirrored carrier).
 
 ### Main board header
 
-2×4, 2.54 mm. 5 V, not 3.3 V: the carrier makes its own 3.3 V, so the
+2×4, 2.54 mm, GND at one end and +5 V at the other. 5 V, not 3.3 V: the carrier makes its own 3.3 V, so the
 W5500's ~130 mA never loads U5 or the DevKit.
 
 | Pin | Signal | Board net | Notes |
 |---|---|---|---|
-| 1 | +5 V | +5V | Feeds the carrier's 3.3 V regulator (~150 mA). Not U5's 3.3 V and not the DevKit's. |
+| 1 | GND | GND | Ground pair at one end: both pads on the same pour. |
 | 2 | GND | GND | |
-| 3 | SCLK | GPIO19 | microSD bus clock, shared. Keep the stub from the bus short. |
-| 4 | GND | GND | Return next to the clock. |
+| 3 | SCLK | GPIO19 | microSD bus clock, shared, next to ground. Keep the stub from the bus short. |
+| 4 | CS | GPIO15 | Active low. **10 kΩ pull-up to 3.3 V on the main board** (see below), so the W5500 stays deselected whenever the firmware isn't driving it. |
 | 5 | MOSI | GPIO20 | microSD bus data out, shared. |
 | 6 | MISO | GPIO18 | microSD bus data in, shared. The W5500 only drives it while its CS is low. |
-| 7 | CS | GPIO15 | Active low. **10 kΩ pull-up to 3.3 V on the main board** (see below), so the W5500 stays deselected whenever the firmware isn't driving it. |
-| 8 | GND | GND | |
+| 7 | +5 V | +5V | 5 V pair at the other end, sharing the carrier's ~150 mA. Feeds its 3.3 V regulator; not U5's 3.3 V and not the DevKit's. |
+| 8 | +5 V | +5V | |
 | 9 (2×5 only) | INT | solder jumper, open | Not used: the driver polls. For a later board with a spare pin. |
 | 10 (2×5 only) | RST | solder jumper, open | Not used: the carrier's RC resets the chip at power-up. Same. |
 
 - SCLK, MOSI and MISO are the microSD card's bus (SPI2), shared: ESP-IDF's
   SPI master gives each device its own CS and locks the bus per transaction.
   Only CS (GPIO15, free now that new boards drop the BM64) is a new pin.
-- Three grounds give the SPI lines a nearby return, which matters most if the
-  carrier is ever connected by a short ribbon cable instead of plugged in.
+- Two grounds are enough for a carrier plugged straight in (no ribbon cable).
+- **Orientation:** turned 180°, the carrier's 5 V pins would land on GND (a
+  short on the 5 V supply); shifted a row, 5 V would reach GPIO pins. In
+  practice it can't happen: the carrier sticks off the right-hand end of the
+  board, so it only fits one way. Still mark pin 1 and label the GND and 5 V
+  ends on both boards.
 - **RST and INT aren't on the header.** v7 has no spare pin for them (U6 P4-P5
   J10, P6 J15, P7 SD_CD; GPIO3 J15). The carrier resets the chip at power-up
   (below), the driver can reset it over SPI, and ESP-IDF 5.2.8's W5500 driver
@@ -79,7 +83,7 @@ W5500's ~130 mA never loads U5 or the DevKit.
   a spare pin on the main board only through a solder jumper, open by
   default. A later board with spare pins could use them; the carrier works
   either way.
-- Place it near a board edge, close to the microSD's SPI lines (short stubs off
+- Place it at the board's right-hand edge (the carrier sticks off that end), close to the microSD's SPI lines (short stubs off
   the bus), away from the tip/ring copper and the RJ12 jacks (CLAUDE.md's
   phone-line clearances), with the pinout on the silkscreen.
 
