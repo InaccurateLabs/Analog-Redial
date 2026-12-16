@@ -28,6 +28,7 @@
 #include "sdcard.h"
 #include "idle_power.h"
 #include "homecall.h"
+#include "voip_prov.h"
 #include "weather.h"
 #include "autoupdate.h"
 #include "bt_companion.h"
@@ -347,6 +348,10 @@ void app_main(void)
     /* Calls between boards on the same network (homecall.h): after Wi-Fi and
      * telephony/VoIP, which it hands its numbers to. */
     homecall_init();
+
+    /* Keeps this board's address on an internet VoIP server's allowlist
+     * (voip_prov.h): a signed hello after Wi-Fi connects, then daily. */
+    voip_prov_start();
 
     /* Optional nightly check for a newer release (off by default): autoupdate.h. */
     autoupdate_init();

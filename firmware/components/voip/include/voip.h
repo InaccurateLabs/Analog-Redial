@@ -53,6 +53,9 @@ esp_err_t voip_register(const voip_account_t *acct);
 
 bool      voip_is_registered(int line);
 
+/* True while any line has a VoIP call ringing, dialing or connected. */
+bool      voip_call_active(void);
+
 /* Place an outbound call. number is the dialed string (e.g. "5551234"); the
  * implementation maps it to a SIP URI. */
 esp_err_t voip_dial(int line, const char *number);

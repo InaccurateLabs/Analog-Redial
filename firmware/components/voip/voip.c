@@ -1228,6 +1228,12 @@ bool voip_is_registered(int line)
     return (line >= 0 && line < NLINES) && s_l[line].registered;
 }
 
+bool voip_call_active(void)
+{
+    for (int i = 0; i < NLINES; i++) if (s_l[i].state != CALL_IDLE) return true;
+    return false;
+}
+
 esp_err_t voip_dial(int line, const char *number)
 {
     if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;

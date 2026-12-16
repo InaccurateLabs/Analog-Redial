@@ -58,6 +58,14 @@ esp_err_t   voip_prov_release(int line, char *msg, size_t msg_len);
 
 /* Whether the provisioner offers text-to-speech: -1 not known yet (nothing
  * asked since boot), 0 no, 1 yes. Learned from every request's info call. */
+/* Tells the provisioner this board's current address, so an internet server
+ * lets it through its firewall (POST /api/v1/hello). voip_prov_start() sends
+ * it on its own: once after Wi-Fi connects, daily, and when a line stops
+ * registering. voip_prov_hello_status() is the last result ("" = none yet). */
+esp_err_t   voip_prov_hello(char *msg, size_t msg_len);
+void        voip_prov_start(void);
+const char *voip_prov_hello_status(void);
+
 int         voip_prov_tts_state(void);
 /* Has the server speak `text` (already expanded, e.g. {{boardname}}) and saves
  * the WAV it returns into local storage as `name`, streamed in small chunks.

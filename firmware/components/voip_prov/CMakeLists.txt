@@ -1,5 +1,5 @@
 idf_component_register(
     SRCS "voip_prov.c"
     INCLUDE_DIRS "include"
-    REQUIRES esp_http_client mbedtls json nvs_flash mdns esp_hw_support board voip storage
+    REQUIRES esp_http_client mbedtls json nvs_flash mdns esp_hw_support esp_timer freertos board voip storage wifi
 )

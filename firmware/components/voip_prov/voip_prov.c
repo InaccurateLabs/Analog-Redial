@@ -12,12 +12,16 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
 #include "mdns.h"
 #include "nvs.h"
 #include "storage.h"
 #include "voip.h"
+#include "wifi.h"
 
 static const char *TAG = "voip_prov";
 
@@ -486,6 +490,112 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
     }
     free(resp);
     return err;
+}
+
+/* ---- hello: keep this board's address on the server's allowlist ---------
+ *
+ * An internet server only lets SIP and call audio in from addresses that a
+ * board has vouched for with a signed request (the provisioner's allowlist).
+ * Registering a number adds the address; hello keeps it there: after Wi-Fi
+ * connects, once a day (entries expire after 14 days), and when a line has
+ * stopped registering for a few minutes (the home's address changed). A
+ * provisioner without an allowlist just answers allowed:false. */
+
+#define HELLO_EVERY_S     (24 * 3600)
+#define HELLO_RETRY_S     (10 * 60)    /* after a hello that failed */
+#define HELLO_UNREG_S     (3 * 60)     /* a line unregistered this long asks for one */
+#define HELLO_UNREG_GAP_S (30 * 60)    /* ...but not more often than this while it stays down */
+
+static int64_t       s_hello_ok_us, s_hello_try_us, s_unreg_since_us;   /* 0 = never / not now */
+static volatile bool s_hello_running;
+static char          s_hello_status[VOIP_PROV_MSG_LEN];
+static esp_timer_handle_t s_hello_timer;
+
+esp_err_t voip_prov_hello(char *msg, size_t msg_len)
+{
+    long offset;
+    char *resp = begin(&offset, msg, msg_len);
+    if (!resp) return ESP_FAIL;
+    int st = post_with_fallback("/api/v1/hello", "{}", offset, resp);
+    esp_err_t err = ESP_FAIL;
+    if (st == 200) {
+        cJSON *j = cJSON_Parse(resp);
+        cJSON *ip = cJSON_GetObjectItem(j, "ip");
+        if (cJSON_IsTrue(cJSON_GetObjectItem(j, "allowed"))) {
+            snprintf(msg, msg_len, "The server lets this board in from %s",
+                     cJSON_IsString(ip) ? ip->valuestring : "its current address");
+        } else {
+            snprintf(msg, msg_len, "Connected (this server doesn't use an allowlist)");
+        }
+        cJSON_Delete(j);
+        err = ESP_OK;
+    } else if (st == 404) {
+        snprintf(msg, msg_len, "Connected (this provisioner is older and has no allowlist)");
+        err = ESP_ERR_NOT_SUPPORTED;
+    } else {
+        server_message(resp, st, msg, msg_len);
+    }
+    free(resp);
+    return err;
+}
+
+const char *voip_prov_hello_status(void) { return s_hello_status; }
+
+static void hello_task(void *arg)
+{
+    (void)arg;
+    char msg[VOIP_PROV_MSG_LEN];
+    esp_err_t err = voip_prov_hello(msg, sizeof(msg));
+    int64_t now = esp_timer_get_time();
+    s_hello_try_us = now;
+    if (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED) s_hello_ok_us = now;
+    if (err == ESP_OK) ESP_LOGI(TAG, "hello: %s", msg);
+    else               ESP_LOGW(TAG, "hello: %s", msg);
+    snprintf(s_hello_status, sizeof(s_hello_status), "%s", msg);
+    s_hello_running = false;
+    vTaskDelete(NULL);
+}
+
+/* Every minute (esp_timer task): decides whether a hello is due and, if so,
+ * runs it in a short-lived task, so no stack is held between hellos. */
+static void hello_tick(void *arg)
+{
+    (void)arg;
+    if (s_hello_running || !s_url[0] || (!s_token[0] && !s_key[0])) return;
+    if (!wifi_is_connected() || voip_call_active()) return;
+    int64_t now = esp_timer_get_time();
+
+    bool unreg = false;
+    if (voip_is_enabled()) {
+        for (int l = 0; l < 2; l++) if (voip_user(l)[0] && !voip_is_registered(l)) unreg = true;
+    }
+    if (!unreg)                  s_unreg_since_us = 0;
+    else if (!s_unreg_since_us)  s_unreg_since_us = now;
+
+    bool due = !s_hello_ok_us || now - s_hello_ok_us >= (int64_t)HELLO_EVERY_S * 1000000;
+    if (s_unreg_since_us && now - s_unreg_since_us >= (int64_t)HELLO_UNREG_S * 1000000 &&
+        (s_hello_ok_us < s_unreg_since_us || now - s_hello_ok_us >= (int64_t)HELLO_UNREG_GAP_S * 1000000))
+        due = true;
+    if (!due) return;
+    if (s_hello_try_us && s_hello_try_us != s_hello_ok_us &&
+        now - s_hello_try_us < (int64_t)HELLO_RETRY_S * 1000000) return;
+
+    s_hello_running = true;
+    if (xTaskCreate(hello_task, "prov_hello", 8192, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
+        s_hello_running = false;
+        s_hello_try_us = now;
+        ESP_LOGW(TAG, "hello: not enough memory to start; will try again");
+    }
+}
+
+void voip_prov_start(void)
+{
+    load();
+    if (s_hello_timer) return;
+    const esp_timer_create_args_t args = { .callback = hello_tick, .name = "prov_hello" };
+    if (esp_timer_create(&args, &s_hello_timer) == ESP_OK) {
+        esp_timer_start_periodic(s_hello_timer, 60ULL * 1000000);
+    }
 }
 
 /* ---- text-to-speech ---------------------------------------------------- */

@@ -569,6 +569,7 @@ static cJSON *build_status_json(void)
     /* No passwords here -- server/user only, so a test harness can snapshot
      * the persisted VoIP config before poking it and restore it after. */
     cJSON_AddStringToObject(root, "voip_server", voip_server());
+    cJSON_AddStringToObject(root, "voip_prov_hello", voip_prov_hello_status());
     cJSON_AddBoolToObject(root, "voip_server_found", voip_server_found());
     cJSON_AddStringToObject(root, "voip_user0", voip_user(0));
     if (num_lines > 1) {
