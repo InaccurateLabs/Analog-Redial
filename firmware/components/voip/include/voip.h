@@ -26,6 +26,8 @@ typedef enum {
     VOIP_EV_INCOMING,   /* a call is ringing on .line; remote in .peer */
     VOIP_EV_ANSWERED,   /* media is up */
     VOIP_EV_CLOSED,     /* remote/again hung up */
+    VOIP_EV_RINGING,    /* outbound: the far end rings (180, or 183 without media) */
+    VOIP_EV_EARLY_MEDIA,/* outbound: the far end's audio plays before the answer (183 with SDP) */
 } voip_event_type_t;
 
 typedef struct {

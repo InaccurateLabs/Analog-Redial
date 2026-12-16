@@ -207,7 +207,7 @@ exten => _[A-Z].,1,Playtones(congestion)   ; NOANSWER, CHANUNAVAIL, CONGESTION
 and, before the `Hangup()` of each phone's own extension,
 `same => n,GotoIf($["${REDIAL_PT}"="1"]?redial-status,${DIALSTATUS},1)`, so
 a pass-through caller hears busy or congestion. `Answer()` is required: the
-board ignores 1xx responses and has no early media. The endpoints need
+dial-tone call ignores early media. The endpoints need
 `dtmf_mode=rfc4733` (Asterisk's default): digits dialed during any VoIP call,
 from a rotary or a touch-tone phone, go to the server as RFC 4733 events, so
 voicemail and IVR menus work.
@@ -222,8 +222,12 @@ replays the digits dialed so far into its own dial plan (or plays reorder,
 with fallback off). In server-numbers-first mode an unregistered line uses the
 board's own codes (or, with fallback off, plays reorder once the number is
 sent).
+A call the board places is quiet until the server sends 180 Ringing (local
+ringback) or 183 with SDP (the server's own ringback, tones or announcements
+play; ringback starts anyway after 4 s of neither). A number that doesn't go
+through plays busy for 486, 600 or 603 and reorder for anything else.
 When the far end hangs up, the line plays reorder until on-hook, then the
-usual off-hook alert. Emergency numbers work only if your Asterisk dial plan
+usual off-hook alert (DISA and server-numbers lines). Emergency numbers work only if your Asterisk dial plan
 routes them.
 
 ## Testing with a softphone

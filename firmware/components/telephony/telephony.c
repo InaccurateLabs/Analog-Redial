@@ -97,7 +97,7 @@ typedef enum {
 /* internal event queue (decouples ISR/other-task callbacks from the FSM) */
 typedef enum {
     IN_OFFHOOK = 0, IN_ONHOOK, IN_DIGIT,
-    IN_VOIP_INCOMING, IN_VOIP_ANSWERED, IN_VOIP_CLOSED,
+    IN_VOIP_INCOMING, IN_VOIP_ANSWERED, IN_VOIP_CLOSED, IN_VOIP_RINGING, IN_VOIP_EARLY,
     IN_CLIP_DONE,
     IN_REC_DONE,
     IN_BT_CALL,   /* .digit carries the new bt_call_state_t */
@@ -276,10 +276,20 @@ typedef struct {
     bool                 sip_local;
     char                 sip_num[24];
     uint8_t              sip_n;
+    /* An outbound VoIP call's progress: silence until the far end rings
+     * (local ringback) or sends early media (its own audio), with local
+     * ringback anyway once voip_ringback_at_us passes, in case neither
+     * comes. */
+    bool                 voip_rang;
+    bool                 voip_early;
+    int64_t              voip_ringback_at_us;
 } line_t;
 
 static line_t        s_line[NLINES];
 static QueueHandle_t s_q;
+
+static void voip_progress_start(int line);
+static const char *pt_result_text(int result, char *buf, size_t len);
 
 /* Test-mode injection (host DVT harness). When enabled, off-hook/on-hook and
  * dialed digits can be injected via telephony_test_*(); s_test_offhook shadows
@@ -431,16 +441,25 @@ static void rec_done_cb(int line, bool ok, void *ctx)
     xQueueSend(s_q, &e, 0);
 }
 
+static TaskHandle_t s_fsm_task;
+
 static void voip_cb(const voip_event_t *ev, void *ctx)
 {
     in_evt_t e = { .line = ev->line, .digit = 0 };
     switch (ev->type) {
-        case VOIP_EV_INCOMING: e.type = IN_VOIP_INCOMING; break;
-        case VOIP_EV_ANSWERED: e.type = IN_VOIP_ANSWERED; break;
-        case VOIP_EV_CLOSED:   e.type = IN_VOIP_CLOSED;   break;
+        case VOIP_EV_INCOMING:    e.type = IN_VOIP_INCOMING; break;
+        case VOIP_EV_ANSWERED:    e.type = IN_VOIP_ANSWERED; break;
+        case VOIP_EV_CLOSED:      e.type = IN_VOIP_CLOSED;   break;
+        case VOIP_EV_RINGING:     e.type = IN_VOIP_RINGING;  break;
+        case VOIP_EV_EARLY_MEDIA: e.type = IN_VOIP_EARLY;    break;
         default: return; /* registration events: ignore for FSM */
     }
-    xQueueSend(s_q, &e, 0);
+    /* A lost CLOSED would leave the line stuck in a call that's gone, so
+     * wait a little for room -- except on the FSM's own task (voip_answer()
+     * reports from there), which is the one that empties the queue. */
+    TickType_t wait = xTaskGetCurrentTaskHandle() == s_fsm_task ? 0 : pdMS_TO_TICKS(200);
+    if (xQueueSend(s_q, &e, wait) != pdTRUE)
+        ESP_LOGE(TAG, "line %d: VoIP event %d lost -- the event queue is full", ev->line, (int)ev->type);
 }
 
 /* Runs in bt_companion's task -- just queue it, like every other source. */
@@ -2346,7 +2365,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             strncpy(s_line[line].last_number, a->number, sizeof(s_line[line].last_number) - 1);
             esp_err_t r = voip_dial_number(line, a->number);
             if (r == ESP_OK) {
-                audio_tx_tone(line, TONE_RINGBACK);
+                voip_progress_start(line);
                 s_line[line].state = TEL_RINGBACK;
                 s_line[line].peer = PEER_VOIP;
                 activity_log("Line %d: dialing %s", line, a->number);
@@ -2366,7 +2385,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             esp_err_t r = homecall_lookup(a->number, ip, sizeof(ip), name, sizeof(name))
                               ? voip_dial_local(line, ip, a->number) : ESP_ERR_NOT_FOUND;
             if (r == ESP_OK) {
-                audio_tx_tone(line, TONE_RINGBACK);
+                voip_progress_start(line);
                 s_line[line].state = TEL_RINGBACK;
                 s_line[line].peer = PEER_VOIP;
                 activity_log("Line %d: calling %s (%s), board to board", line, a->number, name);
@@ -2506,9 +2525,34 @@ static void pt_play_reorder(int line)
     s_line[line].pt_reorder = true;
 }
 
+/* An outbound VoIP call was placed: quiet until the far end rings or sends
+ * its own audio, as on the phone network. */
+#define VOIP_RINGBACK_FALLBACK_US (4 * 1000000LL)
+static void voip_progress_start(int line)
+{
+    audio_tx_silence(line);
+    s_line[line].voip_rang = false;
+    s_line[line].voip_early = false;
+    s_line[line].voip_ringback_at_us = esp_timer_get_time() + VOIP_RINGBACK_FALLBACK_US;
+}
+
+/* An outbound VoIP call that was never answered: busy for a busy or
+ * declined number, reorder for the rest (no such number, unavailable,
+ * congestion, no response). */
+static void voip_call_failed(int line)
+{
+    int r = voip_last_result(line);
+    bool busy = r == 486 || r == 600 || r == 603;
+    char rb[40];
+    activity_log("Line %d: call didn't go through (%s)", line, pt_result_text(r, rb, sizeof(rb)));
+    s_line[line].peer = PEER_NONE;
+    if (busy) play_persistent(line, TONE_BUSY, TEL_BUSY);
+    else pt_play_reorder(line);
+}
+
 static const char *pt_result_text(int result, char *buf, size_t len)
 {
-    if (result == VOIP_RESULT_TIMEOUT) return "no answer from the server within 3 s";
+    if (result == VOIP_RESULT_TIMEOUT) return "no answer from the server in time";
     if (result == VOIP_RESULT_NO_MEDIA) return "answered, but the audio couldn't start";
     if (result > 0) { snprintf(buf, len, "the server answered SIP %d", result); return buf; }
     return "the call ended before it was answered";
@@ -3089,6 +3133,21 @@ static void fsm_task(void *arg)
                                         on_voip_incoming(e.line); break;
                 case IN_BT_CALL:        on_bt_call(e.line, (bt_call_state_t)e.digit); break;
                 case IN_COIN:           on_coin(e.line, (signed char)e.digit, (payphone_src_t)e.kind); break;
+                case IN_VOIP_RINGING:
+                    if (s_line[e.line].state == TEL_RINGBACK && s_line[e.line].peer == PEER_VOIP &&
+                        !s_line[e.line].pt_call && !s_line[e.line].voip_early && !s_line[e.line].voip_rang) {
+                        s_line[e.line].voip_rang = true;
+                        audio_tx_tone(e.line, TONE_RINGBACK);
+                    }
+                    break;
+                case IN_VOIP_EARLY:
+                    /* The far end's own ringback, busy tone or announcement. */
+                    if (s_line[e.line].state == TEL_RINGBACK && s_line[e.line].peer == PEER_VOIP &&
+                        !s_line[e.line].pt_call) {
+                        s_line[e.line].voip_early = true;
+                        audio_tx_external(e.line, true);
+                    }
+                    break;
                 case IN_VOIP_ANSWERED:
                     if (s_line[e.line].state == TEL_PT_CONNECTING && s_line[e.line].pt_call) {
                         pt_answered(e.line);
@@ -3121,6 +3180,19 @@ static void fsm_task(void *arg)
                         activity_log("Line %d: server call ended", e.line);
                         if (line_offhook(e.line)) pt_play_reorder(e.line);
                         else enter_idle(e.line);
+                    } else if (s_line[e.line].peer == PEER_VOIP && s_line[e.line].state == TEL_RINGBACK &&
+                               line_offhook(e.line)) {
+                        /* Our call never got answered: say why, as the phone
+                         * network does, instead of dial tone. */
+                        voip_call_failed(e.line);
+                    } else if (s_line[e.line].peer == PEER_VOIP && s_line[e.line].state == TEL_INCALL &&
+                               sip_line_on(e.line) && line_offhook(e.line) && !am_active(e.line)) {
+                        /* The far end hung up a call this server-numbers line
+                         * placed or took: reorder until hang-up, as on a DISA
+                         * line, rather than this phone's dial tone. */
+                        s_line[e.line].peer = PEER_NONE;
+                        activity_log("Line %d: VoIP call ended", e.line);
+                        pt_play_reorder(e.line);
                     } else if (s_line[e.line].peer == PEER_VOIP) {
                         /* If we were still ringing (incoming call closed --
                          * caller hung up/CANCELed -- before anyone picked
@@ -3299,6 +3371,14 @@ static void fsm_task(void *arg)
                 }
             }
             s_line[line].tick_state = ts;
+            if (ts == TEL_RINGBACK && s_line[line].peer == PEER_VOIP && !s_line[line].pt_call &&
+                !s_line[line].voip_rang && !s_line[line].voip_early && s_line[line].voip_ringback_at_us &&
+                now >= s_line[line].voip_ringback_at_us) {
+                /* Nothing from the far end yet: ring anyway, so the line
+                 * doesn't sound dead. */
+                s_line[line].voip_rang = true;
+                audio_tx_tone(line, TONE_RINGBACK);
+            }
             timer_tick(line, now);
             alarm_tick(line, now);
             cbk_tick(line, now);
@@ -3885,7 +3965,7 @@ esp_err_t telephony_start(void)
      * not stack, but this task's other call chains -- storage/dialplan/audio
      * -- were clearly already close to the edge). Headroom, not exact
      * measurement. */
-    BaseType_t ok = xTaskCreate(fsm_task, "tel_fsm", 6144, NULL, 5, NULL);
+    BaseType_t ok = xTaskCreate(fsm_task, "tel_fsm", 6144, NULL, 5, &s_fsm_task);
     if (ok != pdPASS) return ESP_FAIL;
 
     ESP_LOGI(TAG, "telephony started (%d line%s serviced)", NLINES_ACTIVE,
