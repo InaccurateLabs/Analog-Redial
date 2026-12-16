@@ -1,16 +1,22 @@
 #!/bin/sh
-# Allowlist for SIP (UDP 5160) and RTP (UDP 10000-10199): ipset "redial-sip".
-# ufw's /etc/ufw/before.rules accepts those ports only from addresses in it.
+# Allowlist for SIP (UDP 5160) and RTP (UDP 10000-10199): two ipsets.
+#   redial-sip     timed entries, added by the provisioner when a board signs a request
+#   redial-static  permanent entries from /etc/redial-allowlist/static
+# (separate sets, so the provisioner refreshing a timed entry can't turn a
+# permanent address into one that expires). ufw's /etc/ufw/before.rules
+# accepts those ports only from addresses in either set.
 #
-#   redial-allowlist boot            create the set, load static + saved entries
+#   redial-allowlist boot            create the sets, load static + saved entries
 #   redial-allowlist add <ip> [sec]  add/refresh an address (default 14 days; 0 = forever)
 #   redial-allowlist del <ip>
 #   redial-allowlist list
 #   redial-allowlist save            keep timed entries across a reboot
 #
-# Static entries (never expire): /etc/redial-allowlist/static, one IP or CIDR per line.
+# Static entries (never expire): /etc/redial-allowlist/static, one IP or CIDR per line;
+# run "redial-allowlist boot" again after editing it.
 set -eu
 SET=redial-sip
+STATIC_SET=redial-static
 TTL=1209600
 STATIC=/etc/redial-allowlist/static
 SAVED=/var/lib/redial-allowlist/saved
@@ -19,6 +25,8 @@ IPSET=/usr/sbin/ipset
 case "${1:-}" in
 boot)
     $IPSET create -exist $SET hash:net timeout $TTL
+    $IPSET create -exist $STATIC_SET hash:net
+    $IPSET flush $STATIC_SET
     if [ -f "$SAVED" ]; then
         # lines: "add redial-sip 1.2.3.4 timeout 12345"
         grep '^add ' "$SAVED" | while read -r _ _ ip _ t; do
@@ -27,16 +35,16 @@ boot)
     fi
     if [ -f "$STATIC" ]; then
         grep -vE '^\s*(#|$)' "$STATIC" | while read -r ip _; do
-            $IPSET add -exist $SET "$ip" timeout 0
+            $IPSET add -exist $STATIC_SET "$ip"
         done
     fi
     ;;
 add)  $IPSET add -exist $SET "$2" timeout "${3:-$TTL}" ;;
 del)  $IPSET del -exist $SET "$2" ;;
-list) $IPSET list $SET ;;
+list) $IPSET list $STATIC_SET; echo; $IPSET list $SET ;;
 save)
     mkdir -p "$(dirname "$SAVED")"
-    $IPSET save $SET | grep '^add ' | grep -v ' timeout 0$' > "$SAVED.tmp" || true
+    $IPSET save $SET | grep '^add ' > "$SAVED.tmp" || true
     mv "$SAVED.tmp" "$SAVED"
     ;;
 *) sed -n '2,13p' "$0"; exit 2 ;;

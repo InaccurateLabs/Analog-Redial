@@ -1,5 +1,7 @@
 # Add to /etc/ufw/before.rules, just before the final COMMIT of the *filter table.
-# Analog Redial: SIP and RTP only from allowlisted addresses (ipset redial-sip,
+# Analog Redial: SIP and RTP only from allowlisted addresses (ipsets redial-sip and redial-static,
 # see /usr/local/sbin/redial-allowlist)
 -A ufw-before-input -p udp --dport 5160 -m set --match-set redial-sip src -j ACCEPT
 -A ufw-before-input -p udp --dport 10000:10199 -m set --match-set redial-sip src -j ACCEPT
+-A ufw-before-input -p udp --dport 5160 -m set --match-set redial-static src -j ACCEPT
+-A ufw-before-input -p udp --dport 10000:10199 -m set --match-set redial-static src -j ACCEPT

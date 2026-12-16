@@ -29,7 +29,7 @@ firewall (ufw) does the rest. SIP is on 5160, not 5060, to avoid most scanners.
 | `Caddyfile` | `/etc/caddy/Caddyfile`: HTTPS with a Let's Encrypt certificate obtained on port 443 (TLS-ALPN), so port 80 stays closed |
 | `asterisk/pjsip.conf`, `extensions.conf`, `rtp.conf`, `logger.conf` | `/etc/asterisk/` (owner `asterisk`, mode 640). The provisioner's installer adds its `#include` lines |
 | `asterisk/modules-noload.txt` | Lines for `/etc/asterisk/modules.conf`, above `[global]`: turns off every channel driver but PJSIP (Asterisk 20 still starts chan_sip on 5060 otherwise) |
-| `redial-allowlist` | `/usr/local/sbin/`: manages the `redial-sip` ipset |
+| `redial-allowlist` | `/usr/local/sbin/`: manages the `redial-sip` (timed) and `redial-static` (permanent) ipsets |
 | `systemd/*` | `/etc/systemd/system/`: creates the set before ufw starts, saves it hourly |
 | `before.rules.snippet` | Added to `/etc/ufw/before.rules`: SIP and RTP only from the set |
 | `fail2ban-asterisk.local` | `/etc/fail2ban/jail.d/asterisk.local` |

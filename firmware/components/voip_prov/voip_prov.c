@@ -411,8 +411,15 @@ esp_err_t voip_prov_register(int line, const char *number, char *msg, size_t msg
                 snprintf(host, sizeof(host), "%s:%d", server->valuestring, port->valueint);
             else
                 snprintf(host, sizeof(host), "%s", server->valuestring);
-            if (line == 0) voip_set_config(host, user->valuestring, pass->valuestring, NULL, NULL);
-            else           voip_set_config(host, NULL, NULL, user->valuestring, pass->valuestring);
+            /* Both lines share one server setting: moving this line to a different
+             * server leaves the other line's account pointing at a server that
+             * doesn't know it, where it would keep failing to register (and
+             * could get the board's address banned). Clear it instead. */
+            bool moved = strcmp(host, voip_server()) != 0;
+            if (line == 0) voip_set_config(host, user->valuestring, pass->valuestring,
+                                           moved ? "" : NULL, moved ? "" : NULL);
+            else           voip_set_config(host, moved ? "" : NULL, moved ? "" : NULL,
+                                           user->valuestring, pass->valuestring);
             voip_set_enabled(true);
             snprintf(msg, msg_len, "Line %d is now %s", line + 1, user->valuestring);
             ESP_LOGI(TAG, "line %d registered as %s on %s", line, user->valuestring, host);

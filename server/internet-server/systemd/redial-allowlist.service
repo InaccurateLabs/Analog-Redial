@@ -1,5 +1,5 @@
 [Unit]
-Description=Analog Redial SIP/RTP allowlist (ipset redial-sip)
+Description=Analog Redial SIP/RTP allowlist (ipsets redial-sip and redial-static)
 DefaultDependencies=no
 After=local-fs.target
 Before=ufw.service network-pre.target
