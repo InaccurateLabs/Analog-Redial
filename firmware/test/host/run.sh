@@ -50,6 +50,9 @@ VO="$HERE/../../components/voip"
 cp "$VO/rtp_event.c" "$VO/include/rtp_event.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_rtp_event.c rtp_event.c -o run_test_rtp_event
 ./run_test_rtp_event
+cp "$VO/sip_util.c" "$VO/include/sip_util.h" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_sip_util.c sip_util.c -o run_test_sip_util
+./run_test_sip_util
 TP="$HERE/../../components/telephony"
 cp "$TP/pt_escape.c" "$TP/include/pt_escape.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_pt_escape.c pt_escape.c -o run_test_pt_escape
