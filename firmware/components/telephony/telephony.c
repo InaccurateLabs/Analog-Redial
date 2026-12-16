@@ -2773,6 +2773,17 @@ static void process_digit(int line, char ch)
     }
 
     tel_state_t st = s_line[line].state;
+    /* Any other SIP call (an answered one, a number sent in the INVITE, or a
+     * board-to-board call): the far end may be an IVR or voicemail menu, so
+     * every digit goes there. With voice effects on, an effect key also
+     * switches the effect (in_call_key() does nothing with them off). */
+    if (st == TEL_INCALL && s_line[line].peer == PEER_VOIP) {
+        esp_err_t r = voip_send_dtmf(line, ch);
+        if (r == ESP_OK) ESP_LOGI(TAG, "line %d: in-call digit '%c' sent to the far end", line, ch);
+        else ESP_LOGW(TAG, "line %d: in-call digit '%c' not sent: %s", line, ch, esp_err_to_name(r));
+        in_call_key(line, ch);
+        return;
+    }
     if (st == TEL_INCALL) {
         in_call_key(line, ch);
         return;

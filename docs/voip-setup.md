@@ -208,7 +208,9 @@ and, before the `Hangup()` of each phone's own extension,
 `same => n,GotoIf($["${REDIAL_PT}"="1"]?redial-status,${DIALSTATUS},1)`, so
 a pass-through caller hears busy or congestion. `Answer()` is required: the
 board ignores 1xx responses and has no early media. The endpoints need
-`dtmf_mode=rfc4733` (Asterisk's default).
+`dtmf_mode=rfc4733` (Asterisk's default): digits dialed during any VoIP call,
+from a rotary or a touch-tone phone, go to the server as RFC 4733 events, so
+voicemail and IVR menus work.
 
 **Toll fraud.** `rotary-out` includes only the phone context. A trunk pattern
 added there can be dialed from any pass-through phone, so limit it to the
