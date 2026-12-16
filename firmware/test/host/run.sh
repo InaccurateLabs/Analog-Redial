@@ -53,6 +53,9 @@ cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_rtp_event.c rtp_event.c -o run_
 cp "$VO/sip_util.c" "$VO/include/sip_util.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_sip_util.c sip_util.c -o run_test_sip_util
 ./run_test_sip_util
+cp "$VO/jitbuf.c" "$VO/include/jitbuf.h" "$HERE/../../components/audio_convert/include/g711.h" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_jitbuf.c jitbuf.c -lm -o run_test_jitbuf
+./run_test_jitbuf
 TP="$HERE/../../components/telephony"
 cp "$TP/pt_escape.c" "$TP/include/pt_escape.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_pt_escape.c pt_escape.c -o run_test_pt_escape

@@ -659,6 +659,11 @@ static cJSON *build_status_json(void)
             cJSON_AddNumberToObject(jr, "rx_max_gap_ms", rs.rx_max_gap_ms);
             cJSON_AddNumberToObject(jr, "jitter_ms", rs.jitter_us / 1000.0);
             cJSON_AddNumberToObject(jr, "dl_drops", rs.dl_drops);
+            cJSON_AddNumberToObject(jr, "playout_delay_ms", rs.jb_delay_ms);
+            cJSON_AddNumberToObject(jr, "playout_max_delay_ms", rs.jb_max_delay_ms);
+            cJSON_AddNumberToObject(jr, "concealed", rs.concealed);
+            cJSON_AddNumberToObject(jr, "playout_dropped", rs.jb_dropped);
+            cJSON_AddNumberToObject(jr, "too_late", rs.too_late);
             cJSON_AddNumberToObject(jr, "tx_pkts", rs.tx_pkts);
             cJSON_AddNumberToObject(jr, "tx_underruns", rs.tx_underruns);
             cJSON_AddNumberToObject(jr, "tx_send_fail", rs.tx_send_fail);
@@ -7324,21 +7329,24 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
             "<div class=\"statusrow\"><span class=\"label\">Packets received</span><span>%lu</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Packets lost</span>"
             "<span><span class=\"pill %s\">%lu (%u.%u%%)</span></span></div>"
-            "<div class=\"statusrow\"><span class=\"label\">Late or out of order</span><span>%lu</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Out of order / too late to play</span><span>%lu / %lu</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Jitter (timing wobble)</span><span>%lu.%lu ms</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Longest silence between packets</span>"
             "<span><span class=\"pill %s\">%lu ms</span></span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Gaps over 60 ms</span><span>%lu</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Playback buffer overflows</span><span>%lu</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Audio made up for lost packets</span><span>%lu ms</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Playout delay, last / most</span><span>%u / %u ms</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Sent / microphone underruns / send failures</span>"
             "<span>%lu / %lu / %lu</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Wi-Fi signal, start &rarr; end</span><span>%d &rarr; %d dBm</span></div>"
             "<div class=\"statusrow\"><span class=\"label\">Lowest free memory since boot</span><span>%lu bytes</span></div>",
             (unsigned long)t.duration_s, (unsigned long)t.rx_pkts, loss_cls, (unsigned long)t.rx_lost,
-            loss_x10 / 10, loss_x10 % 10, (unsigned long)t.rx_late,
+            loss_x10 / 10, loss_x10 % 10, (unsigned long)t.rx_late, (unsigned long)t.too_late,
             (unsigned long)(t.jitter_us / 1000), (unsigned long)((t.jitter_us % 1000) / 100),
             gap_cls, (unsigned long)t.rx_max_gap_ms, (unsigned long)t.rx_gaps60,
-            (unsigned long)t.dl_drops, (unsigned long)t.tx_pkts, (unsigned long)t.tx_underruns,
+            (unsigned long)t.dl_drops, (unsigned long)t.concealed * 20, t.jb_delay_ms, t.jb_max_delay_ms,
+            (unsigned long)t.tx_pkts, (unsigned long)t.tx_underruns,
             (unsigned long)t.tx_send_fail, t.rssi_start, t.rssi_end, (unsigned long)t.heap_min_free);
 
         /* In plain words: the most likely cause first. */

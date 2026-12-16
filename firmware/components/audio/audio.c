@@ -380,6 +380,12 @@ uint32_t audio_ext_underruns(int line)
     return s_line[line].ext_underruns;
 }
 
+int audio_ext_queued(int line)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES || !s_line[line].ext || s_line[line].inject_uplink) return -1;
+    return (int)(xStreamBufferBytesAvailable(s_line[line].ext) / sizeof(int16_t));
+}
+
 size_t audio_ext_write(int line, const int16_t *mono, size_t n)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES || !s_line[line].ext) return 0;
