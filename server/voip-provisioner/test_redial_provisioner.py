@@ -329,15 +329,12 @@ class ProvisionerTest(unittest.TestCase):
         self.assertEqual(out["allowed"], False)
         self.assertEqual(out["ip"], "127.0.0.1")
 
-    def test_hello_adds_address_once_per_refresh(self):
+    def test_hello_adds_address_every_time(self):
         log = self.allow_log()
         status, out = self.post("/api/v1/hello", {})
         self.assertEqual((status, out["allowed"]), (200, True))
         status, out = self.post("/api/v1/hello", {})
         self.assertEqual((status, out["allowed"]), (200, True))
-        self.assertEqual(self.read_log(log), ["127.0.0.1"])   # second call within allow_refresh_s
-        self.svc.allowed.clear()
-        self.post("/api/v1/hello", {})
         self.assertEqual(self.read_log(log), ["127.0.0.1", "127.0.0.1"])
 
     def test_register_adds_address(self):

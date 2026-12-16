@@ -11,6 +11,8 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "aec.h"
+#include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -505,6 +507,13 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
 #define HELLO_RETRY_S     (10 * 60)    /* after a hello that failed */
 #define HELLO_UNREG_S     (3 * 60)     /* a line unregistered this long asks for one */
 #define HELLO_UNREG_GAP_S (30 * 60)    /* ...but not more often than this while it stays down */
+#define HELLO_BOOT_WAIT_S (3 * 60)     /* let startup's own allocations settle first */
+#define HELLO_MIN_FREE    (48 * 1024)  /* a TLS handshake briefly needs ~45 KB (measured: a 2-line board
+                                          went from 45 KB free to 252 bytes); same as the update check */
+#define HELLO_MIN_BLOCK   (12 * 1024)
+#define HELLO_STACK       6144         /* measured use ~3.4 KB */
+#define CLOCK_SET_AFTER   1767225600   /* 2026-01-01: before that the clock isn't set, and the
+                                          server's certificate would look not yet valid */
 
 static int64_t       s_hello_ok_us, s_hello_try_us, s_unreg_since_us;   /* 0 = never / not now */
 static volatile bool s_hello_running;
@@ -545,12 +554,28 @@ static void hello_task(void *arg)
 {
     (void)arg;
     char msg[VOIP_PROV_MSG_LEN];
-    esp_err_t err = voip_prov_hello(msg, sizeof(msg));
+    /* Like the weather download and the update check: hand back the echo
+     * cancellers' buffers (idle lines only) for the length of the handshake. */
+    bool aec_freed = aec_release_buffers();
+    esp_err_t err;
+    if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < HELLO_MIN_FREE ||
+        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < HELLO_MIN_BLOCK) {
+        snprintf(msg, sizeof(msg), "Waiting for enough free memory (%u KB free, largest block %u KB)",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+        err = ESP_ERR_NO_MEM;
+    } else {
+        err = voip_prov_hello(msg, sizeof(msg));
+    }
+    if (aec_freed) aec_restore_buffers();
     int64_t now = esp_timer_get_time();
     s_hello_try_us = now;
     if (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED) s_hello_ok_us = now;
     if (err == ESP_OK) ESP_LOGI(TAG, "hello: %s", msg);
     else               ESP_LOGW(TAG, "hello: %s", msg);
+    ESP_LOGI(TAG, "hello: %u bytes of stack to spare, %u KB free now",
+             (unsigned)uxTaskGetStackHighWaterMark(NULL),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024));
     snprintf(s_hello_status, sizeof(s_hello_status), "%s", msg);
     s_hello_running = false;
     vTaskDelete(NULL);
@@ -564,6 +589,7 @@ static void hello_tick(void *arg)
     if (s_hello_running || !s_url[0] || (!s_token[0] && !s_key[0])) return;
     if (!wifi_is_connected() || voip_call_active()) return;
     int64_t now = esp_timer_get_time();
+    if (now < (int64_t)HELLO_BOOT_WAIT_S * 1000000 || time(NULL) < CLOCK_SET_AFTER) return;
 
     bool unreg = false;
     if (voip_is_enabled()) {
@@ -581,7 +607,7 @@ static void hello_tick(void *arg)
         now - s_hello_try_us < (int64_t)HELLO_RETRY_S * 1000000) return;
 
     s_hello_running = true;
-    if (xTaskCreate(hello_task, "prov_hello", 8192, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
+    if (xTaskCreate(hello_task, "prov_hello", HELLO_STACK, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
         s_hello_running = false;
         s_hello_try_us = now;
         ESP_LOGW(TAG, "hello: not enough memory to start; will try again");

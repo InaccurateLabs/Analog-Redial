@@ -98,9 +98,9 @@ DEFAULT_CONFIG = {
     # Firewall allowlist (internet servers). Run with the caller's address on
     # every signed /hello and on each successful /register, e.g.
     # ["/usr/sbin/ipset", "add", "-exist", "redial-sip", "{ip}", "timeout", "1209600"].
-    # [] = off. The same address is re-added at most every allow_refresh_s.
+    # [] = off. Run every time (boards say hello about once a day), so an entry
+    # removed by hand comes back on the next hello.
     "allow_command": [],
-    "allow_refresh_s": 3600,
     "keys": [],
 }
 
@@ -251,7 +251,6 @@ class Service:
         self.nonces = {}
         self.rate = {}
         self.tts_voice = ("", 0.0)   # (voice the TTS service reports, when we asked)
-        self.allowed = {}             # address -> when allow_command last ran for it
         self.lock = threading.Lock()
 
     def reload_config(self):
@@ -350,7 +349,7 @@ class Service:
 
     def allow(self, ip):
         """Adds a caller's address to the firewall allowlist (allow_command).
-        True if the address is on it (just added or added recently)."""
+        True if the command succeeded."""
         cmd = self.cfg["allow_command"]
         if not cmd:
             return False
@@ -358,10 +357,6 @@ class Service:
             ip = str(ipaddress.ip_address(ip))
         except ValueError:
             return False
-        now = time.time()
-        with self.lock:
-            if now - self.allowed.get(ip, 0) < self.cfg["allow_refresh_s"]:
-                return True
         try:
             r = subprocess.run([part.replace("{ip}", ip) for part in cmd],
                                capture_output=True, text=True, timeout=10)
@@ -371,11 +366,6 @@ class Service:
         if r.returncode != 0:
             sys.stderr.write(f"allow {ip}: {r.stderr.strip()[:200]}\n")
             return False
-        with self.lock:
-            if len(self.allowed) > 5000:
-                self.allowed = {k: t for k, t in self.allowed.items()
-                                if now - t < self.cfg["allow_refresh_s"]}
-            self.allowed[ip] = now
         return True
 
     # -- endpoints ---------------------------------------------------------

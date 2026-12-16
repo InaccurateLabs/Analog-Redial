@@ -59,6 +59,14 @@ Then in `/etc/redial-provisioner/config.json` set `"listen": "127.0.0.1"`,
 
 ## The allowlist
 
+Boards keep themselves on it: registering a number adds the board's address
+for 14 days, and each board says hello (a signed request) after Wi-Fi
+connects, once a day, and when a line has stopped registering for a few
+minutes, which is what happens when a home's address changes. A board that
+is already registered also stays reachable on its own: Asterisk pings it
+every 25 seconds, and the firewall lets the replies through.
+
+
 ```bash
 sudo redial-allowlist list
 sudo redial-allowlist add 198.51.100.4        # 14 days
@@ -71,8 +79,6 @@ in fail2ban's `ignoreip` too: an Asterisk ban blocks every port, SSH included.
 
 ## Not done yet
 
-- Boards don't send `hello` yet (the provisioner side is done: a signed
-  `hello` or a successful `register` adds the caller's address for 14 days).
 - Firmware: the SIP port is fixed at 5060 on the board, so boards can't
   register with this server until that changes.
 - Circles (who can call whom).
