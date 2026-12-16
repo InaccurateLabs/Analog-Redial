@@ -101,6 +101,8 @@ DEFAULT_CONFIG = {
     # [] = off. Run every time (boards say hello about once a day), so an entry
     # removed by hand comes back on the next hello.
     "allow_command": [],
+    # Numbers the dialplan uses itself (test numbers, services): never handed out.
+    "reserved": [],
     "keys": [],
 }
 
@@ -334,6 +336,8 @@ class Service:
         if not k:
             raise ApiError(403, "key_revoked", "This board's key no longer exists")
         lo, hi = k.get("number_min", 1000), k.get("number_max", 9999)
+        if number in [str(n) for n in self.cfg["reserved"]]:
+            raise ApiError(409, "taken", f"{number} is reserved on this server")
         if not lo <= int(number) <= hi:
             raise ApiError(400, "out_of_range", f"Pick a number from {lo} to {hi}",
                            number_min=lo, number_max=hi)

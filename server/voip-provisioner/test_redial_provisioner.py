@@ -359,5 +359,13 @@ class ProvisionerTest(unittest.TestCase):
         self.assertEqual((status, out["allowed"]), (200, False))
 
 
+    def test_reserved_numbers_are_never_handed_out(self):
+        self.set_cfg(reserved=["1234"])
+        status, out = self.post("/api/v1/register", {"board_id": BOARD_A, "board_name": "a", "line": 0, "number": "1234"})
+        self.assertEqual((status, out["error"]), (409, "taken"))
+        status, out = self.post("/api/v1/check", {"number": "1234"})
+        self.assertEqual(status, 409)
+
+
 if __name__ == "__main__":
     unittest.main()
