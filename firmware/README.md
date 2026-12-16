@@ -9,8 +9,7 @@ Current production board is **v4**, ESP32-C6-DevKitC-1 + **ES8388** codec
 + AG1171 SLIC(s) (`board_pins_smd4.h`) — see
 [`../docs/hardware-smd4.md`](../docs/hardware-smd4.md). The original
 through-hole reference board (WM8731 codec) is no longer supported by this
-firmware; its docs are archived under
-[`archive/hardware/through-hole-wm8731/`](../archive/hardware/through-hole-wm8731/).
+firmware.
 
 See [`../docs/features.md`](../docs/features.md) for the feature list and
 architecture. GPIO maps live in `components/board/include/`
