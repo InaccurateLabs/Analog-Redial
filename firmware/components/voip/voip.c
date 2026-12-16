@@ -131,6 +131,8 @@ typedef struct {
     int      sdp_ev_pt;           /* telephone-event PT in our SDP, -1 = left out */
     sdp_dir_t sdp_dir;            /* the direction we give */
     int      last_result;         /* last outbound call: 200, a SIP code, or VOIP_RESULT_* */
+    bool     rang;                /* outbound: VOIP_EV_RINGING sent */
+    bool     early_media;         /* outbound: RTP up from a 183's SDP, before the answer */
     struct sockaddr_in dest;      /* where this dialog's requests go */
     char     home[12];            /* this line's home-network number ("" = none) */
 
@@ -1003,6 +1005,7 @@ static void reset_call(line_t *L)
     L->hotline = false;
     L->invite_deadline_us = 0;
     L->sdp_id = 0;
+    L->rang = L->early_media = false;
     /* Nothing more to resend for this call. A final non-2xx (603, 487) keeps
      * going until its ACK: it was sent just before the call ended here. */
     int line = (int)(L - s_l);
@@ -1239,14 +1242,25 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
             if (get_header(msg, "Contact", "m", contact, sizeof(contact)))
                 get_uri(contact, L->remote_target, sizeof(L->remote_target));
-            parse_sdp(msg, L->peer_rtp_ip, sizeof(L->peer_rtp_ip), &L->peer_rtp_port);
+            char sip_[16];
+            uint16_t sport_ = 0;
+            bool has_sdp = parse_sdp(msg, sip_, sizeof(sip_), &sport_);
+            if (has_sdp) {
+                strlcpy(L->peer_rtp_ip, sip_, sizeof(L->peer_rtp_ip));
+                L->peer_rtp_port = sport_;
+            }
             send_ack(line, true); /* 2xx ACK: new transaction to peer target */
             L->invite_deadline_us = 0;
             /* Dialed digits go to the far end as the telephone-event it offered. */
-            rtp_set_event_pt(line, sdp_event_pt(msg));
-            bool pcmu = sdp_offers_pcmu(msg);
+            if (has_sdp) rtp_set_event_pt(line, sdp_event_pt(msg));
+            /* After early media the 2xx may repeat the 183's answer or carry
+             * none: the media already running is the call's. */
+            bool pcmu = has_sdp ? sdp_offers_pcmu(msg) : L->early_media;
             if (!pcmu) ESP_LOGW(TAG, "line %d: the answer has no PCMU -- ending the call", line);
-            if (pcmu && L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
+            bool media = pcmu && L->peer_rtp_port;
+            if (media && L->early_media) rtp_set_remote(line, L->peer_rtp_ip, L->peer_rtp_port);
+            else if (media) media = rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK;
+            if (media) {
                 /* An answer that holds us from the start (rare) is followed too. */
                 rtp_apply_direction(line, sdp_answer_direction(sdp_direction(msg)));
                 L->state = CALL_ACTIVE;
@@ -1254,21 +1268,46 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
                 emit(line, VOIP_EV_ANSWERED, NULL);
             } else {
                 send_bye(line);
+                if (L->early_media) rtp_stop(line);
                 L->last_result = VOIP_RESULT_NO_MEDIA;
                 reset_call(L);
                 emit(line, VOIP_EV_CLOSED, NULL);
+            }
+        } else if (code >= 180 && code < 200) {
+            /* 180 Ringing or 183 Session Progress. With an SDP (183, and
+             * Asterisk's progressinband 180), the far end's own ringback,
+             * busy tone or announcement: play it. Without, ring locally. The
+             * dial-tone hotline is answered at once and plays its own tone. */
+            char ip[16];
+            uint16_t port = 0;
+            if (!L->hotline && !L->early_media && parse_sdp(msg, ip, sizeof(ip), &port) &&
+                sdp_offers_pcmu(msg)) {
+                strlcpy(L->peer_rtp_ip, ip, sizeof(L->peer_rtp_ip));
+                L->peer_rtp_port = port;
+                rtp_set_event_pt(line, sdp_event_pt(msg));
+                if (rtp_start(line, ip, port) == ESP_OK) {
+                    rtp_set_direction(line, false, true);   /* listen only until answered */
+                    L->early_media = true;
+                    ESP_LOGI(TAG, "line %d: early media (%d) from %s:%u", line, code, ip, port);
+                    emit(line, VOIP_EV_EARLY_MEDIA, NULL);
+                }
+            }
+            if (!L->rang && !L->early_media) {
+                L->rang = true;
+                emit(line, VOIP_EV_RINGING, NULL);
             }
         } else if (code >= 300) {
             char to[160];
             get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
             send_ack(line, false); /* ACK the non-2xx final (same branch) */
+            if (L->early_media) rtp_stop(line);
             L->last_result = code;
             reset_call(L);
             emit(line, VOIP_EV_CLOSED, NULL);
             ESP_LOGW(TAG, "line %d: INVITE failed %d", line, code);
         }
     }
-    /* 1xx and BYE/CANCEL responses: nothing to do. */
+    /* 100 Trying and BYE/CANCEL responses: nothing to do. */
 }
 
 /* Calls only come through the configured SIP server. Anything else on the
@@ -1818,6 +1857,7 @@ static void sip_task(void *arg)
                      (L->hotline ? INVITE_HOTLINE_MS : INVITE_NORESP_MS) / 1000);
             send_cancel(i);
             zombie_arm(i);
+            if (L->early_media) rtp_stop(i);
             L->last_result = VOIP_RESULT_TIMEOUT;
             reset_call(L);
             emit(i, VOIP_EV_CLOSED, NULL);
