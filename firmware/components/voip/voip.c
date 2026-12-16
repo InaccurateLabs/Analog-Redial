@@ -12,7 +12,8 @@
  *
  * Over UDP the INVITE transactions resend as RFC 3261 says: our INVITE until
  * a response (Timer A), our final answer to an INVITE until its ACK (Timer G),
- * our ACK again for each repeated 2xx. BYE resends on its own (bye_retx_t).
+ * our ACK again for each repeated 2xx. BYE, CANCEL and the unregistering
+ * REGISTER resend on their own until answered (req_retx_t).
  * One lock (s_lock) covers all of it, for the SIP task and the API callers.
  *
  * Config lives in NVS ("voip" namespace): server + per-line user/password.
@@ -133,6 +134,7 @@ typedef struct {
     int      last_result;         /* last outbound call: 200, a SIP code, or VOIP_RESULT_* */
     bool     rang;                /* outbound: VOIP_EV_RINGING sent */
     bool     early_media;         /* outbound: RTP up from a 183's SDP, before the answer */
+    bool     offer_pending;       /* our 200 to a re-INVITE without SDP made the offer: the ACK answers */
     struct sockaddr_in dest;      /* where this dialog's requests go */
     char     home[12];            /* this line's home-network number ("" = none) */
 
@@ -429,34 +431,41 @@ static void udp_send(const char *msg, const struct sockaddr_in *to)
     sendto(s_sock, msg, strlen(msg), 0, (const struct sockaddr *)to, sizeof(*to));
 }
 
-/* A BYE is sent again (0.5, 1, 2 and 4 s later) until its 200 OK arrives: over
- * UDP a single lost hang-up would leave the other phone in the call. */
+/* A request that ends something -- BYE, CANCEL, the unregistering
+ * REGISTER -- is sent again (0.5, 1, 2 and 4 s later) until a final
+ * response to it arrives: over UDP a single lost one would leave the other
+ * phone in the call, still ringing, or still sending calls here. Slots
+ * 0..NLINES-1 are each line's BYE or CANCEL; NLINES.. its unregister. */
 #define BYE_RETX_MAX 1024
+#define RETX_SLOTS   (2 * NLINES)
 typedef struct {
     char               msg[BYE_RETX_MAX];
     struct sockaddr_in to;
     char               callid[80];
+    char               method[12];
     int64_t            next_us;
     volatile int       left;
-} bye_retx_t;
-static bye_retx_t s_bye[2];
+} req_retx_t;
+static req_retx_t s_retx[RETX_SLOTS];
 
-static void bye_arm(int line, const char *msg, const struct sockaddr_in *to, const char *callid)
+static void retx_arm(int slot, const char *msg, const struct sockaddr_in *to, const char *callid,
+                     const char *method)
 {
-    if (line < 0 || line >= 2 || strlen(msg) >= BYE_RETX_MAX) return;
-    bye_retx_t *b = &s_bye[line];
+    if (slot < 0 || slot >= RETX_SLOTS || strlen(msg) >= BYE_RETX_MAX) return;
+    req_retx_t *b = &s_retx[slot];
     b->left = 0;
     strlcpy(b->msg, msg, sizeof(b->msg));
     b->to = *to;
     strlcpy(b->callid, callid, sizeof(b->callid));
+    strlcpy(b->method, method, sizeof(b->method));
     b->next_us = esp_timer_get_time() + 500000;
     b->left = 4;
 }
 
-static void bye_retx_tick(int64_t now)
+static void retx_tick(int64_t now)
 {
-    for (int i = 0; i < 2; i++) {
-        bye_retx_t *b = &s_bye[i];
+    for (int i = 0; i < RETX_SLOTS; i++) {
+        req_retx_t *b = &s_retx[i];
         if (b->left <= 0 || now < b->next_us) continue;
         udp_send(b->msg, &b->to);
         b->left--;
@@ -464,10 +473,12 @@ static void bye_retx_tick(int64_t now)
     }
 }
 
-static void bye_answered(const char *callid)
+/* A final response to one of them: stop. */
+static void retx_answered(const char *callid, const char *method)
 {
-    for (int i = 0; i < 2; i++)
-        if (s_bye[i].left > 0 && strcmp(s_bye[i].callid, callid) == 0) s_bye[i].left = 0;
+    for (int i = 0; i < RETX_SLOTS; i++)
+        if (s_retx[i].left > 0 && !strcmp(s_retx[i].callid, callid) && !strcmp(s_retx[i].method, method))
+            s_retx[i].left = 0;
 }
 
 /* An outbound INVITE we gave up on (hung up while it rang, or its answer
@@ -706,7 +717,10 @@ static void send_cancel(int line)
         my_user(L), my_host(L), L->from_tag,
         L->dial_uri, L->to_tag[0] ? ";tag=" : "", L->to_tag,
         L->call_id, (unsigned)L->cseq);
-    if (n > 0 && n < (int)MSG_MAX) udp_send(buf, &L->dest);
+    if (n > 0 && n < (int)MSG_MAX) {
+        udp_send(buf, &L->dest);
+        retx_arm(line, buf, &L->dest, L->call_id, "CANCEL");
+    }
 }
 
 /* ACK. For a 2xx it's a new transaction (fresh branch) to the peer's target;
@@ -791,7 +805,7 @@ static void send_bye(int line)
         L->call_id, (unsigned)L->cseq);
     if (n > 0 && n < (int)MSG_MAX) {
         udp_send(buf, &L->dest);
-        bye_arm(line, buf, &L->dest, L->call_id);
+        retx_arm(line, buf, &L->dest, L->call_id, "BYE");
     }
 }
 
@@ -1008,7 +1022,7 @@ static bool zombie_response(const char *msg, const char *callid, uint32_t cseq, 
                 z->from_uri, z->from_tag, to, z->call_id, (unsigned)(z->cseq + 1));
             if (n > 0 && n < (int)sizeof(buf)) {
                 udp_send(buf, &z->dest);
-                bye_arm(i, buf, &z->dest, z->call_id);
+                retx_arm(i, buf, &z->dest, z->call_id, "BYE");
             }
             ESP_LOGW(TAG, "line %d: answer (%d) arrived after we gave up on the call -- ACK, then BYE",
                      i, code);
@@ -1051,7 +1065,7 @@ static void reset_call(line_t *L)
     L->hotline = false;
     L->invite_deadline_us = 0;
     L->sdp_id = 0;
-    L->rang = L->early_media = false;
+    L->rang = L->early_media = L->offer_pending = false;
     L->route[0] = L->in_rr[0] = '\0';
     /* Nothing more to resend for this call. A final non-2xx (603, 487) keeps
      * going until its ACK: it was sent just before the call ended here. */
@@ -1088,6 +1102,7 @@ static void unreg_send(int i)
         digest_header(&u->dg, u->user, u->pass, "REGISTER", uri, ah, sizeof(ah));
     }
     register_send(u->server, &u->to, u->user, u->tag, u->call_id, u->cseq, 0, ah);
+    retx_arm(NLINES + i, s_tx, &u->to, u->call_id, "REGISTER");   /* register_send() built it in s_tx */
 }
 
 /* Unregisters line's current binding, if it has one, and starts the line
@@ -1127,6 +1142,7 @@ static bool unreg_response(const char *msg, const char *callid, uint32_t cseq, i
         unreg_t *u = &s_unreg[i];
         if (!u->active || strcmp(u->call_id, callid) != 0) continue;
         if (cseq != u->cseq || code < 200) return true;
+        retx_answered(callid, "REGISTER");
         bool stale;
         if ((code == 401 || code == 407) && u->tries < 2 &&
             digest_take(&u->dg, msg, code, &stale, i, "unregister")) {
@@ -1175,7 +1191,8 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     uint32_t cseq_num = (uint32_t)strtoul(cseq, NULL, 10);
     bool is_reg = strstr(cseq, "REGISTER") != NULL;
     bool is_inv = strstr(cseq, "INVITE") != NULL;
-    if (strstr(cseq, "BYE")) { bye_answered(callid); return; }
+    if (strstr(cseq, "BYE"))    { if (code >= 200) retx_answered(callid, "BYE");    return; }
+    if (strstr(cseq, "CANCEL")) { if (code >= 200) retx_answered(callid, "CANCEL"); return; }
     if (is_inv && code >= 200 && code < 300 && ack_resend(callid, cseq_num)) return;
     if (is_inv && zombie_response(msg, callid, cseq_num, code)) return;
 
@@ -1444,6 +1461,35 @@ static bool apply_offer(int line, line_t *L, const char *msg)
     return true;
 }
 
+/* The ACK to our 200 that offered SDP (a re-INVITE without one): it carries
+ * the far end's answer. Follow its address, telephone-event number and
+ * direction; our own SDP, the offer, stays as it was. */
+static void ack_answer(int line, const char *msg)
+{
+    line_t *L = &s_l[line];
+    L->offer_pending = false;
+    char ip[16];
+    uint16_t port = 0;
+    if (!parse_sdp(msg, ip, sizeof(ip), &port)) {
+        ESP_LOGW(TAG, "line %d: the ACK has no answer to our offer -- media stays as it was", line);
+        return;
+    }
+    if (!sdp_offers_pcmu(msg)) {
+        ESP_LOGW(TAG, "line %d: the ACK's answer has no PCMU -- media stays as it was", line);
+        return;
+    }
+    if (L->state != CALL_ACTIVE) return;
+    if (strcmp(ip, "0.0.0.0") != 0 && (strcmp(ip, L->peer_rtp_ip) != 0 || port != L->peer_rtp_port)) {
+        strlcpy(L->peer_rtp_ip, ip, sizeof(L->peer_rtp_ip));
+        L->peer_rtp_port = port;
+        rtp_set_remote(line, ip, port);
+    }
+    L->peer_event_pt = sdp_event_pt(msg);
+    rtp_set_event_pt(line, L->peer_event_pt);
+    rtp_apply_direction(line, sdp_answer_direction(sdp_direction(msg)));
+    ESP_LOGI(TAG, "line %d: answer in the ACK -- %s:%u", line, L->peer_rtp_ip, L->peer_rtp_port);
+}
+
 /* Any request other than INVITE, ACK, OPTIONS, or a BYE or CANCEL for a call
  * we have: answered from its own headers, so the line's saved INVITE headers
  * (which our 200 OK and resends are built from) stay as they are. line is the
@@ -1508,7 +1554,11 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
     /* Our own INVITE transactions first, whoever sent this: an ACK only stops
      * a resend, and a repeated INVITE only gets the answer it already had,
      * sent to where the first went. */
-    if (!strcmp(method, "ACK") && ist_ack(callid, cseq_num)) return;
+    if (!strcmp(method, "ACK")) {
+        int al = line_for_callid(callid);
+        if (al >= 0 && s_l[al].offer_pending && cseq_num == s_l[al].in_cseq) ack_answer(al, msg);
+        if (ist_ack(callid, cseq_num)) return;
+    }
     if (!strcmp(method, "INVITE") && ist_resend(callid, cseq_num)) return;
 
     bool home = !from_server(src) && from_home_peer(method, msg, callid, src);
@@ -1579,6 +1629,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
                 /* No offer: ours goes in the 200, unchanged; the answer
                  * comes in the ACK, and we keep the media as it is. */
                 ist_send_final(re_line, L, 200, "OK", true);
+                L->offer_pending = true;
                 ESP_LOGI(TAG, "line %d: re-INVITE without SDP, offered ours unchanged", re_line);
             } else if (apply_offer(re_line, L, msg)) {
                 ist_send_final(re_line, L, 200, "OK", true);
@@ -1898,7 +1949,7 @@ static void sip_task(void *arg)
         }
         int64_t now = esp_timer_get_time();
         lock();
-        bye_retx_tick(now);
+        retx_tick(now);
         txn_tick(now);
         /* An INVITE nobody answered in time (see INVITE_HOTLINE_MS): CANCEL it
          * and end the call, rather than leave the line waiting until on-hook. */

@@ -4901,8 +4901,8 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
     off = append_feature_bar(buf, cap, off, "VoIP server", voip_is_enabled(), "/voip_enable",
         "Calls through your own SIP server (Asterisk): each line becomes an extension there, "
         "reachable from any phone on that server, at home or away. Separate from board-to-board "
-        "calls above, which need no server. Takes effect after a reboot. Turning it off keeps "
-        "everything below.");
+        "calls above, which need no server. Turning it on takes effect after a reboot; turning "
+        "it off unregisters every line at once and keeps everything below.");
 
     /* The server settings only matter once VoIP is turned on, so they start
      * folded away until then. */
@@ -4977,7 +4977,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
     }
     off = appendf(buf, cap, off,
         "<div class=\"toolbar sub\">"
-        "<button type=\"submit\" class=\"primary\">Save (takes effect on reboot)</button>"
+        "<button type=\"submit\" class=\"primary\">Save</button>"
         "<a class=\"button\" href=\"/voip_server_script\" download=\"rotary-voip-server-setup.sh\">"
         "Download setup script</a>"
         "<a class=\"button\" href=\"/voip_instructions.txt\" download=\"voip_setup_instructions.txt\">"
