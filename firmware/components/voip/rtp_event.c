@@ -76,3 +76,33 @@ int sdp_event_pt(const char *msg)
     }
     return -1;
 }
+
+bool sdp_offers_pcmu(const char *msg)
+{
+    if (!msg) return false;
+    const char *body = strstr(msg, "\r\n\r\n");
+    body = body ? body + 4 : msg;
+    for (const char *p = body; *p; ) {
+        if (strncmp(p, "m=audio ", 8) == 0) {
+            /* m=audio <port> RTP/AVP <fmt> <fmt> ... -- port 0 is a refused stream. */
+            char *end;
+            long port = strtol(p + 8, &end, 10);
+            if (end == p + 8 || port <= 0) return false;
+            if (*end == '/') strtol(end + 1, &end, 10);   /* <port>/<count> */
+            while (*end == ' ') end++;
+            if (strncmp(end, "RTP/AVP ", 8) != 0) return false;
+            const char *q = end + 8;
+            while (*q && *q != '\r' && *q != '\n') {
+                while (*q == ' ') q++;
+                if (q[0] == '0' && (q[1] == ' ' || q[1] == '\r' || q[1] == '\n' || q[1] == '\0'))
+                    return true;
+                while (*q && *q != ' ' && *q != '\r' && *q != '\n') q++;
+            }
+            return false;   /* only the first audio stream counts */
+        }
+        const char *nl = strchr(p, '\n');
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return false;
+}

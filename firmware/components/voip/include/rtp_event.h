@@ -37,6 +37,11 @@ size_t rtp_build_event(uint8_t *buf, uint16_t seq, uint32_t ts, uint32_t ssrc,
  * bare SDP body. */
 int sdp_event_pt(const char *msg);
 
+/* The SDP's first audio stream is open (port not 0), plain RTP/AVP, and lists
+ * PCMU (payload 0): the only audio the board sends. Same input as
+ * sdp_event_pt(). */
+bool sdp_offers_pcmu(const char *msg);
+
 #ifdef __cplusplus
 }
 #endif

@@ -3038,7 +3038,7 @@ static void on_onhook(int line)
 static void on_voip_incoming(int line)
 {
     if (s_line[line].state != TEL_IDLE) {
-        voip_hangup(line); /* busy */
+        voip_busy(line);
         return;
     }
     /* Snapshot caller ID now: voip clears it when the call ends, but the

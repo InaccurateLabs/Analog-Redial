@@ -82,6 +82,10 @@ static const char *TAG = "voip";
 #define T1_MS               500
 #define T2_MS               4000
 #define TXN_MS              (64 * T1_MS)
+/* Incoming messages land in a heap buffer this big. An INVITE listing many
+ * codecs can pass MSG_MAX; one that doesn't fit is refused, not cut short. */
+#define RX_MAX              3072
+#define ALLOW_HDR "Allow: INVITE, ACK, BYE, CANCEL, OPTIONS, INFO, UPDATE, NOTIFY\r\n"
 
 typedef enum { CALL_IDLE = 0, CALL_OUTGOING, CALL_INCOMING, CALL_ACTIVE } call_state_t;
 
@@ -572,6 +576,7 @@ static void send_invite(int line, const char *auth_hdr)
         "CSeq: %u INVITE\r\n"
         "Contact: <sip:%s@%s:%d>\r\n"
         "%s"
+        ALLOW_HDR
         "Content-Type: application/sdp\r\n"
         "User-Agent: RotaryPhone-ESP32\r\n"
         "Content-Length: %d\r\n\r\n%s",
@@ -701,16 +706,23 @@ static int build_response(line_t *L, int code, const char *reason, const char *m
 {
     char sdp[400] = "";
     int slen = 0;
-    char extra[200] = "";
+    char extra[240] = "";
+    size_t xl = 0;
     if (with_sdp) {
         slen = snprintf(sdp, sizeof(sdp),
             "v=0\r\no=- %u %u IN IP4 %s\r\ns=phone\r\nc=IN IP4 %s\r\nt=0 0\r\n"
             "m=audio %u RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\n"
             "a=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\na=ptime:20\r\na=sendrecv\r\n",
             (unsigned)esp_random(), (unsigned)esp_random(), s_myip, s_myip, rtp_local_port(line));
-        snprintf(extra, sizeof(extra),
-            "Contact: <sip:%s@%s:%d>\r\nContent-Type: application/sdp\r\n", my_user(L), s_myip, SIP_PORT);
+        xl += snprintf(extra + xl, sizeof(extra) - xl, "Content-Type: application/sdp\r\n");
     }
+    /* A 2xx to an INVITE or UPDATE refreshes the dialog's target. */
+    if (with_sdp || (code >= 200 && code < 300 && !strcmp(method, "UPDATE")))
+        xl += snprintf(extra + xl, sizeof(extra) - xl,
+                       "Contact: <sip:%s@%s:%d>\r\n", my_user(L), s_myip, SIP_PORT);
+    /* Every final response says what we take, so a 405 is useful and the
+     * server knows UPDATE works without SDP (RFC 3261 20.5). */
+    if (code >= 200 && xl < sizeof(extra)) snprintf(extra + xl, sizeof(extra) - xl, "%s", ALLOW_HDR);
     int n = snprintf(buf, bufsz,
         "SIP/2.0 %d %s\r\n"
         "Via: %s\r\n"
@@ -781,19 +793,37 @@ static bool ist_resend(const char *callid, uint32_t cseq)
     return false;
 }
 
-/* A response with no call behind it (busy, no such call), from the request's
- * own headers. */
+/* A response built from the request's own headers, leaving the line's saved
+ * ones alone: for a request with no call behind it (busy, no such call,
+ * refused), or one inside a call that needs only an answer (INFO, NOTIFY,
+ * UPDATE). owner, if given, is the call's line, for our Contact and SDP. A
+ * To without a tag gets one made from the Call-ID, the same on every resend
+ * (RFC 3261 8.2.6.2). */
 static void respond_stateless(const char *msg, const struct sockaddr_in *src, const char *callid,
-                              int code, const char *reason, const char *method, int line)
+                              int code, const char *reason, const char *method, int line,
+                              const line_t *owner, bool with_sdp)
 {
     line_t t = {0};
+    if (owner) {
+        t.local_call = owner->local_call;
+        strlcpy(t.user, owner->user, sizeof(t.user));
+        strlcpy(t.home, owner->home, sizeof(t.home));
+    }
     get_header(msg, "Via", "v", t.in_via, sizeof(t.in_via));
     get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
     get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
+    char tag[8];
+    get_tag(t.in_to, tag, sizeof(tag));
+    if (!tag[0] && code > 100) {
+        uint32_t h = 2166136261u;   /* FNV-1a */
+        for (const char *p = callid; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
+        size_t n = strlen(t.in_to);
+        snprintf(t.in_to + n, sizeof(t.in_to) - n, ";tag=%08x", (unsigned)h);
+    }
     char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t.in_cseq = atoi(cseq);
     strncpy(t.call_id, callid, sizeof(t.call_id) - 1);
     t.reply_addr = *src;
-    send_response(&t, code, reason, method, false, line);
+    send_response(&t, code, reason, method, owner && with_sdp, line);
 }
 
 static void zombie_arm(int line)
@@ -1008,7 +1038,9 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             L->invite_deadline_us = 0;
             /* Dialed digits go to the far end as the telephone-event it offered. */
             rtp_set_event_pt(line, sdp_event_pt(msg));
-            if (L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
+            bool pcmu = sdp_offers_pcmu(msg);
+            if (!pcmu) ESP_LOGW(TAG, "line %d: the answer has no PCMU -- ending the call", line);
+            if (pcmu && L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
                 L->state = CALL_ACTIVE;
                 L->last_result = code;
                 emit(line, VOIP_EV_ANSWERED, NULL);
@@ -1081,6 +1113,51 @@ static bool from_home_peer(const char *method, const char *msg, const char *call
     return line_for_home(user) >= 0;
 }
 
+/* Any request other than INVITE, ACK, OPTIONS, or a BYE or CANCEL for a call
+ * we have: answered from its own headers, so the line's saved INVITE headers
+ * (which our 200 OK and resends are built from) stay as they are. line is the
+ * call it belongs to, or -1. Left unanswered, each would be resent for 32 s,
+ * and an unanswered UPDATE session refresh can end the call. */
+static void answer_other(const char *msg, const struct sockaddr_in *src, const char *callid,
+                         const char *method, int line)
+{
+    const line_t *L = line >= 0 ? &s_l[line] : NULL;
+    int at = line >= 0 ? line : 0;
+    if (!strcmp(method, "BYE") || !strcmp(method, "CANCEL")) {
+        /* For a call that has already ended here: answer, so it isn't resent. */
+        respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, at, NULL, false);
+    } else if (!strcmp(method, "INFO")) {
+        /* Mid-call INFO (SIP INFO DTMF, keep-alives): nothing to do with it. */
+        if (L) respond_stateless(msg, src, callid, 200, "OK", method, at, L, false);
+        else   respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, at, NULL, false);
+    } else if (!strcmp(method, "UPDATE")) {
+        /* A session refresh, or Asterisk's connected-line update. With an
+         * offer, answer with the SDP we already have, as for a re-INVITE. */
+        char ip[16];
+        uint16_t port = 0;
+        bool offer = parse_sdp(msg, ip, sizeof(ip), &port);
+        if (L) respond_stateless(msg, src, callid, 200, "OK", method, at, L, offer);
+        else   respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, at, NULL, false);
+        if (L) ESP_LOGI(TAG, "line %d: UPDATE%s answered", line, offer ? " with SDP," : "");
+    } else if (!strcmp(method, "NOTIFY")) {
+        /* We subscribe to nothing, but Asterisk sends voicemail-waiting
+         * NOTIFYs unasked (message-summary): take those, refuse others. */
+        char ev[40];
+        get_header(msg, "Event", "o", ev, sizeof(ev));
+        if (L || !strncasecmp(ev, "message-summary", 15))
+            respond_stateless(msg, src, callid, 200, "OK", method, at, L, false);
+        else
+            respond_stateless(msg, src, callid, 481, "Subscription Does Not Exist", method, at, NULL, false);
+    } else if (!strcmp(method, "REFER") || !strcmp(method, "MESSAGE") || !strcmp(method, "SUBSCRIBE") ||
+               !strcmp(method, "PUBLISH") || !strcmp(method, "PRACK")) {
+        respond_stateless(msg, src, callid, 405, "Method Not Allowed", method, at, L, false);
+        ESP_LOGI(TAG, "%s refused (405)", method);
+    } else {
+        respond_stateless(msg, src, callid, 501, "Not Implemented", method, at, L, false);
+        ESP_LOGI(TAG, "%s refused (501)", method);
+    }
+}
+
 static void handle_request(const char *msg, const struct sockaddr_in *src)
 {
     char method[16] = "";
@@ -1103,7 +1180,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
      * stops resending it for several seconds, instead of ignoring it. */
     if (!home && !from_server(src) && (!strcmp(method, "BYE") || !strcmp(method, "CANCEL")) &&
         on_our_network(src) && line_for_callid(callid) < 0) {
-        respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, 0);
+        respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, 0, NULL, false);
         return;
     }
     if (strcmp(method, "OPTIONS") != 0 && !from_server(src) && !home) {
@@ -1120,7 +1197,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
     }
 
     if (strcmp(method, "OPTIONS") == 0) {
-        respond_stateless(msg, src, callid, 200, "OK", "OPTIONS", 0);
+        respond_stateless(msg, src, callid, 200, "OK", "OPTIONS", 0, NULL, false);
         return;
     }
 
@@ -1151,7 +1228,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
             }
             if (L->state != CALL_ACTIVE) {
                 /* A re-INVITE before the call is up: not now (RFC 3261 14.2). */
-                respond_stateless(msg, src, callid, 491, "Request Pending", "INVITE", re_line);
+                respond_stateless(msg, src, callid, 491, "Request Pending", "INVITE", re_line, NULL, false);
                 return;
             }
             get_header(msg, "Via", "v", L->in_via, sizeof(L->in_via));
@@ -1171,7 +1248,20 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         line_t *L = &s_l[line];
 
         if (L->state != CALL_IDLE) {
-            respond_stateless(msg, src, callid, 486, "Busy Here", "INVITE", line);
+            respond_stateless(msg, src, callid, 486, "Busy Here", "INVITE", line, NULL, false);
+            return;
+        }
+        /* Only ring for a call we can carry: an offer with an address and
+         * PCMU. Without one (no SDP at all, or only other codecs) refuse it
+         * now, instead of ringing the phone and answering a call that would
+         * connect silent or not at all. */
+        char sdp_ip[16];
+        uint16_t sdp_port = 0;
+        bool has_sdp = parse_sdp(msg, sdp_ip, sizeof(sdp_ip), &sdp_port);
+        if (!has_sdp || !sdp_offers_pcmu(msg)) {
+            respond_stateless(msg, src, callid, 488, "Not Acceptable Here", "INVITE", line, NULL, false);
+            ESP_LOGW(TAG, "line %d: refused a call (488): %s", line,
+                     has_sdp ? "its offer has no PCMU (G.711 u-law)" : "no usable SDP offer in the INVITE");
             return;
         }
 
@@ -1210,12 +1300,11 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         return;
     }
 
-    /* In-dialog request: match by Call-ID. A BYE or CANCEL for a call that
-     * has already ended here gets 481, so it isn't resent for 32 s. */
+    /* In-dialog request: match by Call-ID. */
     int line = line_for_callid(callid);
-    if (line < 0) {
-        if (!strcmp(method, "BYE") || !strcmp(method, "CANCEL"))
-            respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, 0);
+    if (!strcmp(method, "ACK")) return;   /* media already up from our 200 OK */
+    if (line < 0 || (strcmp(method, "BYE") != 0 && strcmp(method, "CANCEL") != 0)) {
+        answer_other(msg, src, callid, method, line);
         return;
     }
     line_t *L = &s_l[line];
@@ -1227,9 +1316,6 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
     L->in_cseq = cseq_num;
     L->reply_addr = *src;
 
-    if (strcmp(method, "ACK") == 0) {
-        return; /* media already up from our 200 OK */
-    }
     if (strcmp(method, "BYE") == 0) {
         send_response(L, 200, "OK", "BYE", false, line);
         rtp_stop(line);
@@ -1370,6 +1456,19 @@ static void txn_tick(int64_t now)
     }
 }
 
+/* A received message that isn't all there: it filled the buffer (UDP drops
+ * the rest), or its body is shorter than its Content-Length says. */
+static bool rx_cut_short(const char *msg, int n)
+{
+    if (n >= RX_MAX - 1) return true;
+    const char *body = strstr(msg, "\r\n\r\n");
+    if (!body) return false;   /* malformed, not cut short: left to the handlers */
+    char cl[16];
+    if (!get_header(msg, "Content-Length", "l", cl, sizeof(cl))) return false;
+    long want = strtol(cl, NULL, 10);
+    return want > 0 && (long)(n - (body + 4 - msg)) < want;
+}
+
 static void sip_task(void *arg)
 {
     while (!wifi_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
@@ -1411,23 +1510,40 @@ static void sip_task(void *arg)
 
     if (server_on && resolve_server(true)) { lock(); register_all(); unlock(); }
 
-    char *msg = malloc(MSG_MAX);
+    char *msg = malloc(RX_MAX);
     if (!msg) { vTaskDelete(NULL); return; }
     int64_t next_resolve = 0;
     int resolve_fails = 0;      /* consecutive failed lookups; 0 = none pending */
     uint32_t last_ip = 0;       /* our last non-zero station address */
     while (1) {
         struct sockaddr_in src; socklen_t sl = sizeof(src);
-        int n = recvfrom(s_sock, msg, MSG_MAX - 1, 0, (struct sockaddr *)&src, &sl);
+        int n = recvfrom(s_sock, msg, RX_MAX - 1, 0, (struct sockaddr *)&src, &sl);
         if (n > 0) {
             msg[n] = '\0';
             char first[80]; size_t fl = 0;
             while (fl < sizeof(first) - 1 && msg[fl] && msg[fl] != '\r') { first[fl] = msg[fl]; fl++; }
             first[fl] = '\0';
             ESP_LOGI(TAG, "rx %d from %s: %s", n, inet_ntoa(src.sin_addr), first);
+            bool response = strncmp(msg, "SIP/2.0", 7) == 0;
             lock();
-            if (strncmp(msg, "SIP/2.0", 7) == 0) handle_response(msg, &src);
-            else handle_request(msg, &src);
+            if (rx_cut_short(msg, n)) {
+                /* Acting on part of a message loses its SDP or headers
+                 * quietly. Refuse a request from the server (513), so it
+                 * fails visibly there too; anything else is only dropped. */
+                ESP_LOGW(TAG, "dropped a %d-byte message from %s: longer than its %d-byte buffer"
+                         " or its Content-Length", n, inet_ntoa(src.sin_addr), RX_MAX - 1);
+                char cid[80];
+                if (!response && from_server(&src) && strncmp(msg, "ACK ", 4) != 0 &&
+                    get_header(msg, "Call-ID", "i", cid, sizeof(cid))) {
+                    char method[16] = "";
+                    sscanf(msg, "%15s", method);
+                    respond_stateless(msg, &src, cid, 513, "Message Too Large", method, 0, NULL, false);
+                }
+            } else if (response) {
+                handle_response(msg, &src);
+            } else {
+                handle_request(msg, &src);
+            }
             unlock();
         }
         int64_t now = esp_timer_get_time();
@@ -1756,20 +1872,43 @@ static esp_err_t answer_locked(int line)
     if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
     line_t *L = &s_l[line];
     if (L->state != CALL_INCOMING) return ESP_ERR_INVALID_STATE;
-    ist_send_final(line, L, 200, "OK", true);
+    /* Media first: the 200 OK commits the caller to the call, so only send
+     * it once RTP is running. The offer was checked before we rang. */
     rtp_set_event_pt(line, L->peer_event_pt);
-    if (L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
-        L->state = CALL_ACTIVE;
-        emit(line, VOIP_EV_ANSWERED, NULL);
-        return ESP_OK;
+    if (!L->peer_rtp_port || rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) != ESP_OK) {
+        ESP_LOGE(TAG, "line %d: couldn't start RTP -- refusing the call (500)", line);
+        ist_send_final(line, L, 500, "Server Internal Error", false);
+        rtp_stop(line);
+        reset_call(L);
+        return ESP_FAIL;
     }
-    return ESP_FAIL;
+    ist_send_final(line, L, 200, "OK", true);
+    L->state = CALL_ACTIVE;
+    emit(line, VOIP_EV_ANSWERED, NULL);
+    return ESP_OK;
 }
 
 esp_err_t voip_answer(int line)
 {
     lock();
     esp_err_t r = answer_locked(line);
+    unlock();
+    return r;
+}
+
+esp_err_t voip_busy(int line)
+{
+    if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
+    lock();
+    line_t *L = &s_l[line];
+    esp_err_t r = ESP_ERR_INVALID_STATE;
+    if (L->state == CALL_INCOMING) {
+        ist_send_final(line, L, 486, "Busy Here", false);
+        rtp_stop(line);
+        reset_call(L);
+        ESP_LOGI(TAG, "line %d: phone in use -- caller gets busy (486)", line);
+        r = ESP_OK;
+    }
     unlock();
     return r;
 }

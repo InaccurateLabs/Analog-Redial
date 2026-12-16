@@ -107,11 +107,28 @@ static void test_sdp(void)
     CHECK(sdp_event_pt("a=rtpmap:101 telephone-event/80000\r\n") == -1, "wrong rate");
 }
 
+static void test_pcmu(void)
+{
+    CHECK(sdp_offers_pcmu("INVITE sip:x SIP/2.0\r\n\r\nv=0\r\nm=audio 4000 RTP/AVP 0 101\r\n"), "PCMU first");
+    CHECK(sdp_offers_pcmu("v=0\r\nm=audio 4000 RTP/AVP 8 9 0\r\n"), "PCMU last");
+    CHECK(sdp_offers_pcmu("v=0\r\nm=audio 4000 RTP/AVP 8 0"), "PCMU at end of text");
+    CHECK(sdp_offers_pcmu("v=0\r\nm=audio 4000/2 RTP/AVP 0\r\n"), "port count");
+    CHECK(!sdp_offers_pcmu("v=0\r\nm=audio 4000 RTP/AVP 8 101\r\n"), "A-law only");
+    CHECK(!sdp_offers_pcmu("v=0\r\nm=audio 4000 RTP/AVP 18 100\r\n"), "100 isn't 0");
+    CHECK(!sdp_offers_pcmu("v=0\r\nm=audio 0 RTP/AVP 0\r\n"), "refused stream");
+    CHECK(!sdp_offers_pcmu("v=0\r\nm=audio 4000 RTP/SAVP 0\r\n"), "SRTP");
+    CHECK(!sdp_offers_pcmu("v=0\r\nm=video 4000 RTP/AVP 0\r\n"), "video only");
+    CHECK(!sdp_offers_pcmu("INVITE sip:x SIP/2.0\r\nContent-Length: 0\r\n\r\n"), "no SDP");
+    CHECK(!sdp_offers_pcmu("X: m=audio 4000 RTP/AVP 0\r\n\r\nv=0\r\n"), "header ignored");
+    CHECK(!sdp_offers_pcmu(NULL), "NULL");
+}
+
 int main(void)
 {
     test_packets();
     test_codes();
     test_sdp();
+    test_pcmu();
     printf("test_rtp_event: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }
