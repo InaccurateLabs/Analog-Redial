@@ -10,6 +10,11 @@
  *   REGISTER (+refresh), outbound INVITE, inbound INVITE, ACK, BYE, CANCEL,
  *   200/486/487/603 responses, single audio stream per line.
  *
+ * Over UDP the INVITE transactions resend as RFC 3261 says: our INVITE until
+ * a response (Timer A), our final answer to an INVITE until its ACK (Timer G),
+ * our ACK again for each repeated 2xx. BYE resends on its own (bye_retx_t).
+ * One lock (s_lock) covers all of it, for the SIP task and the API callers.
+ *
  * Config lives in NVS ("voip" namespace): server + per-line user/password.
  *
  * Home-network calls: a line can also have a "home number" (set by the
@@ -34,6 +39,7 @@
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
 #include <string.h>
@@ -71,6 +77,11 @@ static const char *TAG = "voip";
 /* A cancelled or timed-out INVITE is remembered this long, so a 2xx that
  * crosses our CANCEL still gets its ACK and a BYE (see zombie_t). */
 #define ZOMBIE_MS           32000
+/* RFC 3261 timers: T1 is the round-trip estimate, T2 the longest gap between
+ * resends of a response, 64*T1 how long a transaction lasts. */
+#define T1_MS               500
+#define T2_MS               4000
+#define TXN_MS              (64 * T1_MS)
 
 typedef enum { CALL_IDLE = 0, CALL_OUTGOING, CALL_INCOMING, CALL_ACTIVE } call_state_t;
 
@@ -148,6 +159,13 @@ static voip_pt_cfg_t  s_pt[NLINES] = {
     { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" },
 };
 static bool           s_pt_fallback = true;
+
+/* The SIP task and the callers of the public API (the telephony task, the
+ * console) both change s_l[] and the transaction state below. Recursive, so a
+ * locked helper can call another. */
+static SemaphoreHandle_t s_lock;
+static void lock(void)   { if (s_lock) xSemaphoreTakeRecursive(s_lock, portMAX_DELAY); }
+static void unlock(void) { if (s_lock) xSemaphoreGiveRecursive(s_lock); }
 
 /* ---------- small helpers ---------- */
 
@@ -425,6 +443,46 @@ typedef struct {
 } zombie_t;
 static zombie_t s_zombie[NLINES];
 
+/* Our outbound INVITE, kept to resend over UDP (RFC 3261 Timer A: 0.5, 1, 2 s
+ * ...) until any response to it arrives. invite_deadline_us is Timer B. */
+typedef struct {
+    char     msg[MSG_MAX];
+    bool     active;
+    uint32_t interval_ms;
+    int64_t  next_us;
+} inv_retx_t;
+static inv_retx_t s_inv[NLINES];
+
+/* The ACK we sent for a 2xx. If it's lost the far end resends its 2xx, and
+ * every copy needs this ACK again (RFC 3261 13.2.2.4), or the far end gives up
+ * on the call after 32 s. */
+typedef struct {
+    char     msg[BYE_RETX_MAX];
+    char     call_id[80];
+    uint32_t cseq;
+    struct sockaddr_in to;
+    int64_t  until_us;
+} ack_keep_t;
+static ack_keep_t s_ack[NLINES];
+
+/* Our final response to an inbound INVITE (200 answering it or a re-INVITE,
+ * 603, 487), resent until its ACK arrives (Timer G: 0.5, 1, 2, 4, 4 ... s) and
+ * kept for 64*T1 so a resent INVITE gets the same answer again rather than
+ * looking like a new call. A 2xx that's never ACKed ends the call with a BYE
+ * (RFC 3261 13.3.1.4). */
+typedef struct {
+    char     msg[MSG_MAX];
+    char     call_id[80];     /* "" = none */
+    uint32_t cseq;
+    struct sockaddr_in to;
+    bool     is_2xx;
+    bool     retx;            /* still waiting for the ACK */
+    uint32_t interval_ms;
+    int64_t  next_us;
+    int64_t  until_us;
+} ist_t;
+static ist_t s_ist[NLINES];
+
 static void send_register(int line, const char *auth_hdr, int safety_net_s)
 {
     line_t *L = &s_l[line];
@@ -525,7 +583,14 @@ static void send_invite(int line, const char *auth_hdr)
         my_user(L), s_myip, SIP_PORT,
         auth_hdr ? auth_hdr : "",
         slen, sdp);
-    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &L->dest);
+    if (n > 0 && n < (int)sizeof(buf)) {
+        udp_send(buf, &L->dest);
+        inv_retx_t *r = &s_inv[line];
+        strlcpy(r->msg, buf, sizeof(r->msg));
+        r->active = true;
+        r->interval_ms = T1_MS;
+        r->next_us = esp_timer_get_time() + (int64_t)T1_MS * 1000;
+    }
 }
 
 /* Cancels our own outstanding INVITE (call still ringing, not yet
@@ -577,7 +642,30 @@ static void send_ack(int line, bool twoxx)
         my_user(L), my_host(L), L->from_tag,
         L->remote_uri, L->to_tag,
         L->call_id, (unsigned)L->cseq);
-    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &L->dest);
+    if (n <= 0 || n >= (int)sizeof(buf)) return;
+    udp_send(buf, &L->dest);
+    if (twoxx && n < (int)sizeof(s_ack[line].msg)) {
+        ack_keep_t *a = &s_ack[line];
+        strlcpy(a->msg, buf, sizeof(a->msg));
+        strlcpy(a->call_id, L->call_id, sizeof(a->call_id));
+        a->cseq = L->cseq;
+        a->to = L->dest;
+        a->until_us = esp_timer_get_time() + (int64_t)TXN_MS * 1000;
+    }
+}
+
+/* A repeat of a 2xx we already ACKed: ACK it again. True if it was one. */
+static bool ack_resend(const char *callid, uint32_t cseq)
+{
+    int64_t now = esp_timer_get_time();
+    for (int i = 0; i < NLINES; i++) {
+        ack_keep_t *a = &s_ack[i];
+        if (now >= a->until_us || a->cseq != cseq || strcmp(a->call_id, callid) != 0) continue;
+        udp_send(a->msg, &a->to);
+        ESP_LOGI(TAG, "line %d: 2xx repeated -- our ACK was lost, sent it again", i);
+        return true;
+    }
+    return false;
 }
 
 static void send_bye(int line)
@@ -606,9 +694,10 @@ static void send_bye(int line)
     }
 }
 
-/* Response to an inbound request, echoing its Via/From/To/Call-ID/CSeq. */
-static void send_response(line_t *L, int code, const char *reason, const char *method,
-                          bool with_sdp, int line)
+/* Response to an inbound request, echoing its Via/From/To/Call-ID/CSeq, built
+ * into buf. Returns its length, or 0 if it didn't fit. */
+static int build_response(line_t *L, int code, const char *reason, const char *method,
+                          bool with_sdp, int line, char *buf, size_t bufsz)
 {
     char sdp[400] = "";
     int slen = 0;
@@ -622,8 +711,7 @@ static void send_response(line_t *L, int code, const char *reason, const char *m
         snprintf(extra, sizeof(extra),
             "Contact: <sip:%s@%s:%d>\r\nContent-Type: application/sdp\r\n", my_user(L), s_myip, SIP_PORT);
     }
-    char buf[MSG_MAX];
-    int n = snprintf(buf, sizeof(buf),
+    int n = snprintf(buf, bufsz,
         "SIP/2.0 %d %s\r\n"
         "Via: %s\r\n"
         "From: %s\r\n"
@@ -634,7 +722,78 @@ static void send_response(line_t *L, int code, const char *reason, const char *m
         "Content-Length: %d\r\n\r\n%s",
         code, reason, L->in_via, L->in_from, L->in_to, L->call_id, (unsigned)L->in_cseq, method,
         extra, slen, sdp);
-    if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &L->reply_addr);
+    return (n > 0 && n < (int)bufsz) ? n : 0;
+}
+
+static void send_response(line_t *L, int code, const char *reason, const char *method,
+                          bool with_sdp, int line)
+{
+    char buf[MSG_MAX];
+    if (build_response(L, code, reason, method, with_sdp, line, buf, sizeof(buf)))
+        udp_send(buf, &L->reply_addr);
+}
+
+/* A final response to the INVITE (or re-INVITE) L last received, resent until
+ * its ACK arrives: see ist_t. */
+static void ist_send_final(int line, line_t *L, int code, const char *reason, bool with_sdp)
+{
+    ist_t *t = &s_ist[line];
+    if (!build_response(L, code, reason, "INVITE", with_sdp, line, t->msg, sizeof(t->msg))) {
+        t->call_id[0] = '\0';
+        t->retx = false;
+        return;
+    }
+    udp_send(t->msg, &L->reply_addr);
+    int64_t now = esp_timer_get_time();
+    strlcpy(t->call_id, L->call_id, sizeof(t->call_id));
+    t->cseq = L->in_cseq;
+    t->to = L->reply_addr;
+    t->is_2xx = code >= 200 && code < 300;
+    t->retx = true;
+    t->interval_ms = T1_MS;
+    t->next_us = now + (int64_t)T1_MS * 1000;
+    t->until_us = now + (int64_t)TXN_MS * 1000;
+}
+
+/* The ACK for one of our final responses: stop resending it. */
+static bool ist_ack(const char *callid, uint32_t cseq)
+{
+    for (int i = 0; i < NLINES; i++) {
+        ist_t *t = &s_ist[i];
+        if (!t->call_id[0] || t->cseq != cseq || strcmp(t->call_id, callid) != 0) continue;
+        t->retx = false;
+        return true;
+    }
+    return false;
+}
+
+/* A resent INVITE we've already given a final response: the same response
+ * again. True if it was one. */
+static bool ist_resend(const char *callid, uint32_t cseq)
+{
+    for (int i = 0; i < NLINES; i++) {
+        ist_t *t = &s_ist[i];
+        if (!t->call_id[0] || t->cseq != cseq || strcmp(t->call_id, callid) != 0) continue;
+        udp_send(t->msg, &t->to);
+        ESP_LOGI(TAG, "line %d: INVITE repeated -- sent our answer to it again", i);
+        return true;
+    }
+    return false;
+}
+
+/* A response with no call behind it (busy, no such call), from the request's
+ * own headers. */
+static void respond_stateless(const char *msg, const struct sockaddr_in *src, const char *callid,
+                              int code, const char *reason, const char *method, int line)
+{
+    line_t t = {0};
+    get_header(msg, "Via", "v", t.in_via, sizeof(t.in_via));
+    get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
+    get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
+    char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t.in_cseq = atoi(cseq);
+    strncpy(t.call_id, callid, sizeof(t.call_id) - 1);
+    t.reply_addr = *src;
+    send_response(&t, code, reason, method, false, line);
 }
 
 static void zombie_arm(int line)
@@ -653,12 +812,12 @@ static void zombie_arm(int line)
 }
 
 /* A response to a given-up INVITE (see zombie_t). True if it was one. */
-static bool zombie_response(const char *msg, const char *callid, int code)
+static bool zombie_response(const char *msg, const char *callid, uint32_t cseq, int code)
 {
     int64_t now = esp_timer_get_time();
     for (int i = 0; i < NLINES; i++) {
         zombie_t *z = &s_zombie[i];
-        if (!z->until_us || now >= z->until_us || strcmp(z->call_id, callid) != 0) continue;
+        if (!z->until_us || now >= z->until_us || z->cseq != cseq || strcmp(z->call_id, callid) != 0) continue;
         if (code < 200) return true;
         char to[224], contact[160], target[128], branch[40], buf[MSG_MAX];
         get_header(msg, "To", "t", to, sizeof(to));
@@ -739,6 +898,11 @@ static void reset_call(line_t *L)
     L->local_call = false;
     L->hotline = false;
     L->invite_deadline_us = 0;
+    /* Nothing more to resend for this call. A final non-2xx (603, 487) keeps
+     * going until its ACK: it was sent just before the call ended here. */
+    int line = (int)(L - s_l);
+    s_inv[line].active = false;
+    if (s_ist[line].is_2xx && strcmp(s_ist[line].call_id, L->call_id) == 0) s_ist[line].retx = false;
 }
 
 static void handle_response(const char *msg, const struct sockaddr_in *src)
@@ -748,10 +912,12 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     char callid[80], cseq[64];
     if (!get_header(msg, "Call-ID", "i", callid, sizeof(callid))) return;
     get_header(msg, "CSeq", NULL, cseq, sizeof(cseq));
+    uint32_t cseq_num = (uint32_t)strtoul(cseq, NULL, 10);
     bool is_reg = strstr(cseq, "REGISTER") != NULL;
     bool is_inv = strstr(cseq, "INVITE") != NULL;
     if (strstr(cseq, "BYE")) { bye_answered(callid); return; }
-    if (is_inv && zombie_response(msg, callid, code)) return;
+    if (is_inv && code >= 200 && code < 300 && ack_resend(callid, cseq_num)) return;
+    if (is_inv && zombie_response(msg, callid, cseq_num, code)) return;
 
     int line = -1;
     for (int i = 0; i < NLINES; i++) if (strcmp(s_l[i].call_id, callid) == 0) { line = i; break; }
@@ -759,6 +925,10 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     line_t *L = &s_l[line];
 
     if (is_reg) {
+        /* Only the answer to our latest REGISTER: a late one for an earlier
+         * try (a resend, or the challenge before the authenticated retry)
+         * would otherwise count as a second 401 and look like a bad password. */
+        if (cseq_num != L->reg_cseq) return;
         if (code == 401 || code == 407) {
             if (L->reg_authed_once) {
                 L->registered = false;
@@ -798,8 +968,13 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     }
 
     if (is_inv && L->state == CALL_OUTGOING) {
-        /* Any response at all means the INVITE got there: an ordinary call may
-         * now ring as long as it likes. The hotline keeps its short deadline. */
+        /* Only for our current INVITE: a late answer to the one before the
+         * authenticated retry (a repeated 401, say) belongs to nothing now. */
+        if (cseq_num != L->cseq) return;
+        /* Any response at all means the INVITE got there: stop resending it.
+         * An ordinary call may now ring as long as it likes. The hotline keeps
+         * its short deadline. */
+        s_inv[line].active = false;
         if (!L->hotline) L->invite_deadline_us = 0;
         if (code == 401 || code == 407) {
             if (L->call_authed_once) {
@@ -912,6 +1087,15 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
     sscanf(msg, "%15s", method);
     char callid[80];
     if (!get_header(msg, "Call-ID", "i", callid, sizeof(callid))) return;
+    char cseqh[64];
+    get_header(msg, "CSeq", NULL, cseqh, sizeof(cseqh));
+    uint32_t cseq_num = (uint32_t)strtoul(cseqh, NULL, 10);
+
+    /* Our own INVITE transactions first, whoever sent this: an ACK only stops
+     * a resend, and a repeated INVITE only gets the answer it already had,
+     * sent to where the first went. */
+    if (!strcmp(method, "ACK") && ist_ack(callid, cseq_num)) return;
+    if (!strcmp(method, "INVITE") && ist_resend(callid, cseq_num)) return;
 
     bool home = !from_server(src) && from_home_peer(method, msg, callid, src);
     /* A BYE/CANCEL from a board on our network for a call we no longer have
@@ -919,14 +1103,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
      * stops resending it for several seconds, instead of ignoring it. */
     if (!home && !from_server(src) && (!strcmp(method, "BYE") || !strcmp(method, "CANCEL")) &&
         on_our_network(src) && line_for_callid(callid) < 0) {
-        line_t t = {0};
-        get_header(msg, "Via", "v", t.in_via, sizeof(t.in_via));
-        get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
-        get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
-        char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t.in_cseq = atoi(cseq);
-        strncpy(t.call_id, callid, sizeof(t.call_id) - 1);
-        t.reply_addr = *src;
-        send_response(&t, 481, "Call Does Not Exist", method, false, 0);
+        respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, 0);
         return;
     }
     if (strcmp(method, "OPTIONS") != 0 && !from_server(src) && !home) {
@@ -943,14 +1120,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
     }
 
     if (strcmp(method, "OPTIONS") == 0) {
-        line_t tmp = {0};
-        get_header(msg, "Via", "v", tmp.in_via, sizeof(tmp.in_via));
-        get_header(msg, "From", "f", tmp.in_from, sizeof(tmp.in_from));
-        get_header(msg, "To", "t", tmp.in_to, sizeof(tmp.in_to));
-        char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); tmp.in_cseq = atoi(cseq);
-        strncpy(tmp.call_id, callid, sizeof(tmp.call_id) - 1);
-        tmp.reply_addr = *src;
-        send_response(&tmp, 200, "OK", "OPTIONS", false, 0);
+        respond_stateless(msg, src, callid, 200, "OK", "OPTIONS", 0);
         return;
     }
 
@@ -968,27 +1138,28 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
          * nothing actually changes -- which is the standard way a device
          * that can't renegotiate mid-call satisfies this without dropping
          * the call. */
+        /* A repeat of an INVITE we've already answered was handled above
+         * (ist_resend()); a call that has ended here matches no line. */
         int re_line = line_for_callid(callid);
-        if (re_line >= 0 && s_l[re_line].state == CALL_IDLE) {
-            /* A resent INVITE for a call that has already ended here. */
-            line_t t = {0};
-            get_header(msg, "Via", "v", t.in_via, sizeof(t.in_via));
-            get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
-            get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
-            char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t.in_cseq = atoi(cseq);
-            strncpy(t.call_id, callid, sizeof(t.call_id) - 1);
-            t.reply_addr = *src;
-            send_response(&t, 481, "Call Does Not Exist", "INVITE", false, re_line);
-            return;
-        }
         if (re_line >= 0) {
             line_t *L = &s_l[re_line];
+            if (L->state == CALL_INCOMING && cseq_num == L->in_cseq) {
+                /* The caller's INVITE again while we ring: our 180 was lost.
+                 * Not a re-INVITE, so not answered. */
+                send_response(L, 180, "Ringing", "INVITE", false, re_line);
+                return;
+            }
+            if (L->state != CALL_ACTIVE) {
+                /* A re-INVITE before the call is up: not now (RFC 3261 14.2). */
+                respond_stateless(msg, src, callid, 491, "Request Pending", "INVITE", re_line);
+                return;
+            }
             get_header(msg, "Via", "v", L->in_via, sizeof(L->in_via));
             get_header(msg, "From", "f", L->in_from, sizeof(L->in_from));
             get_header(msg, "To", "t", L->in_to, sizeof(L->in_to));
-            char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); L->in_cseq = atoi(cseq);
+            L->in_cseq = cseq_num;
             L->reply_addr = *src;
-            send_response(L, 200, "OK", "INVITE", true, re_line);
+            ist_send_final(re_line, L, 200, "OK", true);
             ESP_LOGI(TAG, "line %d: re-INVITE, re-confirmed existing SDP", re_line);
             return;
         }
@@ -1000,14 +1171,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         line_t *L = &s_l[line];
 
         if (L->state != CALL_IDLE) {
-            line_t t = {0};
-            get_header(msg, "Via", "v", t.in_via, sizeof(t.in_via));
-            get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
-            get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
-            char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t.in_cseq = atoi(cseq);
-            strncpy(t.call_id, callid, sizeof(t.call_id) - 1);
-            t.reply_addr = *src;
-            send_response(&t, 486, "Busy Here", "INVITE", false, line);
+            respond_stateless(msg, src, callid, 486, "Busy Here", "INVITE", line);
             return;
         }
 
@@ -1024,7 +1188,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         if (get_header(msg, "Contact", "m", contact, sizeof(contact)))
             get_uri(contact, L->remote_target, sizeof(L->remote_target));
         get_tag(from, L->to_tag, sizeof(L->to_tag)); /* peer's tag (their From) */
-        char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); L->in_cseq = atoi(cseq);
+        L->in_cseq = cseq_num;
         rand_hex(L->from_tag, sizeof(L->from_tag));   /* our tag */
         /* Build via a local temp: snprintf'ing L->in_to from L->from_tag (both
          * inside s_l) trips -Wrestrict. */
@@ -1046,24 +1210,25 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         return;
     }
 
-    /* In-dialog request: match by Call-ID. */
+    /* In-dialog request: match by Call-ID. A BYE or CANCEL for a call that
+     * has already ended here gets 481, so it isn't resent for 32 s. */
     int line = line_for_callid(callid);
-    if (line < 0) return;
+    if (line < 0) {
+        if (!strcmp(method, "BYE") || !strcmp(method, "CANCEL"))
+            respond_stateless(msg, src, callid, 481, "Call Does Not Exist", method, 0);
+        return;
+    }
     line_t *L = &s_l[line];
     get_header(msg, "Via", "v", L->in_via, sizeof(L->in_via));
     get_header(msg, "From", "f", L->in_from, sizeof(L->in_from));
-    get_header(msg, "To", "t", L->in_to, sizeof(L->in_to));
-    char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); L->in_cseq = atoi(cseq);
+    /* A CANCEL's To is the INVITE's, without our tag: keep the tagged one, so
+     * the 200 and the 487 carry the same tag as our 180 did. */
+    if (strcmp(method, "CANCEL") != 0) get_header(msg, "To", "t", L->in_to, sizeof(L->in_to));
+    L->in_cseq = cseq_num;
     L->reply_addr = *src;
 
     if (strcmp(method, "ACK") == 0) {
         return; /* media already up from our 200 OK */
-    }
-    if (L->state == CALL_IDLE) {
-        /* The call already ended here (we hung up first, or this is a resend):
-         * confirm, so the other side stops resending, and change nothing. */
-        if (!strcmp(method, "BYE") || !strcmp(method, "CANCEL")) send_response(L, 200, "OK", method, false, line);
-        return;
     }
     if (strcmp(method, "BYE") == 0) {
         send_response(L, 200, "OK", "BYE", false, line);
@@ -1075,7 +1240,10 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
     }
     if (strcmp(method, "CANCEL") == 0) {
         send_response(L, 200, "OK", "CANCEL", false, line);
-        send_response(L, 487, "Request Terminated", "INVITE", false, line);
+        /* Too late once we've answered (it crossed our 200 OK): the call
+         * stands, and the caller ends it with a BYE (RFC 3261 9.2). */
+        if (L->state != CALL_INCOMING) return;
+        ist_send_final(line, L, 487, "Request Terminated", false);
         rtp_stop(line);
         reset_call(L);
         emit(line, VOIP_EV_CLOSED, NULL);
@@ -1163,6 +1331,45 @@ static void register_all(void)
     }
 }
 
+/* Resends our outbound INVITEs (Timer A) and our final responses to inbound
+ * ones (Timer G); a 2xx never ACKed ends its call (Timer H). */
+static void txn_tick(int64_t now)
+{
+    for (int i = 0; i < NLINES; i++) {
+        inv_retx_t *r = &s_inv[i];
+        if (r->active && now >= r->next_us) {
+            if (s_l[i].state != CALL_OUTGOING) {
+                r->active = false;
+            } else {
+                udp_send(r->msg, &s_l[i].dest);
+                r->interval_ms *= 2;
+                r->next_us = now + (int64_t)r->interval_ms * 1000;
+            }
+        }
+
+        ist_t *t = &s_ist[i];
+        if (!t->call_id[0]) continue;
+        if (now >= t->until_us) {
+            line_t *L = &s_l[i];
+            if (t->retx && t->is_2xx && L->state == CALL_ACTIVE && strcmp(L->call_id, t->call_id) == 0) {
+                ESP_LOGW(TAG, "line %d: no ACK for our 200 OK in %d s -- ending the call", i, TXN_MS / 1000);
+                send_bye(i);
+                rtp_stop(i);
+                reset_call(L);
+                emit(i, VOIP_EV_CLOSED, NULL);
+            }
+            t->retx = false;
+            t->call_id[0] = '\0';
+            continue;
+        }
+        if (t->retx && now >= t->next_us) {
+            udp_send(t->msg, &t->to);
+            t->interval_ms = t->interval_ms * 2 > T2_MS ? T2_MS : t->interval_ms * 2;
+            t->next_us = now + (int64_t)t->interval_ms * 1000;
+        }
+    }
+}
+
 static void sip_task(void *arg)
 {
     while (!wifi_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
@@ -1198,10 +1405,11 @@ static void sip_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    struct timeval tv = { .tv_sec = 0, .tv_usec = 300000 };
+    /* 100 ms: the timers below resend at 500 ms and up, so they stay on time. */
+    struct timeval tv = { .tv_sec = 0, .tv_usec = 100000 };
     setsockopt(s_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
-    if (server_on && resolve_server(true)) register_all();
+    if (server_on && resolve_server(true)) { lock(); register_all(); unlock(); }
 
     char *msg = malloc(MSG_MAX);
     if (!msg) { vTaskDelete(NULL); return; }
@@ -1217,11 +1425,15 @@ static void sip_task(void *arg)
             while (fl < sizeof(first) - 1 && msg[fl] && msg[fl] != '\r') { first[fl] = msg[fl]; fl++; }
             first[fl] = '\0';
             ESP_LOGI(TAG, "rx %d from %s: %s", n, inet_ntoa(src.sin_addr), first);
+            lock();
             if (strncmp(msg, "SIP/2.0", 7) == 0) handle_response(msg, &src);
             else handle_request(msg, &src);
+            unlock();
         }
         int64_t now = esp_timer_get_time();
+        lock();
         bye_retx_tick(now);
+        txn_tick(now);
         /* An INVITE nobody answered in time (see INVITE_HOTLINE_MS): CANCEL it
          * and end the call, rather than leave the line waiting until on-hook. */
         for (int i = 0; i < NLINES; i++) {
@@ -1273,6 +1485,7 @@ static void sip_task(void *arg)
                 last_ip = cur;
             }
         }
+        unlock();
 
         /* Keep looking, for as long as it takes: the server may simply not be
          * on this network (away from home) or not up yet. Back off from 5 s to
@@ -1286,7 +1499,9 @@ static void sip_task(void *arg)
                              resolve_fails + 1, resolve_fails ? "s" : "");
                 }
                 resolve_fails = 0;
+                lock();
                 register_all();
+                unlock();
             } else {
                 resolve_fails++;
                 int wait_s = 5;
@@ -1357,6 +1572,7 @@ esp_err_t voip_init(voip_event_cb cb, void *ctx)
 {
     s_cb = cb;
     s_ctx = ctx;
+    if (!s_lock) s_lock = xSemaphoreCreateRecursiveMutex();
     for (int i = 0; i < NLINES; i++) { reset_call(&s_l[i]); s_l[i].peer_event_pt = -1; }
     load_config();
     if (!s_setup_pass[0]) {
@@ -1380,7 +1596,9 @@ esp_err_t voip_init(voip_event_cb cb, void *ctx)
 esp_err_t voip_register(const voip_account_t *acct)
 {
     if (acct && acct->line >= 0 && acct->line < NLINES && s_server_ip[0]) {
+        lock();
         send_register(acct->line, NULL, REG_RETRY_S);
+        unlock();
         return ESP_OK;
     }
     return ESP_ERR_INVALID_STATE;
@@ -1399,7 +1617,7 @@ bool voip_call_active(void)
 
 /* An outbound call through the server to `ext`. hotline: the pass-through
  * dial-tone call, which must be answered within INVITE_HOTLINE_MS. */
-static esp_err_t dial_server(int line, const char *ext, bool hotline)
+static esp_err_t dial_server_locked(int line, const char *ext, bool hotline)
 {
     if (!s_server_ip[0]) return ESP_ERR_INVALID_STATE;
     line_t *L = &s_l[line];
@@ -1426,6 +1644,14 @@ static esp_err_t dial_server(int line, const char *ext, bool hotline)
     return ESP_OK;
 }
 
+static esp_err_t dial_server(int line, const char *ext, bool hotline)
+{
+    lock();
+    esp_err_t r = dial_server_locked(line, ext, hotline);
+    unlock();
+    return r;
+}
+
 esp_err_t voip_dial(int line, const char *number)
 {
     if (line < 0 || line >= NLINES || !number) return ESP_ERR_INVALID_ARG;
@@ -1449,7 +1675,7 @@ esp_err_t voip_dial_exten(int line, const char *exten)
     return dial_server(line, exten, true);
 }
 
-esp_err_t voip_send_dtmf(int line, char key)
+static esp_err_t send_dtmf_locked(int line, char key)
 {
     if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
     int code = rtp_event_code(key);
@@ -1458,12 +1684,20 @@ esp_err_t voip_send_dtmf(int line, char key)
     return rtp_send_event(line, (uint8_t)code);
 }
 
+esp_err_t voip_send_dtmf(int line, char key)
+{
+    lock();
+    esp_err_t r = send_dtmf_locked(line, key);
+    unlock();
+    return r;
+}
+
 int voip_last_result(int line)
 {
     return (line >= 0 && line < NLINES) ? s_l[line].last_result : 0;
 }
 
-esp_err_t voip_dial_local(int line, const char *ip, const char *number)
+static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
 {
     if (line < 0 || line >= NLINES || !ip || !number) return ESP_ERR_INVALID_ARG;
     if (s_sock < 0) return ESP_ERR_INVALID_STATE;
@@ -1490,10 +1724,20 @@ esp_err_t voip_dial_local(int line, const char *ip, const char *number)
     return ESP_OK;
 }
 
+esp_err_t voip_dial_local(int line, const char *ip, const char *number)
+{
+    lock();
+    esp_err_t r = dial_local_locked(line, ip, number);
+    unlock();
+    return r;
+}
+
 void voip_set_home_number(int line, const char *number)
 {
     if (line < 0 || line >= NLINES) return;
+    lock();
     strlcpy(s_l[line].home, number ? number : "", sizeof(s_l[line].home));
+    unlock();
     /* The SIP task exits at boot when there's nothing for it to do; a home
      * number set later needs it running. */
     if (s_l[line].home[0] && !s_task && s_cb) {
@@ -1507,12 +1751,12 @@ bool voip_home_active(void)
     return false;
 }
 
-esp_err_t voip_answer(int line)
+static esp_err_t answer_locked(int line)
 {
     if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
     line_t *L = &s_l[line];
     if (L->state != CALL_INCOMING) return ESP_ERR_INVALID_STATE;
-    send_response(L, 200, "OK", "INVITE", true, line);
+    ist_send_final(line, L, 200, "OK", true);
     rtp_set_event_pt(line, L->peer_event_pt);
     if (L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
         L->state = CALL_ACTIVE;
@@ -1522,7 +1766,15 @@ esp_err_t voip_answer(int line)
     return ESP_FAIL;
 }
 
-esp_err_t voip_hangup(int line)
+esp_err_t voip_answer(int line)
+{
+    lock();
+    esp_err_t r = answer_locked(line);
+    unlock();
+    return r;
+}
+
+static esp_err_t hangup_locked(int line)
 {
     if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
     line_t *L = &s_l[line];
@@ -1535,12 +1787,20 @@ esp_err_t voip_hangup(int line)
          * callee ringing until answered or its own timeout. */
         case CALL_ACTIVE:   send_bye(line);    break;
         case CALL_OUTGOING: send_cancel(line); zombie_arm(line); break;
-        case CALL_INCOMING: send_response(L, 603, "Decline", "INVITE", false, line); break;
+        case CALL_INCOMING: ist_send_final(line, L, 603, "Decline", false); break;
         default: break;
     }
     rtp_stop(line);
     reset_call(L);
     return ESP_OK;
+}
+
+esp_err_t voip_hangup(int line)
+{
+    lock();
+    esp_err_t r = hangup_locked(line);
+    unlock();
+    return r;
 }
 
 const char *voip_peer_name(int line)
