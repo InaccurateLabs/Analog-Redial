@@ -66,6 +66,8 @@ W5500's ~130 mA never loads U5 or the DevKit.
 | 9 (2×5 only) | INT | solder jumper, open | Not used: the driver polls. For a later board with a spare pin. |
 | 10 (2×5 only) | RST | solder jumper, open | Not used: the carrier's RC resets the chip at power-up. Same. |
 
+- The microSD card keeps its own CS on **GPIO21** and its card detect (GPIO7 on
+  v7); only SCLK, MOSI and MISO are joined to the header.
 - SCLK, MOSI and MISO are the microSD card's bus (SPI2), shared: ESP-IDF's
   SPI master gives each device its own CS and locks the bus per transaction.
   Only CS (GPIO15, free now that new boards drop the BM64) is a new pin.
@@ -75,8 +77,9 @@ W5500's ~130 mA never loads U5 or the DevKit.
   practice it can't happen: the carrier sticks off the right-hand end of the
   board, so it only fits one way. Still mark pin 1 and label the GND and 5 V
   ends on both boards.
-- **RST and INT aren't on the header.** v7 has no spare pin for them (U6 P4-P5
-  J10, P6 J15, P7 SD_CD; GPIO3 J15). The carrier resets the chip at power-up
+- **RST and INT aren't on the header.** v7 has no spare pin for them (as of
+  2026-12-15: U6 P4 is Line 0's PD, P5-P7 and GPIO3 go to J10, card detect is
+  GPIO7). The carrier resets the chip at power-up
   (below), the driver can reset it over SPI, and ESP-IDF 5.2.8's W5500 driver
   polls when there's no interrupt (`poll_period_ms`).
 - **Option, if there's room: 2×5** with pin 9 INT and pin 10 RST, each joined to
