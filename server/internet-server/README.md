@@ -49,7 +49,7 @@ sudo systemctl enable --now redial-allowlist.service redial-allowlist-save.timer
 sudo ufw allow 22/tcp && sudo ufw allow 443/tcp && sudo ufw enable && sudo ufw reload
 sudo systemctl restart asterisk caddy fail2ban
 cd ../voip-provisioner
-sudo ./install.sh --sip-server voip.example.com --context redial --with-tts
+sudo ./install.sh --sip-server voip.example.com --context redial --with-tts --allowlist redial-sip
 ```
 
 Then in `/etc/redial-provisioner/config.json` set `"listen": "127.0.0.1"`,
@@ -71,8 +71,8 @@ in fail2ban's `ignoreip` too: an Asterisk ban blocks every port, SSH included.
 
 ## Not done yet
 
-- Boards can't add themselves to the allowlist yet: the provisioner needs a
-  signed `hello` call that adds the caller's address.
+- Boards don't send `hello` yet (the provisioner side is done: a signed
+  `hello` or a successful `register` adds the caller's address for 14 days).
 - Firmware: the SIP port is fixed at 5060 on the board, so boards can't
   register with this server until that changes.
 - Circles (who can call whom).

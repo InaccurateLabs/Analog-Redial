@@ -4,7 +4,11 @@
 #
 #   sudo ./install.sh --sip-server <host boards register with> \
 #        [--context <dialplan context>] [--permit <cidr>]... [--port 8077] \
-#        [--with-tts [--tts-voice af_sarah]]
+#        [--with-tts [--tts-voice af_sarah]] [--allowlist <ipset name>]
+#
+# --allowlist (internet servers) adds each board's address to an ipset when it
+# says hello or registers, and gives the service CAP_NET_ADMIN to do that.
+# The set must already exist (see ../internet-server/).
 #
 # --with-tts also installs the text-to-speech service (redial_tts.py: a Python
 # virtual environment with Kokoro, ~350 MB of model files), local to this
@@ -22,6 +26,7 @@ CONTEXT=rotary
 PERMIT=()
 WITH_TTS=0
 TTS_VOICE=af_sarah
+ALLOWLIST=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --sip-server)   SIP_SERVER="$2"; shift 2 ;;
@@ -30,6 +35,7 @@ while [ $# -gt 0 ]; do
         --permit)       PERMIT+=("$2"); shift 2 ;;
         --with-tts)     WITH_TTS=1; shift ;;
         --tts-voice)    TTS_VOICE="$2"; shift 2 ;;
+        --allowlist)    ALLOWLIST="$2"; shift 2 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -112,6 +118,23 @@ fi
 
 echo "== service"
 install -o root -g root -m 644 "$HERE/redial-provisioner.service" /etc/systemd/system/
+if [ -n "$ALLOWLIST" ]; then
+    echo "== firewall allowlist: ipset $ALLOWLIST"
+    IPSET=$(command -v ipset) || { echo "ipset not found (apt install ipset)" >&2; exit 1; }
+    "$IPSET" list -n "$ALLOWLIST" >/dev/null || { echo "ipset $ALLOWLIST doesn't exist yet" >&2; exit 1; }
+    install -d -m 755 /etc/systemd/system/redial-provisioner.service.d
+    printf '%s\n' "# Lets the provisioner add board addresses to the ipset $ALLOWLIST." \
+        "[Service]" "AmbientCapabilities=CAP_NET_ADMIN" "CapabilityBoundingSet=CAP_NET_ADMIN" \
+        > /etc/systemd/system/redial-provisioner.service.d/allowlist.conf
+    IPSET="$IPSET" SET="$ALLOWLIST" python3 - "$CONFIG" <<'EOF'
+import json, os, sys
+p = sys.argv[1]
+cfg = json.load(open(p))
+cfg["allow_command"] = [os.environ["IPSET"], "add", "-exist", os.environ["SET"], "{ip}", "timeout", "1209600"]
+with open(p, "r+") as f:      # rewrite in place: keeps owner and mode
+    f.seek(0); json.dump(cfg, f, indent=2); f.write("\n"); f.truncate()
+EOF
+fi
 systemctl daemon-reload
 systemctl enable redial-provisioner >/dev/null
 systemctl restart redial-provisioner

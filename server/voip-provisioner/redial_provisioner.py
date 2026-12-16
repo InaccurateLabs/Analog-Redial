@@ -95,6 +95,12 @@ DEFAULT_CONFIG = {
     # Text-to-speech (redial_tts.py, installed with install.sh --with-tts). "" = off.
     "tts_url": "",
     "tts_max_chars": 500,
+    # Firewall allowlist (internet servers). Run with the caller's address on
+    # every signed /hello and on each successful /register, e.g.
+    # ["/usr/sbin/ipset", "add", "-exist", "redial-sip", "{ip}", "timeout", "1209600"].
+    # [] = off. The same address is re-added at most every allow_refresh_s.
+    "allow_command": [],
+    "allow_refresh_s": 3600,
     "keys": [],
 }
 
@@ -242,6 +248,7 @@ class Service:
         self.nonces = {}
         self.rate = {}
         self.tts_voice = ("", 0.0)   # (voice the TTS service reports, when we asked)
+        self.allowed = {}             # address -> when allow_command last ran for it
         self.lock = threading.Lock()
 
     def reload_config(self):
@@ -337,6 +344,36 @@ class Service:
         if kind == "key":
             return name
         return st["boards"][name]["key_id"]
+
+    def allow(self, ip):
+        """Adds a caller's address to the firewall allowlist (allow_command).
+        True if the address is on it (just added or added recently)."""
+        cmd = self.cfg["allow_command"]
+        if not cmd:
+            return False
+        try:
+            ip = str(ipaddress.ip_address(ip))
+        except ValueError:
+            return False
+        now = time.time()
+        with self.lock:
+            if now - self.allowed.get(ip, 0) < self.cfg["allow_refresh_s"]:
+                return True
+        try:
+            r = subprocess.run([part.replace("{ip}", ip) for part in cmd],
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            sys.stderr.write(f"allow {ip}: {e}\n")
+            return False
+        if r.returncode != 0:
+            sys.stderr.write(f"allow {ip}: {r.stderr.strip()[:200]}\n")
+            return False
+        with self.lock:
+            if len(self.allowed) > 5000:
+                self.allowed = {k: t for k, t in self.allowed.items()
+                                if now - t < self.cfg["allow_refresh_s"]}
+            self.allowed[ip] = now
+        return True
 
     # -- endpoints ---------------------------------------------------------
 
@@ -465,6 +502,18 @@ class Service:
                 "max_lines": self.cfg["max_lines_per_board"], "tts": bool(self.cfg["tts_url"]),
                 **self.key_range(key_id)}
 
+    def hello(self, auth, _body, ip):
+        """Lets a board's current address through the server's firewall. Boards
+        send it at boot, when registration fails, and once a day."""
+        kind, name = auth
+        with locked_state(self.cfg) as st:
+            if kind == "board" and name not in st["boards"]:
+                raise ApiError(401, "unknown_id", "Unknown key or board")
+            key_id = self.board_key_id(kind, name, st)
+        if not self.key_entry(key_id):
+            raise ApiError(403, "key_revoked", "This board's key no longer exists")
+        return {"ip": ip, "allowed": self.allow(ip), "sip_port": self.cfg["sip_port"]}
+
     def tts(self, auth, body):
         """Renders text through the local TTS service; returns WAV bytes."""
         url = self.cfg["tts_url"]
@@ -532,7 +581,8 @@ def make_handler(svc):
                     return self.send_json(200, svc.info())
                 routes = {"/api/v1/check": svc.check, "/api/v1/register": svc.register,
                           "/api/v1/release": svc.release, "/api/v1/status": svc.status,
-                          "/api/v1/tts": svc.tts}
+                          "/api/v1/tts": svc.tts,
+                          "/api/v1/hello": lambda a, b: svc.hello(a, b, ip)}
                 if method != "POST" or path not in routes:
                     raise ApiError(404, "not_found", "No such endpoint")
                 length = int(self.headers.get("Content-Length") or 0)
@@ -547,6 +597,8 @@ def make_handler(svc):
                 except ValueError:
                     raise ApiError(400, "bad_json", "Body must be a JSON object")
                 result = routes[path](auth, parsed)
+                if path == "/api/v1/register":
+                    svc.allow(ip)
                 if isinstance(result, bytes):   # /api/v1/tts: the audio itself
                     self.send_response(200)
                     self.send_header("Content-Type", "audio/wav")
@@ -679,6 +731,8 @@ def cmd_client(args):
                                    "line": args.line, "number": args.number}, offset)
     elif args.action == "release":
         status, out = signed_post(args.url, "/api/v1/release", ident, secret, {"line": args.line}, offset)
+    elif args.action == "hello":
+        status, out = signed_post(args.url, "/api/v1/hello", ident, secret, {}, offset)
     else:
         status, out = signed_post(args.url, "/api/v1/status", ident, secret, {}, offset)
     print(status, json.dumps(out, indent=2))
@@ -709,7 +763,7 @@ def main(argv=None):
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--key", help="ID.SECRET enrollment key")
     g.add_argument("--board-token", help="BOARD_ID:TOKEN")
-    p.add_argument("action", choices=("info", "check", "register", "release", "status"))
+    p.add_argument("action", choices=("info", "check", "register", "release", "status", "hello"))
     p.add_argument("number", nargs="?", default="")
     p.add_argument("--board-id", default="0123456789ab")
     p.add_argument("--board-name", default="test")

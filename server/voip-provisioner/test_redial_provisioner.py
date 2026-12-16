@@ -310,5 +310,57 @@ class ProvisionerTest(unittest.TestCase):
         self.assertEqual(status, 200)
 
 
+    # -- firewall allowlist (hello) --
+
+    def allow_log(self):
+        """Points allow_command at a script that appends each address to a file."""
+        log = os.path.join(self.tmp.name, "allowed.txt")
+        self.set_cfg(allow_command=[sys.executable, "-c",
+                                    "import sys; open(sys.argv[1], 'a').write(sys.argv[2] + '\\n')",
+                                    log, "{ip}"])
+        return log
+
+    def read_log(self, log):
+        return open(log).read().split() if os.path.exists(log) else []
+
+    def test_hello_without_allow_command(self):
+        status, out = self.post("/api/v1/hello", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(out["allowed"], False)
+        self.assertEqual(out["ip"], "127.0.0.1")
+
+    def test_hello_adds_address_once_per_refresh(self):
+        log = self.allow_log()
+        status, out = self.post("/api/v1/hello", {})
+        self.assertEqual((status, out["allowed"]), (200, True))
+        status, out = self.post("/api/v1/hello", {})
+        self.assertEqual((status, out["allowed"]), (200, True))
+        self.assertEqual(self.read_log(log), ["127.0.0.1"])   # second call within allow_refresh_s
+        self.svc.allowed.clear()
+        self.post("/api/v1/hello", {})
+        self.assertEqual(self.read_log(log), ["127.0.0.1", "127.0.0.1"])
+
+    def test_register_adds_address(self):
+        log = self.allow_log()
+        status, _ = self.post("/api/v1/register", {"board_id": BOARD_A, "board_name": "a", "line": 0, "number": "1005"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.read_log(log), ["127.0.0.1"])
+
+    def test_hello_needs_valid_signature(self):
+        log = self.allow_log()
+        status, out = self.post("/api/v1/hello", {}, secret="wrong-secret-wrong-secret")
+        self.assertEqual(status, 401)
+        status, out = self.post("/api/v1/hello", {}, ident="board:cccccccccccc")
+        self.assertEqual(status, 401)
+        self.assertEqual(self.read_log(log), [])
+
+    def test_hello_from_board_and_failed_command(self):
+        status, reg = self.post("/api/v1/register", {"board_id": BOARD_A, "board_name": "a", "line": 0, "number": "1005"})
+        token = reg["board_token"]
+        self.set_cfg(allow_command=[sys.executable, "-c", "import sys; sys.exit(1)"])
+        status, out = self.post("/api/v1/hello", {}, ident=f"board:{BOARD_A}", secret=token)
+        self.assertEqual((status, out["allowed"]), (200, False))
+
+
 if __name__ == "__main__":
     unittest.main()

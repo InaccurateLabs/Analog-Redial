@@ -143,6 +143,9 @@ The protocol is designed for this, with three extra steps:
 2. **Leave `--permit` off**, since boards will register from anywhere, and
    protect the SIP port with fail2ban or similar.
 3. **One key per user**, each with its own number range.
+4. **Keep SIP and RTP behind an allowlist.** `--allowlist <ipset>` adds each
+   board's address to an ipset when it signs a request; see
+   [`../internet-server/`](../internet-server/) for the firewall side.
 
 If the Asterisk server also has a trunk to the phone network, read up on
 **toll fraud** first: limit outbound dialing to the destinations you mean
@@ -161,6 +164,7 @@ with `sig = HMAC-SHA256(secret, METHOD\nPATH\nts\nnonce\nhex(SHA-256(body)))`.
 | `POST /api/v1/register` `{board_id, board_name, line, number}` | key or board | SIP `username`, `password`, `sip_server`; plus `board_token` when signed with a key |
 | `POST /api/v1/release` `{line}` | board | numbers released |
 | `POST /api/v1/status` `{}` | key or board | the key's number range (`number_min`, `number_max`), and for a board the numbers it holds; `tts` says whether text-to-speech is set up |
+| `POST /api/v1/hello` `{}` | key or board | `{ip, allowed}`: adds the caller's address to the server's firewall allowlist (only with `--allowlist`; boards send it at boot, when registration fails and once a day). A successful `register` does the same |
 | `POST /api/v1/tts` `{text}` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`) |
 
 Errors come back as `{"error": "<code>", "message": "<readable text>"}`.
