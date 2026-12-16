@@ -117,10 +117,18 @@ pull-down still fitted, so the pin sat at about 3 V):
 
 ### Carrier board
 
-- **5 V → 3.3 V LDO**, 500 mA or more, e.g. AMS1117-3.3 (a JLCPCB Basic part;
-  check stock and the part number when ordering). 10 µF on its input and
-  output, plus about 10 µF and 100 nF next to the module's 3V3 pins.
-  Dissipation: (5 - 3.3) V × 0.15 A ≈ 0.25 W, fine in SOT-223 with some copper.
+- **The board:** `Ethernet/W5500_adapter_board_v1/` (KiCad project, started
+  2026-12-16: schematic done, PCB has only an outline). The module is
+  `Custom:WIZ850io` / `Custom:WIZ850io_Socket` in the shared library: the module
+  is a WIZnet **WIZ850io** clone (same pinout), rows 20.32 mm apart, outline
+  23 × 28.4 mm.
+- **5 V → 3.3 V regulator: AP2112K-3.3** (SOT-23-5, 600 mA, about 0.25 V
+  dropout, stable with ceramic capacitors; LCSC C51118). Not an AMS1117: the
+  main board's +5 V comes through the SS34 diode, so it can be about 4.5 V,
+  and an AMS1117 needs about 1.1 V of headroom. EN tied to VIN. 10 µF on its
+  input and output, plus 10 µF and 100 nF next to the module's 3V3 pins.
+  Dissipation: (4.5-5 - 3.3) V × 0.15 A ≈ 0.2-0.25 W; give its GND pin some
+  copper. A SOT-223 alternative with low dropout: AP7361C-33E.
 - **Both module 3V3 pins** to the regulator output, **both module GND pins**
   (each side) to ground: they're for current and a solid connection, not
   separate supplies.
