@@ -989,14 +989,33 @@ static bool resolve_host(const char *host, char *ip_out, size_t ip_out_len, bool
 /* The server is looked up by the background task until it's found, and then
  * again whenever the board's own address changes. `log_failure` is false for
  * repeat attempts: the caller says so once and then stays quiet. */
+/* The server setting is "host" or "host:port" (port 5060 if left out). The
+ * whole string goes into SIP URIs (sip:user@host:port is valid SIP); only the
+ * lookup and the destination port need it split. The board's own SIP port
+ * stays 5060 either way. */
+static int split_host_port(const char *server, char *host, size_t host_len)
+{
+    strncpy(host, server, host_len - 1); host[host_len - 1] = 0;
+    int port = SIP_PORT;
+    char *colon = strrchr(host, ':');
+    if (colon) {
+        int p = atoi(colon + 1);
+        if (p > 0 && p < 65536) port = p;
+        *colon = '\0';
+    }
+    return port;
+}
+
 static bool resolve_server(bool log_failure)
 {
-    if (!resolve_host(s_server, s_server_ip, sizeof(s_server_ip), log_failure)) return false;
+    char host[sizeof(s_server)];
+    int port = split_host_port(s_server, host, sizeof(host));
+    if (!resolve_host(host, s_server_ip, sizeof(s_server_ip), log_failure)) return false;
     memset(&s_server_addr, 0, sizeof(s_server_addr));
     s_server_addr.sin_family = AF_INET;
-    s_server_addr.sin_port = htons(SIP_PORT);
+    s_server_addr.sin_port = htons(port);
     s_server_addr.sin_addr.s_addr = inet_addr(s_server_ip);
-    ESP_LOGI(TAG, "SIP server %s -> %s:%d", s_server, s_server_ip, SIP_PORT);
+    ESP_LOGI(TAG, "SIP server %s -> %s:%d", s_server, s_server_ip, port);
     return true;
 }
 
@@ -1007,7 +1026,7 @@ static void register_all(void)
         rand_hex(s_l[i].from_tag, sizeof(s_l[i].from_tag));
         rand_hex(s_l[i].call_id, sizeof(s_l[i].call_id));
         s_l[i].reg_authed_once = false;
-        ESP_LOGI(TAG, "REGISTER -> %s:%d as '%s'", s_server_ip, SIP_PORT, s_l[i].user);
+        ESP_LOGI(TAG, "REGISTER -> %s:%d as '%s'", s_server_ip, ntohs(s_server_addr.sin_port), s_l[i].user);
         send_register(i, NULL, REG_RETRY_S);
     }
 }
@@ -1447,8 +1466,9 @@ esp_err_t voip_probe_number(const char *server, const char *number, voip_probe_r
     *out_result = VOIP_PROBE_UNKNOWN;
     if (!server || !server[0] || !number || !number[0]) return ESP_ERR_INVALID_ARG;
 
-    char ip[16];
-    if (!resolve_host(server, ip, sizeof(ip), true)) return ESP_ERR_NOT_FOUND;
+    char ip[16], host[64];
+    int port = split_host_port(server, host, sizeof(host));
+    if (!resolve_host(host, ip, sizeof(ip), true)) return ESP_ERR_NOT_FOUND;
 
     char my_ip[16];
     wifi_get_ip_str(my_ip, sizeof(my_ip));
@@ -1462,7 +1482,7 @@ esp_err_t voip_probe_number(const char *server, const char *number, voip_probe_r
     getsockname(sock, (struct sockaddr *)&local, &local_len);
     uint16_t my_port = ntohs(local.sin_port);
 
-    struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(SIP_PORT) };
+    struct sockaddr_in to = { .sin_family = AF_INET, .sin_port = htons(port) };
     to.sin_addr.s_addr = inet_addr(ip);
 
     char branch[40], from_tag[24], call_id[32];

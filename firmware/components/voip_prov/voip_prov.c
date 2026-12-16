@@ -401,13 +401,21 @@ esp_err_t voip_prov_register(int line, const char *number, char *msg, size_t msg
         cJSON *user = cJSON_GetObjectItem(j, "username");
         cJSON *pass = cJSON_GetObjectItem(j, "password");
         cJSON *token = cJSON_GetObjectItem(j, "board_token");
+        cJSON *port = cJSON_GetObjectItem(j, "sip_port");
         if (cJSON_IsString(server) && cJSON_IsString(user) && cJSON_IsString(pass)) {
             if (cJSON_IsString(token)) save_str("token", token->valuestring, s_token, sizeof(s_token));
-            if (line == 0) voip_set_config(server->valuestring, user->valuestring, pass->valuestring, NULL, NULL);
-            else           voip_set_config(server->valuestring, NULL, NULL, user->valuestring, pass->valuestring);
+            /* A server on a port other than 5060 is stored as "host:port". */
+            char host[64];
+            if (cJSON_IsNumber(port) && port->valueint > 0 && port->valueint != 5060 &&
+                !strchr(server->valuestring, ':'))
+                snprintf(host, sizeof(host), "%s:%d", server->valuestring, port->valueint);
+            else
+                snprintf(host, sizeof(host), "%s", server->valuestring);
+            if (line == 0) voip_set_config(host, user->valuestring, pass->valuestring, NULL, NULL);
+            else           voip_set_config(host, NULL, NULL, user->valuestring, pass->valuestring);
             voip_set_enabled(true);
             snprintf(msg, msg_len, "Line %d is now %s", line + 1, user->valuestring);
-            ESP_LOGI(TAG, "line %d registered as %s on %s", line, user->valuestring, server->valuestring);
+            ESP_LOGI(TAG, "line %d registered as %s on %s", line, user->valuestring, host);
             err = ESP_OK;
         } else {
             snprintf(msg, msg_len, "The provisioner's reply was missing the account details");

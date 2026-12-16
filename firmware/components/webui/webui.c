@@ -4607,7 +4607,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
         "for that extension on the server.</p>"
         "<form method=\"POST\" action=\"/voip_set\" class=\"settings-form\">"
         "<label title=\"Name or IP address of your Asterisk or other SIP server, e.g. "
-        "pbx.local or 192.168.0.10. Port 5060 (UDP).\">"
+        "pbx.local or 192.168.0.10. UDP port 5060; for another port add it, e.g. voip.example.com:5160.\">"
         "SIP server (name or IP) <input name=\"server\" id=\"voip_server_input\" "
         "oninput=\"voipSyncCheckServer()\" value=\"%s\"></label>",
         voip_server());

@@ -182,7 +182,10 @@ def render_pjsip(cfg, state):
         n = state["numbers"][number]
         board = state["boards"].get(n["board_id"], {})
         label = re.sub(r"[^A-Za-z0-9 _-]", "", board.get("name", "")) or n["board_id"]
-        out += [f"[{number}]", "type=aor", "max_contacts=1", "remove_existing=yes", "",
+        # qualify_frequency: an OPTIONS every 25 s keeps the board's home NAT
+        # mapping open, so calls to it arrive between registrations.
+        out += [f"[{number}]", "type=aor", "max_contacts=1", "remove_existing=yes",
+                "qualify_frequency=25", "",
                 f"[{number}]", "type=auth", "auth_type=userpass",
                 f"username={number}", f"password={n['password']}", "",
                 f"[{number}]", "type=endpoint", f"context={cfg['context']}",
