@@ -86,6 +86,11 @@ esp_err_t voip_send_dtmf(int line, char key);
 #define VOIP_RESULT_NO_MEDIA (-2)   /* answered, but RTP couldn't start */
 int voip_last_result(int line);
 
+/* The Q.850 cause the last outbound call's failure gave in a Reason header,
+ * 0 if none: 17 user busy, 21 call rejected, ... Servers don't agree on
+ * the SIP code for a declined call (Asterisk sends 403); the cause does. */
+int voip_last_cause(int line);
+
 /* How a line dials, per line ("voip" NVS namespace). Unlike the server
  * settings these apply from the next off-hook, no reboot.
  *  LOCAL   (default) the board's own dial tone and codes; a number starting

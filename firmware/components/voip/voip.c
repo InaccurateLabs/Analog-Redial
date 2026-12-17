@@ -132,6 +132,7 @@ typedef struct {
     int      sdp_ev_pt;           /* telephone-event PT in our SDP, -1 = left out */
     sdp_dir_t sdp_dir;            /* the direction we give */
     int      last_result;         /* last outbound call: 200, a SIP code, or VOIP_RESULT_* */
+    int      last_cause;          /* its failure's Q.850 cause (Reason header), 0 if none */
     bool     rang;                /* outbound: VOIP_EV_RINGING sent */
     bool     early_media;         /* outbound: RTP up from a 183's SDP, before the answer */
     bool     offer_pending;       /* our 200 to a re-INVITE without SDP made the offer: the ACK answers */
@@ -1390,9 +1391,10 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             send_ack(line, false); /* ACK the non-2xx final (same branch) */
             if (L->early_media) rtp_stop(line);
             L->last_result = code;
+            L->last_cause = sip_q850_cause(msg);
             reset_call(L);
             emit(line, VOIP_EV_CLOSED, NULL);
-            ESP_LOGW(TAG, "line %d: INVITE failed %d", line, code);
+            ESP_LOGW(TAG, "line %d: INVITE failed %d (Q.850 cause %d)", line, code, L->last_cause);
         }
     }
     /* 100 Trying and BYE/CANCEL responses: nothing to do. */
@@ -2182,6 +2184,7 @@ static esp_err_t dial_server_locked(int line, const char *ext, bool hotline)
     L->call_auth_tries = 0;
     L->hotline = hotline;
     L->last_result = 0;
+    L->last_cause = 0;
     L->invite_deadline_us = esp_timer_get_time() +
         (int64_t)(hotline ? INVITE_HOTLINE_MS : INVITE_NORESP_MS) * 1000;
     L->state = CALL_OUTGOING;
@@ -2243,6 +2246,11 @@ int voip_last_result(int line)
     return (line >= 0 && line < NLINES) ? s_l[line].last_result : 0;
 }
 
+int voip_last_cause(int line)
+{
+    return (line >= 0 && line < NLINES) ? s_l[line].last_cause : 0;
+}
+
 static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
 {
     if (line < 0 || line >= NLINES || !ip || !number) return ESP_ERR_INVALID_ARG;
@@ -2263,6 +2271,7 @@ static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
     L->cseq = 0;
     L->call_auth_tries = 0;
     L->last_result = 0;
+    L->last_cause = 0;
     L->invite_deadline_us = esp_timer_get_time() + (int64_t)INVITE_NORESP_MS * 1000;
     L->state = CALL_OUTGOING;
     send_invite(line, NULL);

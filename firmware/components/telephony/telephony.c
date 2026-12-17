@@ -2537,12 +2537,15 @@ static void voip_progress_start(int line)
 }
 
 /* An outbound VoIP call that was never answered: busy for a busy or
- * declined number, reorder for the rest (no such number, unavailable,
- * congestion, no response). */
+ * declined number -- by its SIP code, or by its Q.850 cause (17 user busy,
+ * 21 call rejected) whatever code carried it, since Asterisk sends a
+ * decline as 403 -- reorder for the rest (no such number, not allowed,
+ * unavailable, congestion, no response). */
 static void voip_call_failed(int line)
 {
     int r = voip_last_result(line);
-    bool busy = r == 486 || r == 600 || r == 603;
+    int cause = voip_last_cause(line);
+    bool busy = r == 486 || r == 600 || r == 603 || cause == 17 || cause == 21;
     char rb[40];
     activity_log("Line %d: call didn't go through (%s)", line, pt_result_text(r, rb, sizeof(rb)));
     s_line[line].peer = PEER_NONE;

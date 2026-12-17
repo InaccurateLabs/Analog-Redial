@@ -121,12 +121,25 @@ static void test_routes(void)
     CHECK(!strcmp(ruri, "sip:p.example;lrx"), "lrx isn't lr");
 }
 
+static void test_q850(void)
+{
+    CHECK(sip_q850_cause("SIP/2.0 403 Forbidden\r\nVia: x\r\nReason: Q.850;cause=21\r\n\r\n") == 21, "asterisk decline");
+    CHECK(sip_q850_cause("SIP/2.0 486 Busy\r\nreason: SIP;cause=486;text=\"Busy\", Q.850 ; Cause = 17 ;text=\"x\"\r\n\r\n") == 17,
+          "second of two, spaces, case");
+    CHECK(sip_q850_cause("SIP/2.0 480 X\r\nReason: SIP;cause=480\r\nReason: Q.850;text=\"a\";cause=19\r\n\r\n") == 19,
+          "second header, cause after text");
+    CHECK(sip_q850_cause("SIP/2.0 403 Forbidden\r\nContent-Length: 0\r\n\r\n") == 0, "none");
+    CHECK(sip_q850_cause("SIP/2.0 403 Forbidden\r\nReason: SIP;cause=403\r\n\r\n") == 0, "SIP cause only");
+    CHECK(sip_q850_cause("SIP/2.0 403 F\r\n\r\nReason: Q.850;cause=21\r\n") == 0, "body ignored");
+}
+
 int main(void)
 {
     test_challenge();
     test_expires();
     test_vias();
     test_routes();
+    test_q850();
     printf("test_sip_util: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

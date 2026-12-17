@@ -324,3 +324,41 @@ void sip_route_request(const char *route_set, const char *target, char *ruri, si
     if (o < hdrsz) o += (size_t)snprintf(route_hdr + o, hdrsz - o, "<%s>\r\n", target);
     if (o >= hdrsz) route_hdr[0] = '\0';
 }
+
+int sip_q850_cause(const char *msg)
+{
+    const char *p = strstr(msg, "\r\n");
+    if (!p) return 0;
+    p += 2;
+    while (*p && !(p[0] == '\r' && p[1] == '\n')) {
+        const char *eol = strstr(p, "\r\n");
+        if (!eol) break;
+        const char *v;
+        if (header_is(p, "Reason", NULL, &v)) {
+            /* One header may hold several, comma-separated: protocol;params. */
+            while (v < eol) {
+                const char *end = memchr(v, ',', (size_t)(eol - v));
+                if (!end) end = eol;
+                if (end - v >= 5 && strncasecmp(v, "Q.850", 5) == 0) {
+                    for (const char *q = v + 5; q < end; q++) {
+                        if (*q != ';') continue;
+                        q++;
+                        while (q < end && *q == ' ') q++;
+                        if (end - q > 6 && strncasecmp(q, "cause", 5) == 0) {
+                            const char *e = q + 5;
+                            while (e < end && *e == ' ') e++;
+                            if (e < end && *e == '=') {
+                                int c = atoi(e + 1);
+                                if (c > 0 && c < 128) return c;
+                            }
+                        }
+                    }
+                }
+                v = end + 1;
+                while (v < eol && (*v == ' ' || *v == '\t')) v++;
+            }
+        }
+        p = eol + 2;
+    }
+    return 0;
+}
