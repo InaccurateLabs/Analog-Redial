@@ -255,7 +255,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": ""
+      "sch_revision": "1"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -658,8 +658,8 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "DFR0781_BT401_board_v2.kicad_sch",
-        "name": "Root",
+        "filename": "W5500_adapter_board_v1.kicad_sch",
+        "name": "W5500_adapter_board_v1",
         "uuid": "ae5d8edc-3faa-41fe-90b3-432a5a2c7d06"
       }
     ],
@@ -668,8 +668,8 @@
   },
   "sheets": [
     [
-      "24443c48-d604-4f20-8a7e-4052c4d54455",
-      "Root"
+      "ae5d8edc-3faa-41fe-90b3-432a5a2c7d06",
+      "W5500_adapter_board_v1"
     ]
   ],
   "text_variables": {},
