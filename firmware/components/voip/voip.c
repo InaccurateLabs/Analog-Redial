@@ -438,8 +438,21 @@ static void udp_send(const char *msg, const struct sockaddr_in *to)
  * 0..NLINES-1 are each line's BYE or CANCEL; NLINES.. its unregister. */
 #define BYE_RETX_MAX 1024
 #define RETX_SLOTS   (2 * NLINES)
+
+/* The messages kept for resending below live on the heap only while they're
+ * kept: held in fixed buffers they took ~15 KB of RAM even with no call, and
+ * the web server and Wi-Fi need that headroom (pages stalled mid-send). */
+static void keep_free(char **slot) { free(*slot); *slot = NULL; }
+static bool keep_msg(char **slot, const char *msg)
+{
+    keep_free(slot);
+    *slot = strdup(msg);
+    if (!*slot) ESP_LOGW(TAG, "no memory to keep a %u-byte message for resending", (unsigned)strlen(msg));
+    return *slot != NULL;
+}
+
 typedef struct {
-    char               msg[BYE_RETX_MAX];
+    char              *msg;
     struct sockaddr_in to;
     char               callid[80];
     char               method[12];
@@ -454,7 +467,7 @@ static void retx_arm(int slot, const char *msg, const struct sockaddr_in *to, co
     if (slot < 0 || slot >= RETX_SLOTS || strlen(msg) >= BYE_RETX_MAX) return;
     req_retx_t *b = &s_retx[slot];
     b->left = 0;
-    strlcpy(b->msg, msg, sizeof(b->msg));
+    if (!keep_msg(&b->msg, msg)) return;
     b->to = *to;
     strlcpy(b->callid, callid, sizeof(b->callid));
     strlcpy(b->method, method, sizeof(b->method));
@@ -466,7 +479,8 @@ static void retx_tick(int64_t now)
 {
     for (int i = 0; i < RETX_SLOTS; i++) {
         req_retx_t *b = &s_retx[i];
-        if (b->left <= 0 || now < b->next_us) continue;
+        if (b->left <= 0) { if (b->msg) keep_free(&b->msg); continue; }
+        if (now < b->next_us) continue;
         udp_send(b->msg, &b->to);
         b->left--;
         b->next_us = now + ((int64_t)500000 << (4 - b->left));   /* then 1, 2 and 4 s apart */
@@ -503,7 +517,7 @@ static zombie_t s_zombie[NLINES];
 /* Our outbound INVITE, kept to resend over UDP (RFC 3261 Timer A: 0.5, 1, 2 s
  * ...) until any response to it arrives. invite_deadline_us is Timer B. */
 typedef struct {
-    char     msg[MSG_MAX];
+    char    *msg;
     bool     active;
     uint32_t interval_ms;
     int64_t  next_us;
@@ -514,7 +528,7 @@ static inv_retx_t s_inv[NLINES];
  * every copy needs this ACK again (RFC 3261 13.2.2.4), or the far end gives up
  * on the call after 32 s. */
 typedef struct {
-    char     msg[BYE_RETX_MAX];
+    char    *msg;
     char     call_id[80];
     uint32_t cseq;
     struct sockaddr_in to;
@@ -528,7 +542,7 @@ static ack_keep_t s_ack[NLINES];
  * looking like a new call. A 2xx that's never ACKed ends the call with a BYE
  * (RFC 3261 13.3.1.4). */
 typedef struct {
-    char     msg[MSG_MAX];
+    char    *msg;             /* set while call_id is */
     char     call_id[80];     /* "" = none */
     uint32_t cseq;
     struct sockaddr_in to;
@@ -687,8 +701,7 @@ static void send_invite(int line, const char *auth_hdr)
     if (n > 0 && n < (int)MSG_MAX) {
         udp_send(buf, &L->dest);
         inv_retx_t *r = &s_inv[line];
-        strlcpy(r->msg, buf, sizeof(r->msg));
-        r->active = true;
+        r->active = keep_msg(&r->msg, buf);
         r->interval_ms = T1_MS;
         r->next_us = esp_timer_get_time() + (int64_t)T1_MS * 1000;
     }
@@ -755,9 +768,9 @@ static void send_ack(int line, bool twoxx)
         L->call_id, (unsigned)L->cseq);
     if (n <= 0 || n >= (int)MSG_MAX) return;
     udp_send(buf, &L->dest);
-    if (twoxx && n < (int)sizeof(s_ack[line].msg)) {
+    if (twoxx && n < BYE_RETX_MAX) {
         ack_keep_t *a = &s_ack[line];
-        strlcpy(a->msg, buf, sizeof(a->msg));
+        if (!keep_msg(&a->msg, buf)) return;
         strlcpy(a->call_id, L->call_id, sizeof(a->call_id));
         a->cseq = L->cseq;
         a->to = L->dest;
@@ -771,7 +784,7 @@ static bool ack_resend(const char *callid, uint32_t cseq)
     int64_t now = esp_timer_get_time();
     for (int i = 0; i < NLINES; i++) {
         ack_keep_t *a = &s_ack[i];
-        if (now >= a->until_us || a->cseq != cseq || strcmp(a->call_id, callid) != 0) continue;
+        if (!a->msg || now >= a->until_us || a->cseq != cseq || strcmp(a->call_id, callid) != 0) continue;
         udp_send(a->msg, &a->to);
         ESP_LOGI(TAG, "line %d: 2xx repeated -- our ACK was lost, sent it again", i);
         return true;
@@ -874,12 +887,18 @@ static void send_response(line_t *L, int code, const char *reason, const char *m
 static void ist_send_final(int line, line_t *L, int code, const char *reason, bool with_sdp)
 {
     ist_t *t = &s_ist[line];
-    if (!build_response(L, code, reason, "INVITE", with_sdp, line, t->msg, sizeof(t->msg))) {
-        t->call_id[0] = '\0';
-        t->retx = false;
-        return;
+    t->call_id[0] = '\0';
+    t->retx = false;
+    keep_free(&t->msg);
+    char *buf = malloc(MSG_MAX);
+    if (!buf) { ESP_LOGE(TAG, "line %d: no memory for our %d response", line, code); return; }
+    bool ok = build_response(L, code, reason, "INVITE", with_sdp, line, buf, MSG_MAX);
+    if (ok) {
+        udp_send(buf, &L->reply_addr);
+        keep_msg(&t->msg, buf);
     }
-    udp_send(t->msg, &L->reply_addr);
+    free(buf);
+    if (!ok || !t->msg) return;
     int64_t now = esp_timer_get_time();
     strlcpy(t->call_id, L->call_id, sizeof(t->call_id));
     t->cseq = L->in_cseq;
@@ -927,32 +946,34 @@ static void respond_stateless(const char *msg, const struct sockaddr_in *src, co
                               int code, const char *reason, const char *method, int line,
                               const line_t *owner, bool with_sdp)
 {
-    static line_t t;   /* too big for the stack; callers hold the lock */
-    memset(&t, 0, sizeof(t));
+    /* Too big for the stack, and rare enough not to keep in RAM for good. */
+    line_t *t = calloc(1, sizeof(*t));
+    if (!t) { ESP_LOGE(TAG, "no memory to answer %s with %d", method, code); return; }
     if (owner) {
-        t.local_call = owner->local_call;
-        t.sdp_id = owner->sdp_id;
-        t.sdp_ver = owner->sdp_ver;
-        t.sdp_ev_pt = owner->sdp_ev_pt;
-        t.sdp_dir = owner->sdp_dir;
-        strlcpy(t.user, owner->user, sizeof(t.user));
-        strlcpy(t.home, owner->home, sizeof(t.home));
+        t->local_call = owner->local_call;
+        t->sdp_id = owner->sdp_id;
+        t->sdp_ver = owner->sdp_ver;
+        t->sdp_ev_pt = owner->sdp_ev_pt;
+        t->sdp_dir = owner->sdp_dir;
+        strlcpy(t->user, owner->user, sizeof(t->user));
+        strlcpy(t->home, owner->home, sizeof(t->home));
     }
-    save_vias(t.in_via, sizeof(t.in_via), msg, src);
-    get_header(msg, "From", "f", t.in_from, sizeof(t.in_from));
-    get_header(msg, "To", "t", t.in_to, sizeof(t.in_to));
+    save_vias(t->in_via, sizeof(t->in_via), msg, src);
+    get_header(msg, "From", "f", t->in_from, sizeof(t->in_from));
+    get_header(msg, "To", "t", t->in_to, sizeof(t->in_to));
     char tag[8];
-    get_tag(t.in_to, tag, sizeof(tag));
+    get_tag(t->in_to, tag, sizeof(tag));
     if (!tag[0] && code > 100) {
         uint32_t h = 2166136261u;   /* FNV-1a */
         for (const char *p = callid; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
-        size_t n = strlen(t.in_to);
-        snprintf(t.in_to + n, sizeof(t.in_to) - n, ";tag=%08x", (unsigned)h);
+        size_t n = strlen(t->in_to);
+        snprintf(t->in_to + n, sizeof(t->in_to) - n, ";tag=%08x", (unsigned)h);
     }
-    char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t.in_cseq = atoi(cseq);
-    strncpy(t.call_id, callid, sizeof(t.call_id) - 1);
-    t.reply_addr = *src;
-    send_response(&t, code, reason, method, owner && with_sdp, line);
+    char cseq[64]; get_header(msg, "CSeq", NULL, cseq, sizeof(cseq)); t->in_cseq = atoi(cseq);
+    strncpy(t->call_id, callid, sizeof(t->call_id) - 1);
+    t->reply_addr = *src;
+    send_response(t, code, reason, method, owner && with_sdp, line);
+    free(t);
 }
 
 static void zombie_arm(int line)
@@ -1824,6 +1845,9 @@ static void txn_tick(int64_t now)
 {
     for (int i = 0; i < NLINES; i++) {
         inv_retx_t *r = &s_inv[i];
+        if (!r->active && r->msg) keep_free(&r->msg);
+        ack_keep_t *a = &s_ack[i];
+        if (a->msg && now >= a->until_us) keep_free(&a->msg);
         if (r->active && now >= r->next_us) {
             if (s_l[i].state != CALL_OUTGOING) {
                 r->active = false;
@@ -1847,6 +1871,7 @@ static void txn_tick(int64_t now)
             }
             t->retx = false;
             t->call_id[0] = '\0';
+            keep_free(&t->msg);
             continue;
         }
         if (t->retx && now >= t->next_us) {
