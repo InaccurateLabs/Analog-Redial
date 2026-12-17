@@ -4326,53 +4326,61 @@ static bool all_digits(const char *s)
 static char s_circle_msg[VOIP_PROV_MSG_LEN];
 static bool s_circle_ok;
 
-/* One line per member: "Name (note): 555 4242, 555 4243 (this board)". */
+/* One row per number, like a phone book: "Max 555 4244 · maxphone" (the
+ * line's name, then the board's), or the board's name alone if the line has
+ * no name. This board's own rows use its saved names, so a change shows at once. */
 static int append_circle_members(char *buf, size_t cap, int off, const cJSON *arr)
 {
     off = appendf(buf, cap, off, "<ul class=\"hint\" style=\"margin:.2em 0 .6em\">");
     const cJSON *m;
     cJSON_ArrayForEach(m, arr) {
-        const cJSON *n = cJSON_GetObjectItem(m, "n"), *note = cJSON_GetObjectItem(m, "note");
-        char name[100], enote[200] = "";
+        const cJSON *n = cJSON_GetObjectItem(m, "n"), *lb = cJSON_GetObjectItem(m, "lb");
+        char name[100];
         html_escape(cJSON_IsString(n) ? n->valuestring : "", name, sizeof(name));
-        if (cJSON_IsString(note)) html_escape(note->valuestring, enote, sizeof(enote));
-        char nums[96] = "";
-        int k = 0;
+        bool me = cJSON_IsTrue(cJSON_GetObjectItem(m, "me"));
+        const char *mine = !me ? "" : (cJSON_IsFalse(cJSON_GetObjectItem(m, "l"))
+                                       ? " (this board, hidden from the others)" : " (this board)");
+        int shown = 0;
         const cJSON *num;
         cJSON_ArrayForEach(num, cJSON_GetObjectItem(m, "num")) {
-            if (cJSON_IsString(num) && k < (int)sizeof(nums))
-                k += snprintf(nums + k, sizeof(nums) - k, "%s555&nbsp;%s", k ? ", " : "", num->valuestring);
+            if (!cJSON_IsString(num)) continue;
+            const char *label = "";
+            if (me) {
+                for (int l = 0; l < 2; l++)
+                    if (!strcmp(voip_user(l), num->valuestring)) label = voip_prov_line_label(l);
+            } else {
+                const cJSON *x = cJSON_GetObjectItem(lb, num->valuestring);
+                if (cJSON_IsString(x)) label = x->valuestring;
+            }
+            char elabel[160];
+            html_escape(label, elabel, sizeof(elabel));
+            if (elabel[0])
+                off = appendf(buf, cap, off, "<li><b>%s</b> 555&nbsp;%s &middot; %s%s</li>",
+                              elabel, num->valuestring, name, mine);
+            else
+                off = appendf(buf, cap, off, "<li><b>%s</b> 555&nbsp;%s%s</li>", name, num->valuestring, mine);
+            shown++;
         }
-        bool me = cJSON_IsTrue(cJSON_GetObjectItem(m, "me"));
-        const cJSON *l = cJSON_GetObjectItem(m, "l");
-        off = appendf(buf, cap, off, "<li><b>%s</b>%s%s%s: %s%s</li>", name,
-                      enote[0] ? " (" : "", enote, enote[0] ? ")" : "",
-                      nums[0] ? nums : "no number yet",
-                      !me ? "" : (cJSON_IsFalse(l) ? " (this board, hidden from the others)" : " (this board)"));
+        if (!shown) off = appendf(buf, cap, off, "<li><b>%s</b> no number yet%s</li>", name, mine);
     }
     return appendf(buf, cap, off, "</ul>");
 }
 
-/* This board's own entry in a circle: its note and whether the others see it. */
+/* Whether the others in a circle see this board. */
 static int append_circle_me_form(char *buf, size_t cap, int off, const char *id, const cJSON *members)
 {
     const cJSON *m, *mine = NULL;
     cJSON_ArrayForEach(m, members) if (cJSON_IsTrue(cJSON_GetObjectItem(m, "me"))) mine = m;
-    const cJSON *note = mine ? cJSON_GetObjectItem(mine, "note") : NULL;
-    char enote[200] = "";
-    if (cJSON_IsString(note)) html_escape(note->valuestring, enote, sizeof(enote));
     bool listed = !mine || !cJSON_IsFalse(cJSON_GetObjectItem(mine, "l"));
     return appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/voip_circle\" class=\"settings-form\" style=\"margin:0 0 .8em\">"
         "<input type=\"hidden\" name=\"circle\" value=\"%s\">"
-        "<label title=\"Shown to the others in this circle next to this board, so they know whose "
-        "phone it is, e.g. Sam's garage\">Your note in this circle "
-        "<input name=\"note\" maxlength=\"32\" value=\"%s\" placeholder=\"e.g. Sam's garage\"></label>"
+        "<input type=\"hidden\" name=\"action\" value=\"member\">"
         "<label class=\"check\" title=\"Unticked, the others don't see this board in their list. "
         "It can still call them, and they can still call its number if they know it.\">"
-        "<input type=\"checkbox\" name=\"listed\" value=\"1\"%s> Show this board and its number to the circle</label>"
-        "<div class=\"toolbar sub\"><button type=\"submit\" name=\"action\" value=\"member\">Save</button></div>"
-        "</form>", id, enote, listed ? " checked" : "");
+        "<input type=\"checkbox\" name=\"listed\" value=\"1\"%s onchange=\"this.form.submit()\"> "
+        "Show this board's numbers to this circle</label>"
+        "</form>", id, listed ? " checked" : "");
 }
 
 static int append_circles_section(char *buf, size_t cap, int off)
@@ -4384,8 +4392,8 @@ static int append_circles_section(char *buf, size_t cap, int off)
         "with the same enrollment key) and the people in its circles, and nobody else. To add a friend: "
         "make a circle, press <b>Invite</b> and send them the code; they type it under <b>Join</b> on "
         "their own board. A code works once, for 7 days. Dial a member with 555 first.</p>"
-        "<p class=\"hint\">In each circle you can add a note the others see next to this board "
-        "(e.g. <i>Sam's garage</i>), and choose whether it shows in their list at all.</p>"
+        "<p class=\"hint\">The others see each line by its name (set next to its number above), and "
+        "in each circle you can choose whether they see this board at all.</p>"
         "</div><div>"
         "<form method=\"POST\" action=\"/voip_circle\" class=\"settings-form\">"
         "<label title=\"A name the members will see, e.g. Family or Phone club\">New circle "
@@ -4493,21 +4501,30 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
             else snprintf(now, sizeof(now), "No number yet");
             char ph[24];
             snprintf(ph, sizeof(ph), "e.g. %d", have_range ? lo + 5 : 1005);
+            char elabel[VOIP_PROV_LABEL_LEN * 6];
+            html_escape(voip_prov_line_label(line), elabel, sizeof(elabel));
             off = appendf(buf, cap, off,
                 "<form method=\"POST\" action=\"/voip_prov_line\" class=\"settings-form\">"
                 "<input type=\"hidden\" name=\"line\" value=\"%d\">"
                 "<label title=\"" VOIP_NUMBER_TIP "\">Line %d number <span class=\"hint\">%s</span>"
                 "<input name=\"number\" value=\"%s\" placeholder=\"%s\" inputmode=\"numeric\" "
                 "pattern=\"[1-9][0-9]{1,9}\" required></label>"
+                "<label title=\"Who or what this line is, e.g. Max or Kitchen. Your household and "
+                "circles see it next to the number, and it's the caller ID when this line calls "
+                "another board. Separate from the board's own name.\">Line %d name "
+                "<input name=\"label\" value=\"%s\" maxlength=\"24\" placeholder=\"e.g. Max\"></label>"
                 "<div class=\"toolbar sub\">"
                 "<button type=\"submit\" name=\"action\" value=\"check\" "
                 "title=\"Ask the server whether this number is free\">Check</button>"
                 "<button type=\"submit\" name=\"action\" value=\"register\" class=\"primary\" "
-                "title=\"Claim this number for this line and restart to connect with it\">Register</button>%s"
+                "title=\"Claim this number for this line and restart to connect with it\">Register</button>"
+                "<button type=\"submit\" name=\"action\" value=\"label\" formnovalidate "
+                "title=\"Save the line's name (no restart)\">Save name</button>%s"
                 "</div>",
                 line, line + 1, now,
                 s_prov_line_override[line] ? s_prov_line_num[line]
                     : (has_num ? cur : (strlen(homecall_number(line)) == 4 ? homecall_number(line) : "")), ph,
+                line + 1, elabel,
                 (voip_prov_enrolled() && has_num)
                     ? "<button type=\"submit\" name=\"action\" value=\"release\" formnovalidate "
                       "title=\"Give this number back to the server and clear the line\">Release</button>" : "");
@@ -9943,25 +9960,24 @@ static esp_err_t voip_join_handler(httpd_req_t *req)
 }
 
 /* POST /voip_circle -- action=create|invite|join|leave|member|refresh, name=, circle=, code=,
- * note= and listed= (member: this board's own note in the circle, and whether others see it). */
+ * listed= (member: whether the others in the circle see this board). */
 static esp_err_t voip_circle_handler(httpd_req_t *req)
 {
     char body[VOIP_FORM_MAX_BODY];
     READ_FORM_OR_RETURN(req, body);
-    char action[12] = "", name[64] = "", circle[16] = "", code[24] = "", note[48] = "", listed[4] = "";
+    char action[12] = "", name[64] = "", circle[16] = "", code[24] = "", listed[4] = "";
     form_field(body, "action", action, sizeof(action));
     form_field(body, "name", name, sizeof(name));
     form_field(body, "circle", circle, sizeof(circle));
     form_field(body, "code", code, sizeof(code));
-    form_field(body, "note", note, sizeof(note));
     form_field(body, "listed", listed, sizeof(listed));
     s_circle_msg[0] = '\0';
     esp_err_t err;
     if (strcmp(action, "refresh") == 0) {
         err = voip_prov_circles_refresh(s_circle_msg, sizeof(s_circle_msg));
     } else if (strcmp(action, "member") == 0) {
-        char arg[16 + 3 + 48];
-        snprintf(arg, sizeof(arg), "%s|%c|%s", circle, listed[0] ? '1' : '0', note);
+        char arg[16 + 3];
+        snprintf(arg, sizeof(arg), "%s|%c", circle, listed[0] ? '1' : '0');
         err = voip_prov_circle(action, arg, NULL, 0, s_circle_msg, sizeof(s_circle_msg));
     } else {
         const char *arg = strcmp(action, "create") == 0 ? name : strcmp(action, "join") == 0 ? code : circle;
@@ -10033,10 +10049,11 @@ static esp_err_t voip_prov_line_handler(httpd_req_t *req)
 {
     char body[VOIP_FORM_MAX_BODY];
     READ_FORM_OR_RETURN(req, body);
-    char line_s[4] = {0}, number[16] = {0}, action[12] = {0};
+    char line_s[4] = {0}, number[16] = {0}, action[12] = {0}, label[64] = {0};
     form_field(body, "line", line_s, sizeof(line_s));
     form_field(body, "number", number, sizeof(number));
     form_field(body, "action", action, sizeof(action));
+    bool have_label = form_field(body, "label", label, sizeof(label));
     int line = atoi(line_s) ? 1 : 0;
     char *msg = s_prov_line_msg[line];
     bool *ok = &s_prov_line_ok[line];
@@ -10049,7 +10066,13 @@ static esp_err_t voip_prov_line_handler(httpd_req_t *req)
         /* Leave a free number in the box so Register is one click; empty a taken one. */
         s_prov_line_override[line] = true;
         snprintf(s_prov_line_num[line], sizeof(s_prov_line_num[line]), "%s", *ok ? number : "");
+    } else if (strcmp(action, "label") == 0) {
+        err = voip_prov_set_label(line, label, all_digits(voip_user(line)), msg, VOIP_PROV_MSG_LEN);
+        *ok = err == ESP_OK;
+        s_prov_line_override[line] = false;
     } else if (strcmp(action, "register") == 0) {
+        /* The name goes with the registration: saved here, sent by register. */
+        if (have_label) voip_prov_set_label(line, label, false, msg, VOIP_PROV_MSG_LEN);
         err = voip_prov_register(line, number, msg, VOIP_PROV_MSG_LEN);
         *ok = err == ESP_OK;
         s_prov_line_override[line] = false;

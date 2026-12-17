@@ -43,6 +43,7 @@ static char s_url[URL_LEN];
 static char s_key[KEY_LEN];
 static char s_token[TOKEN_LEN];
 static char s_pcode[12];          /* invite code from a /join link, used after Register */
+static char s_label[2][VOIP_PROV_LABEL_LEN];   /* each line's name, e.g. "Max" */
 static int32_t s_nmin = -1, s_nmax = -1;
 
 /* ---- storage ---------------------------------------------------------- */
@@ -57,6 +58,8 @@ static void load(void)
     n = sizeof(s_key);          nvs_get_str(h, "key", s_key, &n);
     n = sizeof(s_token);        nvs_get_str(h, "token", s_token, &n);
     n = sizeof(s_pcode);        nvs_get_str(h, "pcode", s_pcode, &n);
+    n = sizeof(s_label[0]);     nvs_get_str(h, "lbl0", s_label[0], &n);
+    n = sizeof(s_label[1]);     nvs_get_str(h, "lbl1", s_label[1], &n);
     nvs_get_i32(h, "nmin", &s_nmin);
     nvs_get_i32(h, "nmax", &s_nmax);
     nvs_close(h);
@@ -479,10 +482,10 @@ esp_err_t voip_prov_register(int line, const char *number, char *msg, size_t msg
     }
     clean[k] = '\0';
 
-    char body[160];
+    char body[200];
     snprintf(body, sizeof(body),
-             "{\"board_id\":\"%s\",\"board_name\":\"%s\",\"line\":%d,\"number\":\"%s\"}",
-             serial, clean, line, number);
+             "{\"board_id\":\"%s\",\"board_name\":\"%s\",\"line\":%d,\"number\":\"%s\",\"label\":\"%s\"}",
+             serial, clean, line, number, s_label[line]);
     int st = post_with_fallback("/api/v1/register", body, offset, resp);
 
     esp_err_t err = ESP_FAIL;
@@ -589,6 +592,62 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
     return err;
 }
 
+/* ---- line names -----------------------------------------------------------
+ *
+ * A name per line ("Max", "Sam's garage"), separate from the board's own
+ * name: the server shows it to the household and circles next to the number,
+ * and uses it as caller ID. Kept here and sent with every Register; Save name
+ * sends it on its own, without a restart. */
+
+static void clean_text(const char *in, const char *extra, char *out, size_t out_len);
+
+const char *voip_prov_line_label(int line)
+{
+    load();
+    return (line == 0 || line == 1) ? s_label[line] : "";
+}
+
+esp_err_t voip_prov_set_label(int line, const char *label, bool has_number, char *msg, size_t msg_len)
+{
+    if (line != 0 && line != 1) return ESP_ERR_INVALID_ARG;
+    load();
+    char clean[VOIP_PROV_LABEL_LEN];
+    clean_text(label, "&.,()", clean, sizeof(clean));
+    /* collapse runs of spaces and trim, as the server does */
+    size_t k = 0;
+    for (size_t i = 0; clean[i]; i++)
+        if (clean[i] != ' ' || (k && clean[k - 1] != ' ')) clean[k++] = clean[i];
+    while (k && clean[k - 1] == ' ') k--;
+    clean[k] = '\0';
+    char key[8];
+    snprintf(key, sizeof(key), "lbl%d", line);
+    if (save_str(key, clean, s_label[line], sizeof(s_label[line])) != ESP_OK) {
+        snprintf(msg, msg_len, "Couldn't save the name");
+        return ESP_FAIL;
+    }
+    if (!s_token[0] || !has_number) {
+        snprintf(msg, msg_len, clean[0] ? "Saved. It's sent to the server when you Register"
+                                        : "Name cleared");
+        return ESP_OK;
+    }
+    long offset;
+    char *resp = begin(&offset, msg, msg_len);
+    if (!resp) return ESP_FAIL;
+    char body[96];
+    snprintf(body, sizeof(body), "{\"line\":%d,\"label\":\"%s\"}", line, clean);
+    int st = signed_post("/api/v1/label", body, true, offset, resp, RESP_MAX);
+    esp_err_t err = ESP_FAIL;
+    if (st == 200) {
+        snprintf(msg, msg_len, clean[0] ? "Saved. Your household and circles see this line as %s"
+                                        : "Name cleared", clean);
+        err = ESP_OK;
+    } else {
+        server_message(resp, st, msg, msg_len);
+    }
+    finish(resp);
+    return err;
+}
+
 /* ---- circles ------------------------------------------------------------
  *
  * On a server with circles on, a board can call its own household (boards
@@ -600,8 +659,8 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
 #define CIRCLES_RESP_MAX  4096
 
 /* Keeps only what the page shows: {"h":[member...],"c":[{"id","name","m":[member...]}]},
- * member = {"n": name, "num": [numbers], "me": bool, "note": text (if any),
- * "l": listed (this board's own entry in a circle only)}. */
+ * member = {"n": name, "num": [numbers], "me": bool, "lb": {number: line name}
+ * (if any), "l": listed (this board's own entry in a circle only)}. */
 static cJSON *compact_members(const cJSON *arr)
 {
     cJSON *out = cJSON_CreateArray();
@@ -612,8 +671,9 @@ static cJSON *compact_members(const cJSON *arr)
         cJSON_AddStringToObject(o, "n", cJSON_IsString(n) ? n->valuestring : "");
         cJSON_AddItemToObject(o, "num", cJSON_Duplicate(cJSON_GetObjectItem(m, "numbers"), true));
         cJSON_AddBoolToObject(o, "me", cJSON_IsTrue(cJSON_GetObjectItem(m, "me")));
-        const cJSON *note = cJSON_GetObjectItem(m, "note"), *listed = cJSON_GetObjectItem(m, "listed");
-        if (cJSON_IsString(note) && note->valuestring[0]) cJSON_AddStringToObject(o, "note", note->valuestring);
+        const cJSON *labels = cJSON_GetObjectItem(m, "labels"), *listed = cJSON_GetObjectItem(m, "listed");
+        if (cJSON_IsObject(labels) && labels->child)
+            cJSON_AddItemToObject(o, "lb", cJSON_Duplicate(labels, true));
         if (cJSON_IsBool(listed)) cJSON_AddBoolToObject(o, "l", cJSON_IsTrue(listed));
         cJSON_AddItemToArray(out, o);
     }
@@ -726,17 +786,16 @@ esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size
         path = strcmp(action, "invite") == 0 ? "/api/v1/circle/invite" : "/api/v1/circle/leave";
         snprintf(body, sizeof(body), "{\"circle\":\"%s\"}", arg);
     } else if (strcmp(action, "member") == 0) {
-        /* arg = "<circle id>|<0 or 1 listed>|<note>" */
+        /* arg = "<circle id>|<1 listed, 0 not>" */
         char id[12] = "";
         const char *p1 = arg ? strchr(arg, '|') : NULL;
-        if (!p1 || p1 - arg >= (int)sizeof(id) || !p1[1] || p1[2] != '|') return ESP_ERR_INVALID_ARG;
+        if (!p1 || p1 - arg >= (int)sizeof(id) || !p1[1]) return ESP_ERR_INVALID_ARG;
         memcpy(id, arg, p1 - arg);
         id[p1 - arg] = '\0';
         if (!circle_id_ok(id)) return ESP_ERR_INVALID_ARG;
-        clean_text(p1 + 3, "&.,()", clean, sizeof(clean));
         path = "/api/v1/circle/member";
-        snprintf(body, sizeof(body), "{\"circle\":\"%s\",\"listed\":%s,\"note\":\"%s\"}",
-                 id, p1[1] == '1' ? "true" : "false", clean);
+        snprintf(body, sizeof(body), "{\"circle\":\"%s\",\"listed\":%s}",
+                 id, p1[1] == '1' ? "true" : "false");
     } else if (strcmp(action, "join") == 0) {
         size_t k = 0;
         for (const char *p = arg; p && *p && k < sizeof(clean) - 1; p++)
@@ -773,7 +832,7 @@ esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size
             snprintf(msg, msg_len, "Made %s. Invite people with its Invite button", nm);
         } else if (strcmp(action, "member") == 0) {
             snprintf(msg, msg_len, cJSON_IsTrue(cJSON_GetObjectItem(j, "listed"))
-                     ? "Saved. %s's members see this board with your note"
+                     ? "Saved. %s's members see this board"
                      : "Saved. %s's members don't see this board in their list", nm);
         } else {
             snprintf(msg, msg_len, "You've left the circle");

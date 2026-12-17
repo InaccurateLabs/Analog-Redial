@@ -66,14 +66,22 @@ esp_err_t   voip_prov_release(int line, char *msg, size_t msg_len);
  * the list into a small file; load returns that file's JSON (malloc'd, caller
  * frees; NULL if none): {"h":[member],"c":[{"id","name","m":[member]}]},
  * member = {"n": board name, "num": [numbers], "me": true for this board,
- * "note": its note in that circle, "l": listed (this board's entry only)}.
+ * "lb": {number: line name} if any, "l": listed (this board's entry in a circle only)}.
  * voip_prov_circle(): action "create" (arg = name), "invite" or "leave"
- * (arg = circle id), "join" (arg = invite code), "member" (this board's own
- * entry, arg = "<circle id>|<1 listed, 0 not>|<note>"); refreshes the list after a
+ * (arg = circle id), "join" (arg = invite code), "member" (whether the others
+ * see this board, arg = "<circle id>|<1 listed, 0 not>"); refreshes the list after a
  * change. An invite's code lands in `code`, and msg says what happened. */
 /* An invite code from a /join link (setup by QR code): kept until the next
  * successful Register, which then joins that circle. "" clears it. */
 esp_err_t   voip_prov_set_pending_code(const char *code);
+
+/* Each line's name ("Max"), shown to the household and circles next to its
+ * number and used as caller ID. set saves it, and when the board is enrolled
+ * and has_number, sends it to the server at once (no restart); Register always
+ * sends it too. Letters, digits, spaces and ' & . , ( ) _ - only. */
+#define VOIP_PROV_LABEL_LEN 25
+const char *voip_prov_line_label(int line);
+esp_err_t   voip_prov_set_label(int line, const char *label, bool has_number, char *msg, size_t msg_len);
 const char *voip_prov_pending_code(void);
 
 esp_err_t   voip_prov_circles_refresh(char *msg, size_t msg_len);
