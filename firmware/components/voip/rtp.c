@@ -463,7 +463,7 @@ static void play_frame(int line, rtp_line_t *r, jb_t *jb, playout_t *po, int16_t
     jb_out_t o = jb_get(jb, pcm8);
     r->st.jb_delay_ms = jb->st.delay_ms;
     r->st.jb_max_delay_ms = jb->st.max_delay_ms;
-    r->st.concealed = jb->st.concealed;
+    r->st.concealed_ms = jb->st.filled / 8;
     r->st.jb_dropped = jb->st.dropped;
     r->st.too_late = jb->st.too_late;
     if (o == JB_SILENT) {
@@ -595,8 +595,15 @@ static void rx_task(void *arg)
         if (have_transit) {
             int64_t dd = transit - prev_transit;
             if (dd < 0) dd = -dd;
-            jit16 += (int32_t)(dd - (jit16 >> 4));
-            r->st.jitter_us = (uint32_t)(jit16 >> 4);
+            /* Over a second off: the far end's timestamps jumped with the
+             * same SSRC and sequence (Asterisk does this when it starts
+             * Echo() or bridges another stream through). That's a new
+             * clock, not jitter: it would overflow the sum and wreck the
+             * reports and the playout delay for the rest of the call. */
+            if (dd <= 1000000) {
+                jit16 += (int32_t)(dd - (jit16 >> 4));
+                r->st.jitter_us = (uint32_t)(jit16 >> 4);
+            }
         }
         prev_transit = transit;
         have_transit = true;
@@ -779,9 +786,9 @@ void rtp_stop(int line)
                      t->rtt_ms < 0 ? "unknown " : "", (long)(t->rtt_ms < 0 ? 0 : t->rtt_ms));
         else
             ESP_LOGI(TAG, "line %d: no RTCP from the far end", line);
-        if (t->jb_on) ESP_LOGI(TAG, "line %d: playout -- delay %u ms (max %u), made up %lu frames, dropped %lu to catch up, "
+        if (t->jb_on) ESP_LOGI(TAG, "line %d: playout -- delay %u ms (max %u), made up %lu ms, dropped %lu to catch up, "
                  "%lu packets too late to play",
-                 line, t->jb_delay_ms, t->jb_max_delay_ms, (unsigned long)t->concealed,
+                 line, t->jb_delay_ms, t->jb_max_delay_ms, (unsigned long)t->concealed_ms,
                  (unsigned long)t->jb_dropped, (unsigned long)t->too_late);
     }
 }
