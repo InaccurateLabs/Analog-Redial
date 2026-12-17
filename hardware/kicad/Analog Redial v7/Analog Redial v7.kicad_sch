@@ -13901,7 +13901,7 @@
 				)
 			)
 		)
-		(property "MF" ""
+		(property "MF" "Honor Elec"
 			(at 308.61 106.68 0)
 			(hide yes)
 			(show_name no)
@@ -13923,7 +13923,7 @@
 				)
 			)
 		)
-		(property "MPN" ""
+		(property "MPN" "RVT1C471M0810"
 			(at 308.61 106.68 0)
 			(hide yes)
 			(show_name no)
@@ -13990,6 +13990,28 @@
 			)
 		)
 		(property "VMax" ""
+			(at 308.61 106.68 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C3341"
+			(at 308.61 106.68 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "THT Alternate" "Rubycon 16YXJ470M8X11.5 (radial, 8 mm, 3.5 mm pitch), or any 470uF 16V+ 105C 8 mm / 3.5 mm"
 			(at 308.61 106.68 0)
 			(hide yes)
 			(show_name no)
@@ -19655,7 +19677,7 @@
 				)
 			)
 		)
-		(property "MF" ""
+		(property "MF" "Honor Elec"
 			(at 309.88 179.07 0)
 			(hide yes)
 			(show_name no)
@@ -19677,7 +19699,7 @@
 				)
 			)
 		)
-		(property "MPN" ""
+		(property "MPN" "RVT1C471M0810"
 			(at 309.88 179.07 0)
 			(hide yes)
 			(show_name no)
@@ -19744,6 +19766,28 @@
 			)
 		)
 		(property "VMax" ""
+			(at 309.88 179.07 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C3341"
+			(at 309.88 179.07 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "THT Alternate" "Rubycon 16YXJ470M8X11.5 (radial, 8 mm, 3.5 mm pitch), or any 470uF 16V+ 105C 8 mm / 3.5 mm"
 			(at 309.88 179.07 0)
 			(hide yes)
 			(show_name no)
