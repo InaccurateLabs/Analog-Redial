@@ -1247,7 +1247,7 @@
 		(at 96.75 97 -90)
 		(tags "SparkFun barrel jack DC-050-20 C22435680 hybrid")
 		(property "Reference" "J1"
-			(at -4.3 3.1 270)
+			(at -4.3 3.1 90)
 			(layer "F.Fab")
 			(uuid "5f9ceedb-6b2b-42db-a92e-ec0c049309f1")
 			(effects
@@ -1255,11 +1255,11 @@
 					(size 0.5 0.5)
 					(thickness 0.1)
 				)
-				(justify left bottom)
+				(justify right top)
 			)
 		)
 		(property "Value" "Barrel_Jack_PTH_Slot"
-			(at -4.4 4 270)
+			(at -4.4 4 90)
 			(layer "F.Fab")
 			(uuid "8f01a057-4ea5-43af-b01f-ab3c44e76f6c")
 			(effects
@@ -1267,7 +1267,7 @@
 					(size 0.5 0.5)
 					(thickness 0.1)
 				)
-				(justify left bottom)
+				(justify right top)
 			)
 		)
 		(property "Datasheet" "https://www.sparkfun.com/datasheets/Prototyping/Barrel-Connector-PJ-202A.pdf"
@@ -1369,6 +1369,7 @@
 			(effects
 				(font
 					(size 1.27 1.27)
+					(thickness 0.15)
 				)
 			)
 		)
@@ -1715,7 +1716,7 @@
 			(uuid "e69fa5cd-b349-4030-badb-6b18d8bc5e31")
 		)
 		(fp_text user "DC-050-20 (SMD)"
-			(at 0.5 -2.5 270)
+			(at 0.5 -2.5 90)
 			(layer "F.Fab")
 			(uuid "4b2e77c2-3a81-401e-8d19-16779cd438ce")
 			(effects
@@ -4020,17 +4021,6 @@
 				(font
 					(size 1 1)
 					(thickness 0.15)
-				)
-			)
-		)
-		(property "LCSC" "C3341"
-			(at 0 0 0)
-			(layer "F.SilkS")
-			(hide yes)
-			(uuid "ed09f02d-dc0b-424a-b48e-2f016ffa2913")
-			(effects
-				(font
-					(size 1.27 1.27)
 				)
 			)
 		)
@@ -14155,7 +14145,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "RJ connector, 6P6C (6 positions 6 connected)"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -14315,7 +14305,13 @@
 		(path "/26cdede6-29b8-4e18-b9ce-33b4b89a2105")
 		(sheetname "/")
 		(sheetfile "Analog Redial v7.kicad_sch")
-		(attr through_hole exclude_from_bom)
+		(units
+			(unit
+				(name "A")
+				(pins "8" "7" "6" "5" "4" "3" "2" "1")
+			)
+		)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -3.84 0.77)
@@ -14939,17 +14935,6 @@
 				(font
 					(size 1 1)
 					(thickness 0.15)
-				)
-			)
-		)
-		(property "LCSC" "C3341"
-			(at 0 0 0)
-			(layer "F.SilkS")
-			(hide yes)
-			(uuid "26f6dbfc-66c0-49f1-a462-8192f242358d")
-			(effects
-				(font
-					(size 1.27 1.27)
 				)
 			)
 		)
@@ -29048,7 +29033,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "RJ connector, 6P6C (6 positions 6 connected)"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -29208,7 +29193,13 @@
 		(path "/03ea3391-074b-47a6-9b1a-8634e3a0e7fd")
 		(sheetname "/")
 		(sheetfile "Analog Redial v7.kicad_sch")
-		(attr through_hole exclude_from_bom)
+		(units
+			(unit
+				(name "A")
+				(pins "8" "7" "6" "5" "4" "3" "2" "1")
+			)
+		)
+		(attr through_hole)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -3.84 0.77)
