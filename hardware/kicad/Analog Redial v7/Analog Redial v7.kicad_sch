@@ -15701,7 +15701,7 @@
 				)
 			)
 		)
-		(property "SMT Alternate" "DC050-B20 (HMTCONN, SMD right-angle, 2.0mm pin, 1 A, LCSC C51822128)"
+		(property "SMT Alternate" "DC-050-20 (HanElectricity, SMD right-angle, 2.0mm pin, 3 A, LCSC C22435680)"
 			(at 44.45 73.66 0)
 			(hide yes)
 			(show_name no)
@@ -15712,7 +15712,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C51822128"
+		(property "LCSC" "C22435680"
 			(at 44.45 73.66 0)
 			(hide yes)
 			(show_name no)
