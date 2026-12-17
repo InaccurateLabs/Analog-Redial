@@ -15701,7 +15701,18 @@
 				)
 			)
 		)
-		(property "SMT Alternate" "DC-050-20 (HanElectricity, SMD, 2.0mm pin, LCSC C22435680, ~$0.12)"
+		(property "SMT Alternate" "DC050-B20 (HMTCONN, SMD right-angle, 2.0mm pin, 1 A, LCSC C51822128)"
+			(at 44.45 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C51822128"
 			(at 44.45 73.66 0)
 			(hide yes)
 			(show_name no)
