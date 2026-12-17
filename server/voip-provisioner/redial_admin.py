@@ -184,9 +184,9 @@ def join_link(cfg, key_secret, code=None):
 # --------------------------------------------------------------------- pages
 
 CSS = """
-:root{--bg:#f7f5ef;--fg:#222;--mute:#6b6b6b;--card:#fff;--line:#ddd8cc;--acc:#5b6b2f;--bad:#a33;--ok:#2f7a3a}
-@media (prefers-color-scheme:dark){:root{--bg:#1b1c18;--fg:#e8e6df;--mute:#a3a19a;--card:#25261f;--line:#3a3b33;--acc:#b5c47a;--bad:#e07a7a;--ok:#7cc488}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+:root{--bg:#f7f5ef;--fg:#222;--mute:#6b6b6b;--card:#fff;--line:#ddd8cc;--acc:#5b6b2f;--bad:#a33;--ok:#2f7a3a;--link:#1d5fa8}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1c18;--fg:#e8e6df;--mute:#a3a19a;--card:#25261f;--line:#3a3b33;--acc:#b5c47a;--bad:#e07a7a;--ok:#7cc488;--link:#8cc8ff}}
+*{box-sizing:border-box}a,a:visited{color:var(--link)}a:hover{text-decoration-thickness:2px}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:16px}h1{font-size:1.4em;margin:.2em 0 .6em}h2{font-size:1.1em;margin:0 0 .5em}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 16px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
