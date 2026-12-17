@@ -65,6 +65,12 @@ bool sip_route_set(const char *msg, bool reverse, char *out, size_t outsz);
 void sip_route_request(const char *route_set, const char *target, char *ruri, size_t rurisz,
                        char *route_hdr, size_t hdrsz);
 
+/* The Q.850 cause in a message's Reason headers (RFC 3326), e.g. 21 from
+ * "Reason: Q.850;cause=21;text=\"Call Rejected\"". 0 if there is none.
+ * Servers that map a cause to an odd SIP code (Asterisk sends a rejected
+ * call as 403) still say what happened here. */
+int sip_q850_cause(const char *msg);
+
 #ifdef __cplusplus
 }
 #endif
