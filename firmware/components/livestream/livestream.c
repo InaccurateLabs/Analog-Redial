@@ -30,6 +30,7 @@ static const char *TAG = "livestream";
 #define MAX_BACKLOG_MS 200              /* more than this queued: drop the excess, so the delay can't grow */
 #define CHUNK_MS    40                  /* send this much at a time: 10 ms segments ran into lwIP's
                                          * per-connection segment limit and fell behind */
+#define CHUNK_BYTES (CHUNK_MS * OUT_RATE / 1000 * 4)   /* one chunk, stereo */
 #define NVS_NS      "livestream"
 #define MIC_GAIN_Q8  2048               /* 8x: what the recorder settled on for a real voice */
 #define MIC_CEILING  30000              /* the mic side's peak never goes above this */
@@ -41,10 +42,14 @@ static StreamBufferHandle_t s_sb;       /* made when turned on, freed when the t
 static uint32_t s_decim = 3, s_rate = OUT_RATE;
 static volatile bool s_stereo;
 static volatile uint32_t s_dropped_frames, s_full_frames, s_in_frames;
-static int16_t s_dl[MAX_OUT];
-static int16_t s_up[MAX_OUT];
+typedef struct {
+    int16_t dl[MAX_OUT];
+    int16_t up[MAX_OUT];
+    int16_t out[MAX_OUT * 2];
+} tap_bufs_t;
+
+static tap_bufs_t *s_taps;              /* allocated while the livestream task is running */
 static size_t  s_dl_n;
-static int16_t s_out[MAX_OUT * 2];
 
 static inline int16_t avg_decim(const int16_t *p, uint32_t d)
 {
@@ -57,9 +62,10 @@ static inline int16_t avg_decim(const int16_t *p, uint32_t d)
 static void dl_tap(int line, const int16_t *mono, size_t n, void *ctx)
 {
     (void)line; (void)ctx;
+    if (!s_taps) return;
     size_t m = n / s_decim;
     if (m > MAX_OUT) m = MAX_OUT;
-    for (size_t i = 0; i < m; i++) s_dl[i] = avg_decim(mono + i * s_decim, s_decim);
+    for (size_t i = 0; i < m; i++) s_taps->dl[i] = avg_decim(mono + i * s_decim, s_decim);
     s_dl_n = m;
 }
 
@@ -68,6 +74,7 @@ static void dl_tap(int line, const int16_t *mono, size_t n, void *ctx)
 static void ul_tap(int line, const int16_t *mono, size_t n, void *ctx)
 {
     (void)line; (void)ctx;
+    if (!s_taps) return;
     size_t m = n / s_decim;
     if (m > MAX_OUT) m = MAX_OUT;
     bool st = s_stereo;
@@ -78,7 +85,7 @@ static void ul_tap(int line, const int16_t *mono, size_t n, void *ctx)
     int32_t peak = 0;
     for (size_t i = 0; i < m; i++) {
         int32_t a = avg_decim(mono + i * s_decim, s_decim);
-        s_up[i] = (int16_t)a;
+        s_taps->up[i] = (int16_t)a;
         if (a < 0) a = -a;
         if (a > peak) peak = a;
     }
@@ -88,21 +95,21 @@ static void ul_tap(int line, const int16_t *mono, size_t n, void *ctx)
         if (gain > cap) gain = cap;
     }
     for (size_t i = 0; i < m; i++) {
-        int16_t up = (int16_t)(((int32_t)s_up[i] * gain) >> 8);
-        int16_t dn = i < s_dl_n ? s_dl[i] : 0;
+        int16_t up = (int16_t)(((int32_t)s_taps->up[i] * gain) >> 8);
+        int16_t dn = i < s_dl_n ? s_taps->dl[i] : 0;
         if (st) {
-            s_out[2 * i] = up;
-            s_out[2 * i + 1] = dn;
+            s_taps->out[2 * i] = up;
+            s_taps->out[2 * i + 1] = dn;
         } else {
             /* Half each: dial tone alone peaks near full scale, and the
              * mic also hears the earpiece back, so a plain sum clipped. */
-            s_out[i] = (int16_t)(((int32_t)up + dn) / 2);
+            s_taps->out[i] = (int16_t)(((int32_t)up + dn) / 2);
         }
     }
     size_t bytes = m * (st ? 4 : 2);
     s_in_frames += m;
     if (xStreamBufferSpacesAvailable(s_sb) < bytes) { s_dropped_frames += m; s_full_frames += m; return; }
-    xStreamBufferSend(s_sb, s_out, bytes, 0);
+    xStreamBufferSend(s_sb, s_taps->out, bytes, 0);
 }
 
 /* ---- state -------------------------------------------------------------- */
@@ -380,7 +387,25 @@ static void task(void *arg)
 
     int cfd = -1, cline = 0;
     char cip[16] = "";
-    static uint8_t buf[CHUNK_MS * OUT_RATE / 1000 * 4];   /* one chunk, stereo */
+    uint8_t *buf = malloc(CHUNK_BYTES);
+    s_taps = malloc(sizeof(*s_taps));
+    if (!buf || !s_taps) {
+        ESP_LOGE(TAG, "out of memory for livestream buffers");
+        free(buf);
+        free(s_taps);
+        s_taps = NULL;
+        close(lfd);
+        StreamBufferHandle_t sb;
+        portENTER_CRITICAL(&s_mux);
+        s_enabled = false;
+        sb = s_sb;
+        s_sb = NULL;
+        s_task = NULL;
+        portEXIT_CRITICAL(&s_mux);
+        if (sb) vStreamBufferDelete(sb);
+        vTaskDelete(NULL);
+        return;
+    }
     int64_t last_note = 0;
     int64_t idle_since = esp_timer_get_time();    /* when a player was last connected (or we started) */
 
@@ -404,6 +429,9 @@ static void task(void *arg)
                 if (leave) {
                     close(lfd);
                     if (sb) vStreamBufferDelete(sb);
+                    free(buf);
+                    free(s_taps);
+                    s_taps = NULL;
                     vTaskDelete(NULL);
                     return;
                 }
@@ -468,9 +496,9 @@ static void task(void *arg)
                  * of silence so the listener stays in real time, and claim
                  * the taps again once nothing else is recording. */
                 size_t n = (s_rate / 10) * bpf;
-                memset(buf, 0, sizeof(buf));
+                memset(buf, 0, CHUNK_BYTES);
                 while (n && !drop) {
-                    size_t k = n < sizeof(buf) ? n : sizeof(buf);
+                    size_t k = n < CHUNK_BYTES ? n : CHUNK_BYTES;
                     drop = !send_all(cfd, buf, k);
                     n -= k;
                 }
@@ -484,7 +512,7 @@ static void task(void *arg)
                 while (backlog > limit) {      /* the network fell behind: catch up */
                     size_t k = backlog - limit;
                     k -= k % bpf;
-                    if (k > sizeof(buf)) k = sizeof(buf) - sizeof(buf) % bpf;
+                    if (k > CHUNK_BYTES) k = CHUNK_BYTES - CHUNK_BYTES % bpf;
                     if (!k) break;
                     size_t r = xStreamBufferReceive(s_sb, buf, k, 0);
                     s_dropped_frames += r / bpf;
