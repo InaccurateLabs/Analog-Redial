@@ -37,6 +37,8 @@ static const char *TAG = "voip_prov";
 #define TIMEOUT_MS  8000
 
 static bool s_loaded;
+static long    s_offset;        /* server time minus ours, from server_offset() */
+static int64_t s_offset_at_us;  /* when it was fetched (esp_timer), 0 = not yet */
 static char s_url[URL_LEN];
 static char s_key[KEY_LEN];
 static char s_token[TOKEN_LEN];
@@ -117,6 +119,7 @@ esp_err_t voip_prov_set_url(const char *url)
     if (strcmp(clean, s_url) != 0) {
         save_str("token", "", s_token, sizeof(s_token));
         s_nmin = s_nmax = -1;
+        s_offset_at_us = 0;          /* a different server: ask its clock again */
     }
     return save_str("url", clean, s_url, sizeof(s_url));
 }
@@ -211,6 +214,7 @@ static int http_call(const char *method, const char *path, const char *body,
 /* Server time minus ours, from the unauthenticated info endpoint: lets a
  * board with no clock set still produce timestamps the server accepts. */
 static int s_tts = -1;   /* the server offers text-to-speech: -1 not known yet, 0 no, 1 yes */
+#define OFFSET_KEEP_US (30LL * 60 * 1000000)   /* how long a fetched clock offset is reused */
 static char s_tts_voice[33];
 
 int voip_prov_tts_state(void) { return s_tts; }
@@ -240,6 +244,15 @@ void voip_prov_tts_tag(const char *voice, const char *text, char *out, size_t ou
 
 static esp_err_t server_offset(long *offset, char *resp, size_t resp_len)
 {
+    /* Kept for a while: each fetch is a TLS handshake of its own, and two in a
+     * row (this, then the real request) was enough to run a board out of
+     * memory. A clock that has moved since is caught by the server's "stale"
+     * answer, which signed_post() corrects and retries. */
+    int64_t now_us = esp_timer_get_time();
+    if (s_offset_at_us && s_tts >= 0 && now_us - s_offset_at_us < OFFSET_KEEP_US) {
+        *offset = s_offset;
+        return ESP_OK;
+    }
     if (http_call("GET", "/api/v1/info", NULL, NULL, resp, resp_len) != 200) return ESP_FAIL;
     cJSON *j = cJSON_Parse(resp);
     cJSON *tts = cJSON_GetObjectItem(j, "tts");
@@ -248,7 +261,10 @@ static esp_err_t server_offset(long *offset, char *resp, size_t resp_len)
     snprintf(s_tts_voice, sizeof(s_tts_voice), "%s", cJSON_IsString(voice) ? voice->valuestring : "");
     cJSON *t = cJSON_GetObjectItem(j, "server_time");
     esp_err_t err = cJSON_IsNumber(t) ? ESP_OK : ESP_FAIL;
-    if (err == ESP_OK) *offset = (long)(t->valuedouble - (double)time(NULL));
+    if (err == ESP_OK) {
+        *offset = s_offset = (long)(t->valuedouble - (double)time(NULL));
+        s_offset_at_us = now_us;
+    }
     cJSON_Delete(j);
     return err;
 }
@@ -301,7 +317,22 @@ static int signed_post(const char *path, const char *body, bool use_token, long 
 {
     char auth[256];
     if (!make_auth(path, body, use_token, offset, auth, sizeof(auth))) return -2;
-    return http_call("POST", path, body, auth, resp, resp_len);
+    int st = http_call("POST", path, body, auth, resp, resp_len);
+    if (st == 401) {
+        /* Our clock (or the kept offset) is off: the answer carries the
+         * server's time, so correct the offset and try once more. */
+        cJSON *j = cJSON_Parse(resp);
+        const cJSON *e = cJSON_GetObjectItem(j, "error"), *t = cJSON_GetObjectItem(j, "server_time");
+        bool stale = cJSON_IsString(e) && strcmp(e->valuestring, "stale") == 0 && cJSON_IsNumber(t);
+        if (stale) {
+            s_offset = (long)(t->valuedouble - (double)time(NULL));
+            s_offset_at_us = esp_timer_get_time();
+        }
+        cJSON_Delete(j);
+        if (stale && make_auth(path, body, use_token, s_offset, auth, sizeof(auth)))
+            st = http_call("POST", path, body, auth, resp, resp_len);
+    }
+    return st;
 }
 
 /* Copies the server's own "message" (written for people) into msg, or a
@@ -569,7 +600,8 @@ esp_err_t voip_prov_refresh(char *msg, size_t msg_len)
 #define CIRCLES_RESP_MAX  4096
 
 /* Keeps only what the page shows: {"h":[member...],"c":[{"id","name","m":[member...]}]},
- * member = {"n": name, "num": [numbers], "me": bool}. */
+ * member = {"n": name, "num": [numbers], "me": bool, "note": text (if any),
+ * "l": listed (this board's own entry in a circle only)}. */
 static cJSON *compact_members(const cJSON *arr)
 {
     cJSON *out = cJSON_CreateArray();
@@ -580,6 +612,9 @@ static cJSON *compact_members(const cJSON *arr)
         cJSON_AddStringToObject(o, "n", cJSON_IsString(n) ? n->valuestring : "");
         cJSON_AddItemToObject(o, "num", cJSON_Duplicate(cJSON_GetObjectItem(m, "numbers"), true));
         cJSON_AddBoolToObject(o, "me", cJSON_IsTrue(cJSON_GetObjectItem(m, "me")));
+        const cJSON *note = cJSON_GetObjectItem(m, "note"), *listed = cJSON_GetObjectItem(m, "listed");
+        if (cJSON_IsString(note) && note->valuestring[0]) cJSON_AddStringToObject(o, "note", note->valuestring);
+        if (cJSON_IsBool(listed)) cJSON_AddBoolToObject(o, "l", cJSON_IsTrue(listed));
         cJSON_AddItemToArray(out, o);
     }
     return out;
@@ -652,14 +687,20 @@ char *voip_prov_circles_load(void)
     return txt;
 }
 
-/* Letters, digits, spaces, ' _ - only: safe to put in JSON as-is. */
-static void clean_name(const char *in, char *out, size_t out_len)
+/* Letters, digits, spaces, ' _ - only (plus `extra`): safe to put in JSON as-is. */
+static void clean_text(const char *in, const char *extra, char *out, size_t out_len)
 {
     size_t k = 0;
     for (const char *p = in; p && *p && k < out_len - 1; p++) {
-        if (isalnum((unsigned char)*p) || *p == ' ' || *p == '\'' || *p == '_' || *p == '-') out[k++] = *p;
+        if (isalnum((unsigned char)*p) || *p == ' ' || *p == '\'' || *p == '_' || *p == '-'
+            || (extra && strchr(extra, *p))) out[k++] = *p;
     }
     out[k] = '\0';
+}
+
+static void clean_name(const char *in, char *out, size_t out_len)
+{
+    clean_text(in, NULL, out, out_len);
 }
 
 static bool circle_id_ok(const char *id)
@@ -672,7 +713,7 @@ static bool circle_id_ok(const char *id)
 esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size_t code_len,
                            char *msg, size_t msg_len)
 {
-    char body[96], clean[40];
+    char body[128], clean[40];
     const char *path;
     if (code && code_len) code[0] = '\0';
     if (strcmp(action, "create") == 0) {
@@ -684,6 +725,18 @@ esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size
         if (!circle_id_ok(arg)) return ESP_ERR_INVALID_ARG;
         path = strcmp(action, "invite") == 0 ? "/api/v1/circle/invite" : "/api/v1/circle/leave";
         snprintf(body, sizeof(body), "{\"circle\":\"%s\"}", arg);
+    } else if (strcmp(action, "member") == 0) {
+        /* arg = "<circle id>|<0 or 1 listed>|<note>" */
+        char id[12] = "";
+        const char *p1 = arg ? strchr(arg, '|') : NULL;
+        if (!p1 || p1 - arg >= (int)sizeof(id) || !p1[1] || p1[2] != '|') return ESP_ERR_INVALID_ARG;
+        memcpy(id, arg, p1 - arg);
+        id[p1 - arg] = '\0';
+        if (!circle_id_ok(id)) return ESP_ERR_INVALID_ARG;
+        clean_text(p1 + 3, "&.,()", clean, sizeof(clean));
+        path = "/api/v1/circle/member";
+        snprintf(body, sizeof(body), "{\"circle\":\"%s\",\"listed\":%s,\"note\":\"%s\"}",
+                 id, p1[1] == '1' ? "true" : "false", clean);
     } else if (strcmp(action, "join") == 0) {
         size_t k = 0;
         for (const char *p = arg; p && *p && k < sizeof(clean) - 1; p++)
@@ -718,6 +771,10 @@ esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size
             snprintf(msg, msg_len, "You're in %s", nm);
         } else if (strcmp(action, "create") == 0) {
             snprintf(msg, msg_len, "Made %s. Invite people with its Invite button", nm);
+        } else if (strcmp(action, "member") == 0) {
+            snprintf(msg, msg_len, cJSON_IsTrue(cJSON_GetObjectItem(j, "listed"))
+                     ? "Saved. %s's members see this board with your note"
+                     : "Saved. %s's members don't see this board in their list", nm);
         } else {
             snprintf(msg, msg_len, "You've left the circle");
         }

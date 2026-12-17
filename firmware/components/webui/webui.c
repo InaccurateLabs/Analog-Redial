@@ -4326,15 +4326,16 @@ static bool all_digits(const char *s)
 static char s_circle_msg[VOIP_PROV_MSG_LEN];
 static bool s_circle_ok;
 
-/* One line per member: "Name: 555 4242, 555 4243 (this board)". */
+/* One line per member: "Name (note): 555 4242, 555 4243 (this board)". */
 static int append_circle_members(char *buf, size_t cap, int off, const cJSON *arr)
 {
     off = appendf(buf, cap, off, "<ul class=\"hint\" style=\"margin:.2em 0 .6em\">");
     const cJSON *m;
     cJSON_ArrayForEach(m, arr) {
-        const cJSON *n = cJSON_GetObjectItem(m, "n");
-        char name[100];
+        const cJSON *n = cJSON_GetObjectItem(m, "n"), *note = cJSON_GetObjectItem(m, "note");
+        char name[100], enote[200] = "";
         html_escape(cJSON_IsString(n) ? n->valuestring : "", name, sizeof(name));
+        if (cJSON_IsString(note)) html_escape(note->valuestring, enote, sizeof(enote));
         char nums[96] = "";
         int k = 0;
         const cJSON *num;
@@ -4342,48 +4343,50 @@ static int append_circle_members(char *buf, size_t cap, int off, const cJSON *ar
             if (cJSON_IsString(num) && k < (int)sizeof(nums))
                 k += snprintf(nums + k, sizeof(nums) - k, "%s555&nbsp;%s", k ? ", " : "", num->valuestring);
         }
-        off = appendf(buf, cap, off, "<li><b>%s</b>: %s%s</li>", name, nums[0] ? nums : "no number yet",
-                      cJSON_IsTrue(cJSON_GetObjectItem(m, "me")) ? " (this board)" : "");
+        bool me = cJSON_IsTrue(cJSON_GetObjectItem(m, "me"));
+        const cJSON *l = cJSON_GetObjectItem(m, "l");
+        off = appendf(buf, cap, off, "<li><b>%s</b>%s%s%s: %s%s</li>", name,
+                      enote[0] ? " (" : "", enote, enote[0] ? ")" : "",
+                      nums[0] ? nums : "no number yet",
+                      !me ? "" : (cJSON_IsFalse(l) ? " (this board, hidden from the others)" : " (this board)"));
     }
     return appendf(buf, cap, off, "</ul>");
+}
+
+/* This board's own entry in a circle: its note and whether the others see it. */
+static int append_circle_me_form(char *buf, size_t cap, int off, const char *id, const cJSON *members)
+{
+    const cJSON *m, *mine = NULL;
+    cJSON_ArrayForEach(m, members) if (cJSON_IsTrue(cJSON_GetObjectItem(m, "me"))) mine = m;
+    const cJSON *note = mine ? cJSON_GetObjectItem(mine, "note") : NULL;
+    char enote[200] = "";
+    if (cJSON_IsString(note)) html_escape(note->valuestring, enote, sizeof(enote));
+    bool listed = !mine || !cJSON_IsFalse(cJSON_GetObjectItem(mine, "l"));
+    return appendf(buf, cap, off,
+        "<form method=\"POST\" action=\"/voip_circle\" class=\"settings-form\" style=\"margin:0 0 .8em\">"
+        "<input type=\"hidden\" name=\"circle\" value=\"%s\">"
+        "<label title=\"Shown to the others in this circle next to this board, so they know whose "
+        "phone it is, e.g. Sam's garage\">Your note in this circle "
+        "<input name=\"note\" maxlength=\"32\" value=\"%s\" placeholder=\"e.g. Sam's garage\"></label>"
+        "<label class=\"check\" title=\"Unticked, the others don't see this board in their list. "
+        "It can still call them, and they can still call its number if they know it.\">"
+        "<input type=\"checkbox\" name=\"listed\" value=\"1\"%s> Show this board and its number to the circle</label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" name=\"action\" value=\"member\">Save</button></div>"
+        "</form>", id, enote, listed ? " checked" : "");
 }
 
 static int append_circles_section(char *buf, size_t cap, int off)
 {
     off = appendf(buf, cap, off,
         "<h3 id=\"circles\">Circles</h3>"
+        "<div class=\"twocols\"><div>"
         "<p class=\"hint\">On a server with circles, this board can call its household (boards set up "
         "with the same enrollment key) and the people in its circles, and nobody else. To add a friend: "
         "make a circle, press <b>Invite</b> and send them the code; they type it under <b>Join</b> on "
-        "their own board. A code works once, for 7 days. Dial a member with 555 first.</p>");
-    char *txt = voip_prov_circles_load();
-    cJSON *j = txt ? cJSON_Parse(txt) : NULL;
-    free(txt);
-    if (!j) {
-        off = appendf(buf, cap, off, "<p class=\"hint\">Not loaded yet: press Refresh.</p>");
-    } else {
-        off = appendf(buf, cap, off, "<p style=\"margin:.4em 0 0\"><b>Household</b></p>");
-        off = append_circle_members(buf, cap, off, cJSON_GetObjectItem(j, "h"));
-        const cJSON *c;
-        cJSON_ArrayForEach(c, cJSON_GetObjectItem(j, "c")) {
-            const cJSON *id = cJSON_GetObjectItem(c, "id"), *nm = cJSON_GetObjectItem(c, "name");
-            if (!cJSON_IsString(id)) continue;
-            char name[100];
-            html_escape(cJSON_IsString(nm) ? nm->valuestring : "", name, sizeof(name));
-            off = appendf(buf, cap, off,
-                "<form method=\"POST\" action=\"/voip_circle\" style=\"margin:.4em 0 0\">"
-                "<input type=\"hidden\" name=\"circle\" value=\"%s\">"
-                "<b>%s</b> "
-                "<button type=\"submit\" name=\"action\" value=\"invite\" "
-                "title=\"Get a one-time code to send to someone you want in this circle\">Invite</button> "
-                "<button type=\"submit\" name=\"action\" value=\"leave\" "
-                "title=\"Leave this circle: you and its members can no longer call each other\">Leave</button>"
-                "</form>", id->valuestring, name);
-            off = append_circle_members(buf, cap, off, cJSON_GetObjectItem(c, "m"));
-        }
-        cJSON_Delete(j);
-    }
-    off = appendf(buf, cap, off,
+        "their own board. A code works once, for 7 days. Dial a member with 555 first.</p>"
+        "<p class=\"hint\">In each circle you can add a note the others see next to this board "
+        "(e.g. <i>Sam's garage</i>), and choose whether it shows in their list at all.</p>"
+        "</div><div>"
         "<form method=\"POST\" action=\"/voip_circle\" class=\"settings-form\">"
         "<label title=\"A name the members will see, e.g. Family or Phone club\">New circle "
         "<input name=\"name\" maxlength=\"24\" placeholder=\"e.g. Family\"></label>"
@@ -4400,7 +4403,40 @@ static int append_circles_section(char *buf, size_t cap, int off)
     if (s_circle_msg[0]) {
         off = append_prov_result(buf, cap, off, "circlemsg", s_circle_ok, s_circle_msg);
     }
-    return off;
+    off = appendf(buf, cap, off, "</div></div>");
+
+    char *txt = voip_prov_circles_load();
+    cJSON *j = txt ? cJSON_Parse(txt) : NULL;
+    free(txt);
+    if (!j) {
+        return appendf(buf, cap, off, "<p class=\"hint\">Not loaded yet: press Refresh.</p>");
+    }
+    off = appendf(buf, cap, off, "<div class=\"twocols\"><div>"
+                                 "<p style=\"margin:.4em 0 0\"><b>Household</b></p>");
+    off = append_circle_members(buf, cap, off, cJSON_GetObjectItem(j, "h"));
+    off = appendf(buf, cap, off, "</div><div>");
+    if (cJSON_GetArraySize(cJSON_GetObjectItem(j, "c")) == 0)
+        off = appendf(buf, cap, off, "<p class=\"hint\">Not in any circle yet.</p>");
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItem(j, "c")) {
+        const cJSON *id = cJSON_GetObjectItem(c, "id"), *nm = cJSON_GetObjectItem(c, "name");
+        if (!cJSON_IsString(id)) continue;
+        char name[100];
+        html_escape(cJSON_IsString(nm) ? nm->valuestring : "", name, sizeof(name));
+        off = appendf(buf, cap, off,
+            "<form method=\"POST\" action=\"/voip_circle\" style=\"margin:.4em 0 0\">"
+            "<input type=\"hidden\" name=\"circle\" value=\"%s\">"
+            "<b>%s</b> "
+            "<button type=\"submit\" name=\"action\" value=\"invite\" "
+            "title=\"Get a one-time code to send to someone you want in this circle\">Invite</button> "
+            "<button type=\"submit\" name=\"action\" value=\"leave\" "
+            "title=\"Leave this circle: you and its members can no longer call each other\">Leave</button>"
+            "</form>", id->valuestring, name);
+        off = append_circle_members(buf, cap, off, cJSON_GetObjectItem(c, "m"));
+        off = append_circle_me_form(buf, cap, off, id->valuestring, cJSON_GetObjectItem(c, "m"));
+    }
+    cJSON_Delete(j);
+    return appendf(buf, cap, off, "</div></div>");
 }
 
 /* Automatic setup: claim a number from an Analog Redial VoIP provisioner
@@ -4411,6 +4447,7 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
     html_escape(voip_prov_url(), url_esc, sizeof(url_esc));
     off = appendf(buf, cap, off,
         "<h3>Automatic setup</h3>"
+        "<div class=\"twocols\"><div>"
         "<p class=\"hint\">If your SIP server runs the Analog Redial provisioner, enter its "
         "address and your enrollment key once, then pick a number for each line and press "
         "Register. It creates the account and fills in the manual settings below for you.</p>");
@@ -4434,7 +4471,9 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
         off = appendf(buf, cap, off,
             "<p class=\"hint\" id=\"provcfg\">Not tested yet. Press Save to check the connection.</p>");
     }
+    off = appendf(buf, cap, off, "</div><div>");
 
+    bool circles = false;
     if (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled())) {
         int lo = 0, hi = 0;
         bool have_range = voip_prov_number_range(&lo, &hi);
@@ -4481,8 +4520,13 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
         }
         off = appendf(buf, cap, off,
             "<p class=\"hint\">Register restarts the board so it connects with the new number.</p>");
-        if (voip_prov_enrolled()) off = append_circles_section(buf, cap, off);
+        circles = voip_prov_enrolled();
+    } else {
+        off = appendf(buf, cap, off,
+            "<p class=\"hint\">Once the address and key are saved, each line's number is picked here.</p>");
     }
+    off = appendf(buf, cap, off, "</div></div>");
+    if (circles) off = append_circles_section(buf, cap, off);
     off = appendf(buf, cap, off,
         "<hr class=\"sep\"><h3>Set it up by hand</h3>");
     return off;
@@ -4549,6 +4593,7 @@ static int append_home_calls_card(char *buf, size_t cap, int off)
     int lines = board_hw_config_get().num_lines > 1 ? 2 : 1;
     off = appendf(buf, cap, off,
         "<div class=\"card wide\"><h2>Board-to-board calls (local VoIP)</h2>"
+        "<div class=\"twocols\"><div>"
         "<p class=\"hint\">Analog Redial boards on the same Wi-Fi network can call each other "
         "directly, with no server and no internet. Each line gets a free 4-digit number the "
         "first time the board is on your network (change it below if you like); any other board "
@@ -4584,12 +4629,13 @@ static int append_home_calls_card(char *buf, size_t cap, int off)
         off = appendf(buf, cap, off, "</form>");
     }
 
-    off = appendf(buf, cap, off, "<h3 id=\"homepeers\">Phones found on this network</h3>");
+    off = appendf(buf, cap, off, "</div><div><h3 id=\"homepeers\" style=\"margin-top:0\">"
+                                 "Phones found on this network</h3>");
     off = append_home_peers_table(buf, cap, off);
     return appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/home_refresh\" class=\"settings-form\">"
         "<div class=\"toolbar sub\"><button type=\"submit\">Look again now</button></div>"
-        "</form></div>");
+        "</form></div></div></div>");
 }
 
 /* POST /home_number -- line=N&number=... ("" clears). */
@@ -9896,19 +9942,27 @@ static esp_err_t voip_join_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=voip#provcfg");
 }
 
-/* POST /voip_circle -- action=create|invite|join|leave|refresh, name=, circle=, code=. */
+/* POST /voip_circle -- action=create|invite|join|leave|member|refresh, name=, circle=, code=,
+ * note= and listed= (member: this board's own note in the circle, and whether others see it). */
 static esp_err_t voip_circle_handler(httpd_req_t *req)
 {
     char body[VOIP_FORM_MAX_BODY];
     READ_FORM_OR_RETURN(req, body);
-    char action[12] = "", name[64] = "", circle[16] = "", code[24] = "";
+    char action[12] = "", name[64] = "", circle[16] = "", code[24] = "", note[48] = "", listed[4] = "";
     form_field(body, "action", action, sizeof(action));
     form_field(body, "name", name, sizeof(name));
     form_field(body, "circle", circle, sizeof(circle));
     form_field(body, "code", code, sizeof(code));
+    form_field(body, "note", note, sizeof(note));
+    form_field(body, "listed", listed, sizeof(listed));
+    s_circle_msg[0] = '\0';
     esp_err_t err;
     if (strcmp(action, "refresh") == 0) {
         err = voip_prov_circles_refresh(s_circle_msg, sizeof(s_circle_msg));
+    } else if (strcmp(action, "member") == 0) {
+        char arg[16 + 3 + 48];
+        snprintf(arg, sizeof(arg), "%s|%c|%s", circle, listed[0] ? '1' : '0', note);
+        err = voip_prov_circle(action, arg, NULL, 0, s_circle_msg, sizeof(s_circle_msg));
     } else {
         const char *arg = strcmp(action, "create") == 0 ? name : strcmp(action, "join") == 0 ? code : circle;
         err = voip_prov_circle(action, arg, NULL, 0, s_circle_msg, sizeof(s_circle_msg));

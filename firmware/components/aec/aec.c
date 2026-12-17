@@ -177,8 +177,11 @@ esp_err_t aec_init(void)
         s_l[i].delay_samp = ms * AEC_RATE_HZ / 1000;
         reset_locked(&s_l[i]);
     }
-    /* Never saved (a new board): ON, at the default delay. A saved Off stays off. */
-    for (int i = 0; i < NLINES; i++) {
+    /* Never saved (a new board): ON, at the default delay. A saved Off stays off.
+     * A board confirmed as 1-line skips line 2: its buffers would never be used
+     * and cost RAM the board needs for TLS. */
+    int lines = (board_hw_config_is_set() && board_hw_config_get().num_lines == 1) ? 1 : NLINES;
+    for (int i = 0; i < lines; i++) {
         uint8_t on = board_aec_on_get(i);
         if (on == AEC_SAVE_VERSION || on == BOARD_AEC_ON_UNSET) aec_set_enabled(i, true);
     }
@@ -240,12 +243,30 @@ bool aec_release_buffers(void)
     return true;
 }
 
+static esp_timer_handle_t s_retry_timer;
+
+static void restore_retry_cb(void *arg)
+{
+    aec_restore_buffers();
+}
+
 void aec_restore_buffers(void)
 {
+    bool again = false;
     for (int i = 0; i < NLINES; i++) {
         if (!s_released[i]) continue;
-        s_released[i] = false;
         aec_set_enabled(i, true);            /* allocates again; logs if it can't */
+        if (s_l[i].enabled) s_released[i] = false;
+        else again = true;                   /* memory still short: try again shortly */
+    }
+    /* Without this a line whose buffers couldn't come back stayed without echo
+     * cancellation until the next restart. */
+    if (again) {
+        if (!s_retry_timer) {
+            const esp_timer_create_args_t a = { .callback = restore_retry_cb, .name = "aec_retry" };
+            if (esp_timer_create(&a, &s_retry_timer) != ESP_OK) return;
+        }
+        if (!esp_timer_is_active(s_retry_timer)) esp_timer_start_once(s_retry_timer, 10 * 1000000ULL);
     }
 }
 

@@ -65,9 +65,11 @@ esp_err_t   voip_prov_release(int line, char *msg, size_t msg_len);
 /* Circles (servers with circles on): who this board can call. refresh fetches
  * the list into a small file; load returns that file's JSON (malloc'd, caller
  * frees; NULL if none): {"h":[member],"c":[{"id","name","m":[member]}]},
- * member = {"n": board name, "num": [numbers], "me": true for this board}.
+ * member = {"n": board name, "num": [numbers], "me": true for this board,
+ * "note": its note in that circle, "l": listed (this board's entry only)}.
  * voip_prov_circle(): action "create" (arg = name), "invite" or "leave"
- * (arg = circle id), "join" (arg = invite code); refreshes the list after a
+ * (arg = circle id), "join" (arg = invite code), "member" (this board's own
+ * entry, arg = "<circle id>|<1 listed, 0 not>|<note>"); refreshes the list after a
  * change. An invite's code lands in `code`, and msg says what happened. */
 /* An invite code from a /join link (setup by QR code): kept until the next
  * successful Register, which then joins that circle. "" clears it. */

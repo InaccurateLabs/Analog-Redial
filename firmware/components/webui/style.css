@@ -148,6 +148,11 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
 /* Timer card: description, question, message side by side; stacks when narrow. */
 .threecols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; align-items: start; }
 .threecols > div { min-width: 0; }
+/* Two columns side by side (VoIP tab: settings left, results or lists right); stacks when narrow. */
+.twocols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.twocols > div { min-width: 0; }
+.twocols h3 { margin-top: 0; }
+@media (max-width: 760px) { .twocols { grid-template-columns: 1fr; gap: 0; } }
 .threecols h3 { margin-top: 0; }
 /* Same reasoning as .card.wide -- a log/activity panel needs the full row,
  * not one of several narrow auto-fit columns. No-op when it's rendered
