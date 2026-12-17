@@ -12782,6 +12782,17 @@
 			(uuid "a63a53c5-4369-4eb3-b3f3-4408395481f7")
 		)
 		(embedded_fonts no)
+		(model "${HOME}/Documents/KiCad/Custom/Custom.3dshapes/ESP32-C6-DevKitC-1.step"
+			(offset
+				(xyz 11.5 -50 3)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz -0 -0 -0)
+			)
+		)
 	)
 	(footprint "Resistor_SMD:R_0402_1005Metric"
 		(placed yes)
@@ -14746,15 +14757,15 @@
 			(uuid "2bc248aa-47de-4303-8ce7-288266611543")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/../libraries/Custom.3dshapes/87180-066LF.step"
+		(model "${HOME}/Documents/KiCad/Custom/Custom.3dshapes/87180-062LF.step"
 			(offset
-				(xyz 0 0 0)
+				(xyz 3.25 -8.95 0)
 			)
 			(scale
 				(xyz 1 1 1)
 			)
 			(rotate
-				(xyz 0 0 0)
+				(xyz -90 -0 -0)
 			)
 		)
 	)
@@ -29646,15 +29657,15 @@
 			(uuid "d1fafa7b-6753-4d29-aec8-6e717a9e10ea")
 		)
 		(embedded_fonts no)
-		(model "${KIPRJMOD}/../libraries/Custom.3dshapes/87180-066LF.step"
+		(model "${HOME}/Documents/KiCad/Custom/Custom.3dshapes/87180-062LF.step"
 			(offset
-				(xyz 0 0 0)
+				(xyz 3.25 -8.95 0)
 			)
 			(scale
 				(xyz 1 1 1)
 			)
 			(rotate
-				(xyz 0 0 0)
+				(xyz -90 -0 -0)
 			)
 		)
 	)
