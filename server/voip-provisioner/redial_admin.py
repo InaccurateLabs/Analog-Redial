@@ -358,11 +358,25 @@ class Admin:
         circles = sorted(st.get("circles", {}).items(), key=lambda kv: kv[1]["name"].lower())
         all_boards = sorted(st["boards"], key=lambda b: self.board_name(st, b).lower())
         for cid, c in circles:
-            members = []
+            rows = []
             for b in c["members"]:
-                members.append(f'{esc(self.board_name(st, b))} ' + button(
-                    "/admin/circle/remove", "x", csrf, {"circle": cid, "board": b}, "danger",
-                    f"Take {self.board_name(st, b)} out of {c['name']}?"))
+                info = rp.member_info(c, b)
+                fid = f"n-{cid}-{b}"
+                rows.append(
+                    f'<tr><td>{esc(self.board_name(st, b))} <span class="mute">'
+                    f'{esc(", ".join(rp.numbers_of(st, b)))}</span></td>'
+                    f'<td><form id="{esc(fid)}" method="post" action="/admin/circle/note">'
+                    f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
+                    f'<input type="hidden" name="circle" value="{esc(cid)}">'
+                    f'<input type="hidden" name="board" value="{esc(b)}"></form>'
+                    f'<input form="{esc(fid)}" name="note" value="{esc(info["note"])}" maxlength="32" '
+                    f'placeholder="e.g. Sam\'s garage" title="Shown to the other members next to this board"></td>'
+                    f'<td><label title="Unticked: the other members don\'t see this board in their list '
+                    f'(it can still call and be called)"><input form="{esc(fid)}" type="checkbox" name="listed" '
+                    f'value="1"{" checked" if info["listed"] else ""}> listed</label></td>'
+                    f'<td><button form="{esc(fid)}">Save</button> '
+                    + button("/admin/circle/remove", "Remove", csrf, {"circle": cid, "board": b}, "danger",
+                             f"Take {self.board_name(st, b)} out of {c['name']}?") + '</td></tr>')
             pending = sum(1 for i in st.get("invites", {}).values() if i["circle"] == cid and i["expires"] > time.time())
             opts = "".join(f'<option value="{esc(b)}">{esc(self.board_name(st, b))}</option>'
                            for b in all_boards if b not in c["members"])
@@ -370,8 +384,9 @@ class Admin:
                        f'{f", {pending} unused invite code" + ("s" if pending != 1 else "") if pending else ""}</span> '
                        + button("/admin/circle/delete", "Delete circle", csrf, {"circle": cid}, "danger",
                                 f"Delete the circle {c['name']}? Its members can no longer call each other.")
-                       + '</p><p style="margin:.2em 0">' + (" &nbsp; ".join(members) or '<span class="mute">no members</span>')
-                       + '</p>' + (f'<form method="post" action="/admin/circle/add"><input type="hidden" name="csrf" '
+                       + '</p>' + ('<table><tr><th>Board</th><th>Note</th><th>Shown</th><th></th></tr>'
+                                   + "".join(rows) + '</table>' if rows else '<p class="mute">no members</p>')
+                       + (f'<form method="post" action="/admin/circle/add"><input type="hidden" name="csrf" '
                                    f'value="{esc(csrf)}"><input type="hidden" name="circle" value="{esc(cid)}">'
                                    f'<select name="board">{opts}</select> <button>Add to circle</button></form>' if opts else ""))
         out.append('<form method="post" action="/admin/circle/new" style="margin-top:1em">'
@@ -497,9 +512,14 @@ class Admin:
                 return f"Added {name(b)} to {c['name']}.", None
             if path == "/admin/circle/remove":
                 if b in c["members"]:
-                    c["members"].remove(b)
+                    rp.remove_member(c, b)
                     rp.apply_to_asterisk(cfg, st)
                 return f"Took {name(b)} out of {c['name']}.", None
+            if path == "/admin/circle/note":
+                if b not in c["members"]:
+                    return f"{name(b)} isn't in {c['name']}.", None
+                rp.set_member_info(c, b, form.get("note", ""), form.get("listed") == "1")
+                return f"Saved {name(b)}'s note in {c['name']}.", None
         return "Unknown action.", None
 
     def make_invite_code(self, circle_id):

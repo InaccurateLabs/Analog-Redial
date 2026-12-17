@@ -441,6 +441,34 @@ class ProvisionerTest(unittest.TestCase):
         with rp.locked_state(self.svc.cfg) as st:
             self.assertEqual(st["circles"], {})                                    # empty circles go away
 
+    def test_circle_member_notes_and_listing(self):
+        self.set_cfg(circles=True)
+        ta = self.board(BOARD_A, "1005")
+        tc = self.board("cccccccccccc", "2001", "friend")
+        _, c = self.as_board(BOARD_A, ta, "/api/v1/circle/create", {"name": "club"})
+        _, inv = self.as_board(BOARD_A, ta, "/api/v1/circle/invite", {"circle": c["id"]})
+        self.as_board("cccccccccccc", tc, "/api/v1/circle/join", {"code": inv["code"]})
+
+        status, out = self.as_board(BOARD_A, ta, "/api/v1/circle/member",
+                                    {"circle": c["id"], "note": "Sam's garage <b>"})
+        self.assertEqual((status, out["note"], out["listed"]), (200, "Sam's garage b", True))
+        _, st = self.as_board("cccccccccccc", tc, "/api/v1/status", {})
+        them = [m for m in st["circles"][0]["members"] if not m["me"]]
+        self.assertEqual([(m["numbers"], m["note"]) for m in them], [(["1005"], "Sam's garage b")])
+        self.assertNotIn("listed", them[0])                            # only shown for this board
+
+        self.as_board(BOARD_A, ta, "/api/v1/circle/member", {"circle": c["id"], "listed": False})
+        _, st = self.as_board("cccccccccccc", tc, "/api/v1/status", {})
+        self.assertEqual([m["numbers"] for m in st["circles"][0]["members"]], [["2001"]])   # A hidden
+        self.assertIn("1005", self.contexts()["redial-b-cccccccccccc"])                     # still callable
+        _, st = self.as_board(BOARD_A, ta, "/api/v1/status", {})
+        me = st["circles"][0]["members"][0]
+        self.assertEqual((me["me"], me["listed"], me["note"]), (True, False, "Sam's garage b"))
+
+        self.as_board(BOARD_A, ta, "/api/v1/circle/leave", {"circle": c["id"]})
+        with rp.locked_state(self.svc.cfg) as s:
+            self.assertNotIn(BOARD_A, s["circles"][c["id"]].get("info", {}))
+
     def test_bad_invite_codes_are_rate_limited(self):
         self.set_cfg(circles=True)
         ta = self.board(BOARD_A, "1005")

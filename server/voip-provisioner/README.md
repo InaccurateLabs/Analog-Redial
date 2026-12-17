@@ -189,6 +189,7 @@ with `sig = HMAC-SHA256(secret, METHOD\nPATH\nts\nnonce\nhex(SHA-256(body)))`.
 | `POST /api/v1/circle/join` `{code}` | board | `{id, name}`; a wrong code counts as a failed sign-in |
 | `POST /api/v1/circle/leave` `{circle}` | board | an empty circle is deleted |
 | `POST /api/v1/circle/rename` `{circle, name}` | board (member) | `{id, name}` |
+| `POST /api/v1/circle/member` `{circle, note, listed}` | board (member) | `{id, name, note, listed}`: this board's note in the circle (up to 32 characters, shown to the others) and whether the others see it in their list (default yes; unlisted boards can still call and be called) |
 | `POST /api/v1/tts` `{text}` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`) |
 
 Errors come back as `{"error": "<code>", "message": "<readable text>"}`.

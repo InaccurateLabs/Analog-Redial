@@ -210,6 +210,36 @@ def circles_of(state, board_id):
     return {cid: c for cid, c in state.get("circles", {}).items() if board_id in c["members"]}
 
 
+NOTE_RE = re.compile(r"[^A-Za-z0-9 '&.,()_-]")
+
+
+def clean_note(text):
+    """A member's note in a circle (e.g. "Sam's garage"): short, plain text."""
+    return NOTE_RE.sub("", str(text or "")).strip()[:32]
+
+
+def member_info(circle, board_id):
+    """{"note": str, "listed": bool} for a board in a circle. Listed (the
+    default) members are shown to the rest of the circle; an unlisted one can
+    still call and be called, but the others don't see it in their list."""
+    i = circle.get("info", {}).get(board_id, {})
+    return {"note": i.get("note", ""), "listed": i.get("listed", True)}
+
+
+def set_member_info(circle, board_id, note=None, listed=None):
+    i = circle.setdefault("info", {}).setdefault(board_id, {})
+    if note is not None:
+        i["note"] = clean_note(note)
+    if listed is not None:
+        i["listed"] = bool(listed)
+
+
+def remove_member(circle, board_id):
+    if board_id in circle["members"]:
+        circle["members"].remove(board_id)
+    circle.get("info", {}).pop(board_id, None)
+
+
 def reachable_boards(state, board_id):
     """The boards this board may call: its household and its circles."""
     boards = household(state, board_id)
@@ -586,7 +616,7 @@ class Service:
                 extra = {"circles_on": True,
                          "household": self.members(st, household(st, name), name),
                          "circles": [{"id": cid, "name": c["name"],
-                                      "members": self.members(st, c["members"], name)}
+                                      "members": self.members(st, c["members"], name, c)}
                                      for cid, c in sorted(circles_of(st, name).items(),
                                                           key=lambda kv: kv[1]["name"].lower())]}
         return {"numbers": sorted(nums, key=lambda x: x["line"]),
@@ -594,10 +624,24 @@ class Service:
                 **self.key_range(key_id), **extra}
 
     @staticmethod
-    def members(st, boards, me):
-        """[{name, numbers, me}] for a set of board ids, by name."""
-        out = [{"name": st["boards"].get(b, {}).get("name", "") or b, "numbers": numbers_of(st, b),
-                "me": b == me} for b in boards if b in st["boards"]]
+    def members(st, boards, me, circle=None):
+        """[{name, numbers, me}] for a set of board ids, this board first. In a
+        circle each member also has its note, other members that chose not to
+        be listed are left out, and this board's own entry says whether it is
+        listed."""
+        out = []
+        for b in boards:
+            if b not in st["boards"]:
+                continue
+            m = {"name": st["boards"][b].get("name", "") or b, "numbers": numbers_of(st, b), "me": b == me}
+            if circle is not None:
+                info = member_info(circle, b)
+                if not info["listed"] and b != me:
+                    continue
+                m["note"] = info["note"]
+                if b == me:
+                    m["listed"] = info["listed"]
+            out.append(m)
         return sorted(out, key=lambda m: (not m["me"], m["name"].lower()))
 
     # -- circles -------------------------------------------------------------
@@ -642,6 +686,15 @@ class Service:
             c["name"] = name
         return {"id": cid, "name": name}
 
+    def circle_member(self, auth, body):
+        """This board's own note in a circle, and whether the others see it."""
+        with locked_state(self.cfg) as st:
+            me = self.circle_board(auth, st)
+            cid, c = self.my_circle(st, me, body)
+            set_member_info(c, me, body.get("note"), body.get("listed") if "listed" in body else None)
+            info = member_info(c, me)
+        return {"id": cid, "name": c["name"], **info}
+
     def circle_invite(self, auth, body):
         with locked_state(self.cfg) as st:
             me = self.circle_board(auth, st)
@@ -682,7 +735,7 @@ class Service:
         with locked_state(self.cfg) as st:
             me = self.circle_board(auth, st)
             cid, c = self.my_circle(st, me, body)
-            c["members"].remove(me)
+            remove_member(c, me)
             if not c["members"]:
                 del st["circles"][cid]
                 st["invites"] = {h: v for h, v in st["invites"].items() if v["circle"] != cid}
@@ -774,7 +827,8 @@ def make_handler(svc):
                           "/api/v1/circle/rename": svc.circle_rename,
                           "/api/v1/circle/invite": svc.circle_invite,
                           "/api/v1/circle/join": lambda a, b: svc.circle_join(a, b, ip),
-                          "/api/v1/circle/leave": svc.circle_leave}
+                          "/api/v1/circle/leave": svc.circle_leave,
+                          "/api/v1/circle/member": svc.circle_member}
                 if method != "POST" or path not in routes:
                     raise ApiError(404, "not_found", "No such endpoint")
                 length = int(self.headers.get("Content-Length") or 0)
@@ -896,7 +950,11 @@ def cmd_list(args):
         for cid, c in sorted(st.get("circles", {}).items(), key=lambda kv: kv[1]["name"].lower()):
             pending = sum(1 for v in st.get("invites", {}).values()
                           if v["circle"] == cid and v["expires"] > time.time())
-            print(f"circle {cid} {c['name']!r}: " + ", ".join(names.get(b, b) for b in c["members"])
+            def who(b):
+                info = member_info(c, b)
+                return (names.get(b, b) + (f" ({info['note']})" if info["note"] else "")
+                        + ("" if info["listed"] else " [unlisted]"))
+            print(f"circle {cid} {c['name']!r}: " + ", ".join(who(b) for b in c["members"])
                   + (f" ({pending} invite code{'s' if pending != 1 else ''} unused)" if pending else ""))
 
 
@@ -924,8 +982,7 @@ def cmd_revoke_board(args):
 def drop_from_circles(st, board_id):
     for cid in list(st.get("circles", {})):
         c = st["circles"][cid]
-        if board_id in c["members"]:
-            c["members"].remove(board_id)
+        remove_member(c, board_id)
         if not c["members"]:
             del st["circles"][cid]
             st["invites"] = {h: v for h, v in st.get("invites", {}).items() if v["circle"] != cid}
@@ -944,7 +1001,7 @@ def cmd_circle_remove(args):
 
 def drop_from_circles_one(st, cid, board_id):
     c = st["circles"][cid]
-    c["members"].remove(board_id)
+    remove_member(c, board_id)
     if not c["members"]:
         del st["circles"][cid]
         st["invites"] = {h: v for h, v in st["invites"].items() if v["circle"] != cid}
