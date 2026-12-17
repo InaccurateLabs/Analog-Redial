@@ -32,6 +32,7 @@ extern "C" {
 #define JB_CAP    2048   /* samples held: 256 ms (a power of two) */
 #define JB_HIST   240    /* audio kept for concealment: 30 ms */
 #define JB_XF     32     /* blend: 4 ms */
+#define JB_GAP_MAX 1600  /* 200 ms: a longer gap is a pause, not loss */
 
 typedef enum {
     JB_SILENT = 0,       /* nothing to play: not started, or a fade has run out */
@@ -41,7 +42,10 @@ typedef enum {
 
 typedef struct {
     uint32_t played;       /* frames played as received */
-    uint32_t concealed;    /* frames wholly or partly made up */
+    uint32_t concealed;    /* frames wholly or partly made up (or faded out) */
+    uint32_t filled;       /* samples made up in gaps the stream came back from
+                            * within JB_GAP_MAX: lost or late audio, not the
+                            * far end pausing (end of a prompt, silence) */
     uint32_t too_late;     /* packets that came after their turn, dropped */
     uint32_t dropped;      /* frames dropped to shorten the delay */
     uint32_t stretched;    /* frames waited out with nothing to play */
@@ -68,6 +72,8 @@ typedef struct {
     uint16_t pitch;           /* samples; 0 = not concealing */
     uint16_t pos;
     uint32_t lost_t;          /* samples made up in a row */
+    uint32_t gap;             /* samples since the last real one (saturates) */
+    uint32_t gap_made;        /* of them, audibly made up */
     jb_stats_t st;
 } jb_t;
 

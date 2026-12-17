@@ -661,7 +661,7 @@ static cJSON *build_status_json(void)
             cJSON_AddNumberToObject(jr, "dl_drops", rs.dl_drops);
             cJSON_AddNumberToObject(jr, "playout_delay_ms", rs.jb_delay_ms);
             cJSON_AddNumberToObject(jr, "playout_max_delay_ms", rs.jb_max_delay_ms);
-            cJSON_AddNumberToObject(jr, "concealed", rs.concealed);
+            cJSON_AddNumberToObject(jr, "concealed_ms", rs.concealed_ms);
             cJSON_AddNumberToObject(jr, "playout_dropped", rs.jb_dropped);
             cJSON_AddNumberToObject(jr, "too_late", rs.too_late);
             cJSON_AddNumberToObject(jr, "tx_pkts", rs.tx_pkts);
@@ -7345,7 +7345,7 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
             loss_x10 / 10, loss_x10 % 10, (unsigned long)t.rx_late, (unsigned long)t.too_late,
             (unsigned long)(t.jitter_us / 1000), (unsigned long)((t.jitter_us % 1000) / 100),
             gap_cls, (unsigned long)t.rx_max_gap_ms, (unsigned long)t.rx_gaps60,
-            (unsigned long)t.dl_drops, (unsigned long)t.concealed * 20, t.jb_delay_ms, t.jb_max_delay_ms,
+            (unsigned long)t.dl_drops, (unsigned long)t.concealed_ms, t.jb_delay_ms, t.jb_max_delay_ms,
             (unsigned long)t.tx_pkts, (unsigned long)t.tx_underruns,
             (unsigned long)t.tx_send_fail, t.rssi_start, t.rssi_end, (unsigned long)t.heap_min_free);
 

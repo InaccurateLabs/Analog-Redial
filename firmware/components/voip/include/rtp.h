@@ -50,7 +50,7 @@ typedef struct {
      * which it still plays if they come in time; too_late those it couldn't. */
     uint16_t jb_delay_ms;      /* playout delay now (at the end: last) */
     uint16_t jb_max_delay_ms;
-    uint32_t concealed;        /* 20 ms frames made up for lost or late audio */
+    uint32_t concealed_ms;     /* audio made up for gaps in the stream (lost or late packets) */
     uint32_t jb_dropped;       /* frames skipped to bring the delay back down */
     uint32_t too_late;         /* packets that came after their turn */
     uint32_t tx_pkts, tx_underruns, tx_send_fail;

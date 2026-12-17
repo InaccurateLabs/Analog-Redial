@@ -205,6 +205,38 @@ static void test_target(void)
     CHECK(jb.target == 1200, "150 ms ceiling");
 }
 
+/* What counts as made up: a lost packet mid-stream, a short hole between
+ * packets (Asterisk's 144-sample last frame of a file); not the fade after
+ * the stream stops, nor the start of the next talkspurt. */
+static void test_filled_count(void)
+{
+    static jb_t jb; jb_init(&jb);
+    static int16_t pcm[200 * JB_FRAME];
+    uint8_t p[JB_FRAME];
+    uint32_t ts = TS0;
+    int t = 0;
+    /* 20 packets, the 10th lost, the 15th 144 samples long (16-sample hole). */
+    for (int k = 0; k < 20; k++, t++) {
+        packet((uint32_t)k, p);
+        if (k != 9) jb_put(&jb, ts, p, k == 14 ? 144 : JB_FRAME);
+        ts += JB_FRAME;
+        jb_get(&jb, pcm + t * JB_FRAME);
+    }
+    for (int i = 0; i < 8; i++, t++) jb_get(&jb, pcm + t * JB_FRAME);   /* drain */
+    CHECK(jb.st.filled == JB_FRAME + 16, "mid-stream: filled %u, want %u", (unsigned)jb.st.filled, JB_FRAME + 16);
+    /* Pause of 1.5 s (same clock), then the stream comes back. */
+    for (int i = 0; i < 75; i++, t++) jb_get(&jb, pcm);
+    ts += 75 * JB_FRAME + 8 * JB_FRAME;
+    for (int k = 0; k < 10; k++) {
+        packet((uint32_t)k, p);
+        jb_put(&jb, ts, p, JB_FRAME);
+        ts += JB_FRAME;
+        jb_get(&jb, pcm);
+    }
+    CHECK(jb.st.filled == JB_FRAME + 16, "after a pause: filled %u, want %u", (unsigned)jb.st.filled, JB_FRAME + 16);
+    CHECK(jb.st.concealed > 2, "the fade still shows as concealed frames: %u", (unsigned)jb.st.concealed);
+}
+
 int main(void)
 {
     test_steady();
@@ -214,6 +246,7 @@ int main(void)
     test_stall_and_shrink();
     test_late_and_resync();
     test_target();
+    test_filled_count();
     if (fails) { printf("test_jitbuf: %d failed\n", fails); return 1; }
     printf("test_jitbuf: ok\n");
     return 0;

@@ -1356,8 +1356,8 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
                 L->last_result = code;
                 emit(line, VOIP_EV_ANSWERED, NULL);
             } else {
-                send_bye(line);
                 if (L->early_media) rtp_stop(line);
+                send_bye(line);
                 L->last_result = VOIP_RESULT_NO_MEDIA;
                 reset_call(L);
                 emit(line, VOIP_EV_CLOSED, NULL);
@@ -1866,8 +1866,8 @@ static void txn_tick(int64_t now)
             line_t *L = &s_l[i];
             if (t->retx && t->is_2xx && L->state == CALL_ACTIVE && strcmp(L->call_id, t->call_id) == 0) {
                 ESP_LOGW(TAG, "line %d: no ACK for our 200 OK in %d s -- ending the call", i, TXN_MS / 1000);
-                send_bye(i);
                 rtp_stop(i);
+                send_bye(i);
                 reset_call(L);
                 emit(i, VOIP_EV_CLOSED, NULL);
             }
@@ -2364,7 +2364,10 @@ static esp_err_t hangup_locked(int line)
          * to produce a malformed request Asterisk couldn't match to
          * anything, so it never learned we hung up and just left the
          * callee ringing until answered or its own timeout. */
-        case CALL_ACTIVE:   send_bye(line);    break;
+        /* RTP stops first, so its last packets and the RTCP BYE reach the
+         * far end before our BYE ends the session there (after it, they
+         * only draw ICMP port-unreachables). */
+        case CALL_ACTIVE:   rtp_stop(line); send_bye(line); break;
         case CALL_OUTGOING: send_cancel(line); zombie_arm(line); break;
         case CALL_INCOMING: ist_send_final(line, L, 603, "Decline", false); break;
         default: break;

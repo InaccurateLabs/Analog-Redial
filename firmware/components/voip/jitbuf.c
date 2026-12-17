@@ -47,6 +47,7 @@ void jb_init(jb_t *jb)
     memset(jb, 0, sizeof(*jb));
     jb->target = START_TARGET;
     jb->win_min = INT32_MAX;
+    jb->gap = JB_GAP_MAX + 1;
 }
 
 void jb_restart(jb_t *jb)
@@ -70,6 +71,7 @@ static void anchor(jb_t *jb, uint32_t ts)
     jb->anchored = true;
     jb->play_ts = ts - jb->target;
     jb->end_ts = ts;
+    jb->gap = JB_GAP_MAX + 1;   /* what came before isn't a gap in this stream */
     jb->win_min = INT32_MAX;
     jb->win_n = 0;
     jb->shrink_due = false;
@@ -142,6 +144,7 @@ static int16_t synth(jb_t *jb)
     if (++jb->pos >= jb->pitch) jb->pos = 0;
     uint32_t t = jb->lost_t++;
     if (t >= FADE_START + FADE_LEN) return 0;
+    jb->gap_made++;
     if (t > FADE_START) v = v * (int32_t)(FADE_LEN - (t - FADE_START)) / FADE_LEN;
     return (int16_t)v;
 }
@@ -168,6 +171,21 @@ static bool quiet(const jb_t *jb, uint32_t ts)
     return sum / JB_FRAME < QUIET;
 }
 
+/* Samples with nothing received: a gap so far. */
+static void gap_grow(jb_t *jb, uint32_t n)
+{
+    jb->gap = jb->gap > JB_GAP_MAX ? jb->gap : jb->gap + n;
+}
+
+/* A real sample after a gap: if it was short, it was loss, and what was made
+ * up for it counts. */
+static void gap_end(jb_t *jb)
+{
+    if (jb->gap && jb->gap <= JB_GAP_MAX) jb->st.filled += jb->gap_made;
+    jb->gap = 0;
+    jb->gap_made = 0;
+}
+
 /* Track the depth over the window; ask for a shrink when it stayed high. */
 static void judge_depth(jb_t *jb, int32_t depth)
 {
@@ -185,6 +203,7 @@ jb_out_t jb_get(jb_t *jb, int16_t out[JB_FRAME])
 {
     memset(out, 0, JB_FRAME * sizeof(int16_t));
     if (!jb->anchored) {
+        gap_grow(jb, JB_FRAME);
         if (faded_out(jb)) return JB_SILENT;
         for (int k = 0; k < JB_FRAME; k++) out[k] = synth(jb);
         jb->st.concealed++;
@@ -230,6 +249,7 @@ jb_out_t jb_get(jb_t *jb, int16_t out[JB_FRAME])
         bool stall = depth <= JB_FRAME;
         if (stall) jb->st.stretched++;
         else jb->play_ts += JB_FRAME;
+        gap_grow(jb, JB_FRAME);
         if (faded_out(jb)) return JB_SILENT;
         for (int k = 0; k < JB_FRAME; k++) out[k] = synth(jb);
         if (blend_from_dropped)
@@ -242,7 +262,13 @@ jb_out_t jb_get(jb_t *jb, int16_t out[JB_FRAME])
     bool concealing = jb->pitch != 0;
     for (uint32_t k = 0; k < JB_FRAME; k++) {
         uint32_t t = jb->play_ts + k;
-        out[k] = has(jb, t) ? ulaw_decode(jb->ulaw[IDX(t)]) : synth(jb);
+        if (has(jb, t)) {
+            if (jb->gap) gap_end(jb);
+            out[k] = ulaw_decode(jb->ulaw[IDX(t)]);
+        } else {
+            gap_grow(jb, 1);
+            out[k] = synth(jb);
+        }
     }
     /* Blend in from where the made-up audio (or the dropped frame) was going. */
     if (blend_from_dropped) {
@@ -252,6 +278,7 @@ jb_out_t jb_get(jb_t *jb, int16_t out[JB_FRAME])
             int32_t c = synth(jb);
             out[k] = (int16_t)((c * (JB_XF - k) + out[k] * k) / JB_XF);
         }
+        jb->gap_made = 0;   /* the blend's own made-up samples aren't a gap */
     }
     clear_frame(jb, jb->play_ts);
     jb->play_ts += JB_FRAME;
