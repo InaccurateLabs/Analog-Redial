@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "payphone";
@@ -44,7 +45,7 @@ static const payphone_cfg_t DEFAULTS = {
 
 static payphone_cfg_t     s_cfg;
 static payphone_totals_t  s_totals;
-static payphone_log_t     s_log[PAYPHONE_LOG_N];
+static payphone_log_t    *s_log;
 static size_t             s_log_head;   /* next slot to write */
 static size_t             s_log_n;
 static SemaphoreHandle_t  s_lock;
@@ -193,6 +194,11 @@ const char *payphone_src_name(payphone_src_t src)
 static void log_add(int line, const char *msg)
 {
     lock();
+    if (!s_log) s_log = malloc(PAYPHONE_LOG_N * sizeof(*s_log));
+    if (!s_log) {
+        unlock();
+        return;
+    }
     payphone_log_t *e = &s_log[s_log_head];
     e->when = time(NULL);
     e->up_ms = esp_timer_get_time() / 1000;
@@ -230,7 +236,7 @@ void payphone_coin_seen(int line, int cents, payphone_src_t src, int credit_afte
 size_t payphone_log_list(payphone_log_t *out, size_t max)
 {
     lock();
-    size_t n = s_log_n < max ? s_log_n : max;
+    size_t n = s_log ? (s_log_n < max ? s_log_n : max) : 0;
     for (size_t k = 0; k < n; k++) {
         size_t idx = (s_log_head + PAYPHONE_LOG_N - 1 - k) % PAYPHONE_LOG_N;
         out[k] = s_log[idx];
@@ -242,6 +248,8 @@ size_t payphone_log_list(payphone_log_t *out, size_t max)
 void payphone_log_clear(void)
 {
     lock();
+    free(s_log);
+    s_log = NULL;
     s_log_head = 0;
     s_log_n = 0;
     unlock();
