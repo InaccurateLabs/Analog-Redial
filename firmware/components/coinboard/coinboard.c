@@ -14,6 +14,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "coinboard";
@@ -82,7 +83,7 @@ static atomic_bool   s_adc_have[4];
 static atomic_uchar  s_seen;
 static atomic_int    s_pk_rail = -1, s_pk_hv = -1, s_pk_i = -1;
 static cf_state_t    s_prev_state;   /* the task's */
-static coinboard_ft_pt_t s_ft[COINBOARD_FT_MAX];
+static coinboard_ft_pt_t *s_ft;
 static int           s_ft_n, s_ft_pulse, s_ft_what = -1;
 static int64_t       s_ft_t0_us;
 static atomic_int    s_test_pulse;   /* ms; 0 = use the saved setting */
@@ -258,7 +259,7 @@ static void adc_service(int64_t now_us, cf_state_t st)
                         (int16_t)(atomic_load(&s_adc_have[COINBOARD_AIN_HV]) ?
                                   coinboard_hv_mv(atomic_load(&s_adc_raw[COINBOARD_AIN_HV])) / 100 : -1) };
                     lock();
-                    s_ft[s_ft_n++] = pt;
+                    if (s_ft && s_ft_n < COINBOARD_FT_MAX) s_ft[s_ft_n++] = pt;
                     unlock();
                 }
             }
@@ -459,6 +460,7 @@ static void service_once(int64_t now_us)
     }
     if (st == CF_FIRE && s_prev_state != CF_FIRE) {
         lock();
+        if (!s_ft) s_ft = malloc(COINBOARD_FT_MAX * sizeof(*s_ft));
         s_ft_n = 0;
         s_ft_what = (int)s_fire.what;
         unlock();
@@ -602,8 +604,8 @@ esp_err_t coinboard_test_pulse(cf_what_t what, uint16_t pulse_ms)
 int coinboard_fire_trace(coinboard_ft_pt_t *out, int max, int *pulse_ms, int *what)
 {
     lock();
-    int n = s_ft_n < max ? s_ft_n : max;
-    memcpy(out, s_ft, n * sizeof(*out));
+    int n = (s_ft && max > 0) ? (s_ft_n < max ? s_ft_n : max) : 0;
+    if (n > 0) memcpy(out, s_ft, n * sizeof(*out));
     if (pulse_ms) *pulse_ms = s_ft_pulse;
     if (what) *what = s_ft_what;
     unlock();
@@ -722,7 +724,7 @@ void coinboard_probe(bool *io_ok, bool *adc_ok)
 
 /* ---- coin switch capture ---- */
 
-static coin_cap_ev_t s_cap_ev[COIN_CAP_MAX_EV];
+static coin_cap_ev_t *s_cap_ev;
 static int           s_cap_n;
 static bool          s_cap_overflow;
 static int64_t       s_cap_t0_us;
@@ -732,7 +734,7 @@ static TaskHandle_t  s_cap_task;
 static void cap_push(uint32_t t_us, uint8_t bits, uint8_t mark)
 {
     lock();
-    if (s_cap_n < COIN_CAP_MAX_EV) s_cap_ev[s_cap_n++] = (coin_cap_ev_t){ t_us, bits, mark };
+    if (s_cap_ev && s_cap_n < COIN_CAP_MAX_EV) s_cap_ev[s_cap_n++] = (coin_cap_ev_t){ t_us, bits, mark };
     else s_cap_overflow = true;
     unlock();
 }
@@ -744,7 +746,7 @@ static void cap_summary(int line)
     static const char *const NAME[3] = { "nickel", "dime", "quarter" };
     static const char TAG4[4] = { 'N', 'D', 'Q', '4' };
     lock();
-    int n = s_cap_n;
+    int n = s_cap_ev ? s_cap_n : 0;
     coin_cap_ev_t *ev = s_cap_ev;
     for (int w = 1; w <= 3; w++) {
         int count[4] = { 0 }; uint32_t maxw[4] = { 0 };
@@ -828,6 +830,11 @@ esp_err_t coinboard_capture_start(void)
     unlock();
     if (busy) return ESP_ERR_INVALID_STATE;
     lock();
+    if (!s_cap_ev) s_cap_ev = malloc(COIN_CAP_MAX_EV * sizeof(*s_cap_ev));
+    if (!s_cap_ev) {
+        unlock();
+        return ESP_ERR_NO_MEM;
+    }
     s_cap_n = 0;
     s_cap_overflow = false;
     memset(&s_cap_info, 0, sizeof(s_cap_info));
@@ -870,8 +877,8 @@ void coinboard_capture_info(coin_cap_info_t *out)
 int coinboard_capture_events(coin_cap_ev_t *out, int max)
 {
     lock();
-    int n = s_cap_n < max ? s_cap_n : max;
-    memcpy(out, s_cap_ev, n * sizeof(*out));
+    int n = (s_cap_ev && max > 0) ? (s_cap_n < max ? s_cap_n : max) : 0;
+    if (n > 0) memcpy(out, s_cap_ev, n * sizeof(*out));
     unlock();
     return n;
 }
