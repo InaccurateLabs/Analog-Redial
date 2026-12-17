@@ -210,28 +210,32 @@ def circles_of(state, board_id):
     return {cid: c for cid, c in state.get("circles", {}).items() if board_id in c["members"]}
 
 
-NOTE_RE = re.compile(r"[^A-Za-z0-9 '&.,()_-]")
+LABEL_RE = re.compile(r"[^A-Za-z0-9 '&.,()_-]")
 
 
-def clean_note(text):
-    """A member's note in a circle (e.g. "Sam's garage"): short, plain text."""
-    return NOTE_RE.sub("", str(text or "")).strip()[:32]
+def clean_label(text):
+    """A line's name (e.g. "Max" or "Sam's garage"): short, plain text, set on
+    the board next to the number. Shown to the household and circles, and as
+    caller ID."""
+    return re.sub(r"\s+", " ", LABEL_RE.sub("", str(text or ""))).strip()[:24]
+
+
+def labels_of(state, board_id):
+    """{number: name} for this board's lines that have a name."""
+    return {n: v["label"] for n, v in state["numbers"].items()
+            if v["board_id"] == board_id and v.get("label")}
 
 
 def member_info(circle, board_id):
-    """{"note": str, "listed": bool} for a board in a circle. Listed (the
-    default) members are shown to the rest of the circle; an unlisted one can
-    still call and be called, but the others don't see it in their list."""
+    """{"listed": bool} for a board in a circle. Listed (the default) members
+    are shown to the rest of the circle; an unlisted one can still call and be
+    called, but the others don't see it in their list."""
     i = circle.get("info", {}).get(board_id, {})
-    return {"note": i.get("note", ""), "listed": i.get("listed", True)}
+    return {"listed": i.get("listed", True)}
 
 
-def set_member_info(circle, board_id, note=None, listed=None):
-    i = circle.setdefault("info", {}).setdefault(board_id, {})
-    if note is not None:
-        i["note"] = clean_note(note)
-    if listed is not None:
-        i["listed"] = bool(listed)
+def set_member_info(circle, board_id, listed):
+    circle.setdefault("info", {}).setdefault(board_id, {})["listed"] = bool(listed)
 
 
 def remove_member(circle, board_id):
@@ -259,6 +263,9 @@ def render_pjsip(cfg, state):
         n = state["numbers"][number]
         board = state["boards"].get(n["board_id"], {})
         label = re.sub(r"[^A-Za-z0-9 _-]", "", board.get("name", "")) or n["board_id"]
+        label = f"{label} Line {n['line']}"
+        if n.get("label"):                    # the line's own name, set on the board
+            label = re.sub(r"[^A-Za-z0-9 '&.,()_-]", "", n["label"])
         # qualify_frequency: an OPTIONS every 25 s keeps the board's home NAT
         # mapping open, so calls to it arrive between registrations.
         out += [f"[{number}]", "type=aor", "max_contacts=1", "remove_existing=yes",
@@ -270,7 +277,7 @@ def render_pjsip(cfg, state):
                 "identify_by=username",
                 "rewrite_contact=yes", "rtp_symmetric=yes", "force_rport=yes",
                 "direct_media=no",
-                f'callerid="{label} Line {n["line"]}" <{number}>']
+                f'callerid="{label}" <{number}>']
         if cfg["transport"]:
             out.append(f"transport={cfg['transport']}")
         if cfg["permit"]:
@@ -580,15 +587,34 @@ class Service:
                 st["numbers"][number] = {"board_id": board_id, "line": line,
                                          "password": secrets.token_urlsafe(18),
                                          "created": int(time.time())}
+            if "label" in body:
+                st["numbers"][number]["label"] = clean_label(body["label"])
             password = st["numbers"][number]["password"]
             apply_to_asterisk(self.cfg, st)
 
         resp = {"number": number, "line": line, "username": number, "password": password,
+                "label": st["numbers"][number].get("label", ""),
                 "sip_server": self.cfg["sip_server"], "sip_port": self.cfg["sip_port"],
                 **self.key_range(key_id)}
         if issued_token:
             resp["board_token"] = issued_token
         return resp
+
+    def set_label(self, auth, body):
+        """Names the number on one of this board's lines (no restart needed)."""
+        kind, name = auth
+        if kind != "board":
+            raise ApiError(403, "board_only", "Register a number on this line first")
+        line = body.get("line")
+        label = clean_label(body.get("label"))
+        with locked_state(self.cfg) as st:
+            mine = [n for n, v in st["numbers"].items() if v["board_id"] == name and v["line"] == line]
+            if not mine:
+                raise ApiError(404, "no_number", "Register a number on this line first")
+            for n in mine:
+                st["numbers"][n]["label"] = label
+            apply_to_asterisk(self.cfg, st)    # caller ID
+        return {"number": mine[0], "line": line, "label": label}
 
     def release(self, auth, body):
         kind, name = auth
@@ -625,20 +651,20 @@ class Service:
 
     @staticmethod
     def members(st, boards, me, circle=None):
-        """[{name, numbers, me}] for a set of board ids, this board first. In a
-        circle each member also has its note, other members that chose not to
-        be listed are left out, and this board's own entry says whether it is
-        listed."""
+        """[{name, numbers, labels, me}] for a set of board ids, this board
+        first; labels = {number: the line's name}. In a circle, other members
+        that chose not to be listed are left out, and this board's own entry
+        says whether it is listed."""
         out = []
         for b in boards:
             if b not in st["boards"]:
                 continue
-            m = {"name": st["boards"][b].get("name", "") or b, "numbers": numbers_of(st, b), "me": b == me}
+            m = {"name": st["boards"][b].get("name", "") or b, "numbers": numbers_of(st, b),
+                 "labels": labels_of(st, b), "me": b == me}
             if circle is not None:
                 info = member_info(circle, b)
                 if not info["listed"] and b != me:
                     continue
-                m["note"] = info["note"]
                 if b == me:
                     m["listed"] = info["listed"]
             out.append(m)
@@ -687,11 +713,11 @@ class Service:
         return {"id": cid, "name": name}
 
     def circle_member(self, auth, body):
-        """This board's own note in a circle, and whether the others see it."""
+        """Whether the others in a circle see this board in their list."""
         with locked_state(self.cfg) as st:
             me = self.circle_board(auth, st)
             cid, c = self.my_circle(st, me, body)
-            set_member_info(c, me, body.get("note"), body.get("listed") if "listed" in body else None)
+            set_member_info(c, me, body.get("listed", True))
             info = member_info(c, me)
         return {"id": cid, "name": c["name"], **info}
 
@@ -828,7 +854,8 @@ def make_handler(svc):
                           "/api/v1/circle/invite": svc.circle_invite,
                           "/api/v1/circle/join": lambda a, b: svc.circle_join(a, b, ip),
                           "/api/v1/circle/leave": svc.circle_leave,
-                          "/api/v1/circle/member": svc.circle_member}
+                          "/api/v1/circle/member": svc.circle_member,
+                          "/api/v1/label": svc.set_label}
                 if method != "POST" or path not in routes:
                     raise ApiError(404, "not_found", "No such endpoint")
                 length = int(self.headers.get("Content-Length") or 0)
@@ -943,17 +970,17 @@ def cmd_list(args):
                   f"{k.get('number_min', 1000)}-{k.get('number_max', 9999)}, "
                   f"{len(boards)}/{k.get('max_boards', 10)} boards")
             for b, v in sorted(boards.items()):
-                nums = sorted((n["line"], num) for num, n in st["numbers"].items() if n["board_id"] == b)
-                lines = ", ".join(f"line {ln}: {num}" for ln, num in nums) or "no numbers"
+                nums = sorted((n["line"], num, n.get("label", "")) for num, n in st["numbers"].items()
+                              if n["board_id"] == b)
+                lines = ", ".join(f"line {ln}: {num}" + (f" ({lb})" if lb else "")
+                                  for ln, num, lb in nums) or "no numbers"
                 print(f"  board {b} {v.get('name', '')!r}: {lines}")
         names = {b: v.get("name", "") or b for b, v in st["boards"].items()}
         for cid, c in sorted(st.get("circles", {}).items(), key=lambda kv: kv[1]["name"].lower()):
             pending = sum(1 for v in st.get("invites", {}).values()
                           if v["circle"] == cid and v["expires"] > time.time())
             def who(b):
-                info = member_info(c, b)
-                return (names.get(b, b) + (f" ({info['note']})" if info["note"] else "")
-                        + ("" if info["listed"] else " [unlisted]"))
+                return names.get(b, b) + ("" if member_info(c, b)["listed"] else " [unlisted]")
             print(f"circle {cid} {c['name']!r}: " + ", ".join(who(b) for b in c["members"])
                   + (f" ({pending} invite code{'s' if pending != 1 else ''} unused)" if pending else ""))
 

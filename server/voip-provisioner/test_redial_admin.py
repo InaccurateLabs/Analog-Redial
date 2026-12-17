@@ -132,13 +132,13 @@ class AdminTest(unittest.TestCase):
             self.assertIn(rp.invite_hash(code.replace("-", "")), s["invites"])
         self.assertIn("redial-b-aaaaaaaaaaaa", open(os.path.join(self.tmp.name, "extensions.conf")).read())
 
-        self.req("POST", "/admin/circle/note", {"csrf": csrf, "circle": cid, "board": "aaaaaaaaaaaa",
-                                                "note": "Sam's kitchen"})          # listed unticked
         with rp.locked_state(self.svc.cfg) as s:
-            self.assertEqual(rp.member_info(s["circles"][cid], "aaaaaaaaaaaa"),
-                             {"note": "Sam's kitchen", "listed": False})
+            s["numbers"]["1005"]["label"] = "Sam's kitchen"
+        self.req("POST", "/admin/circle/listed", {"csrf": csrf, "circle": cid, "board": "aaaaaaaaaaaa"})
+        with rp.locked_state(self.svc.cfg) as s:
+            self.assertEqual(rp.member_info(s["circles"][cid], "aaaaaaaaaaaa"), {"listed": False})
         _, _, page = self.req("GET", "/admin")
-        self.assertIn("Sam&#x27;s kitchen", page)
+        self.assertIn("1005 <b>Sam&#x27;s kitchen</b>", page)
 
         self.req("POST", "/admin/circle/remove", {"csrf": csrf, "circle": cid, "board": "aaaaaaaaaaaa"})
         with rp.locked_state(self.svc.cfg) as s:

@@ -140,9 +140,9 @@ other and nobody else until they share a circle.
 5. **Connect the households:** on your board, Settings → VOIP → Circles: make
    a circle (or use one you have), press **Invite** and send them the code.
    They type it under **Join** on their board. Now you can call each other
-   with 555 + the number. Each of you can add a note in the circle (e.g. *Sam's
-   garage*) so the others know whose phone a number is; untick **Show this
-   board** to stay out of the others' list.
+   with 555 + the number. Give each line a name next to its number (e.g. *Max*)
+   so the others know whose phone it is; it's also the caller ID. Untick
+   **Show this board's numbers** in a circle to stay out of its list.
 6. **Check on the server** if something doesn't work:
 
    ```bash

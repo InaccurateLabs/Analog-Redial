@@ -441,7 +441,7 @@ class ProvisionerTest(unittest.TestCase):
         with rp.locked_state(self.svc.cfg) as st:
             self.assertEqual(st["circles"], {})                                    # empty circles go away
 
-    def test_circle_member_notes_and_listing(self):
+    def test_line_labels_and_circle_listing(self):
         self.set_cfg(circles=True)
         ta = self.board(BOARD_A, "1005")
         tc = self.board("cccccccccccc", "2001", "friend")
@@ -449,13 +449,24 @@ class ProvisionerTest(unittest.TestCase):
         _, inv = self.as_board(BOARD_A, ta, "/api/v1/circle/invite", {"circle": c["id"]})
         self.as_board("cccccccccccc", tc, "/api/v1/circle/join", {"code": inv["code"]})
 
-        status, out = self.as_board(BOARD_A, ta, "/api/v1/circle/member",
-                                    {"circle": c["id"], "note": "Sam's garage <b>"})
-        self.assertEqual((status, out["note"], out["listed"]), (200, "Sam's garage b", True))
+        status, out = self.as_board(BOARD_A, ta, "/api/v1/label", {"line": 0, "label": " Sam's  garage <b>"})
+        self.assertEqual((status, out["number"], out["label"]), (200, "1005", "Sam's garage b"))
+        pj = open(os.path.join(self.tmp.name, "pjsip_redial.conf")).read()
+        self.assertIn('callerid="Sam\'s garage b" <1005>', pj)                 # caller ID too
+        status, out = self.as_board(BOARD_A, ta, "/api/v1/label", {"line": 1, "label": "x"})
+        self.assertEqual((status, out["error"]), (404, "no_number"))
         _, st = self.as_board("cccccccccccc", tc, "/api/v1/status", {})
         them = [m for m in st["circles"][0]["members"] if not m["me"]]
-        self.assertEqual([(m["numbers"], m["note"]) for m in them], [(["1005"], "Sam's garage b")])
+        self.assertEqual([(m["numbers"], m["labels"]) for m in them], [(["1005"], {"1005": "Sam's garage b"})])
         self.assertNotIn("listed", them[0])                            # only shown for this board
+
+        # register keeps the label unless it sends a new one
+        _, out = self.as_board(BOARD_A, ta, "/api/v1/register",
+                               {"board_id": BOARD_A, "line": 0, "number": "1005", "board_name": "A"})
+        self.assertEqual(out["label"], "Sam's garage b")
+        _, out = self.as_board(BOARD_A, ta, "/api/v1/register",
+                               {"board_id": BOARD_A, "line": 0, "number": "1005", "label": "Max"})
+        self.assertEqual(out["label"], "Max")
 
         self.as_board(BOARD_A, ta, "/api/v1/circle/member", {"circle": c["id"], "listed": False})
         _, st = self.as_board("cccccccccccc", tc, "/api/v1/status", {})
@@ -463,7 +474,7 @@ class ProvisionerTest(unittest.TestCase):
         self.assertIn("1005", self.contexts()["redial-b-cccccccccccc"])                     # still callable
         _, st = self.as_board(BOARD_A, ta, "/api/v1/status", {})
         me = st["circles"][0]["members"][0]
-        self.assertEqual((me["me"], me["listed"], me["note"]), (True, False, "Sam's garage b"))
+        self.assertEqual((me["me"], me["listed"]), (True, False))
 
         self.as_board(BOARD_A, ta, "/api/v1/circle/leave", {"circle": c["id"]})
         with rp.locked_state(self.svc.cfg) as s:

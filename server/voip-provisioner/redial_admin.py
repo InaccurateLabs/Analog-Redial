@@ -284,6 +284,12 @@ class Admin:
                         s["talk"] += c["talk"]
         return cfg, st, live, log, by_num, stats
 
+    @staticmethod
+    def nums_html(st, b):
+        """A board's numbers, each with its line's name: "4244 <b>Max</b>"."""
+        lab = rp.labels_of(st, b)
+        return ", ".join(esc(n) + (f" <b>{esc(lab[n])}</b>" if n in lab else "") for n in rp.numbers_of(st, b))
+
     def board_name(self, st, b):
         return st["boards"].get(b, {}).get("name") or b
 
@@ -337,7 +343,7 @@ class Admin:
                 s = stats.get(b, {"out": 0, "in": 0, "talk": 0})
                 ip = v.get("last_ip", "")
                 out.append(f'<tr><td>{esc(self.board_name(st, b))}<br><span class="mute">{esc(b)}</span></td>'
-                           f'<td>{", ".join(esc(n) for n in nums) or "-"}</td><td>{"<br>".join(stat) or "-"}</td>'
+                           f'<td>{self.nums_html(st, b) or "-"}</td><td>{"<br>".join(stat) or "-"}</td>'
                            f'<td>{ago(v.get("last_seen"))}<br><span class="mute">{esc(ip)}</span></td>'
                            f'<td>{s["out"]} / {s["in"]}</td><td>{mins(s["talk"])}</td>'
                            f'<td class="mute">{esc(v.get("fw", ""))}</td>'
@@ -361,20 +367,17 @@ class Admin:
             rows = []
             for b in c["members"]:
                 info = rp.member_info(c, b)
-                fid = f"n-{cid}-{b}"
+                fid = f"l-{cid}-{b}"
                 rows.append(
-                    f'<tr><td>{esc(self.board_name(st, b))} <span class="mute">'
-                    f'{esc(", ".join(rp.numbers_of(st, b)))}</span></td>'
-                    f'<td><form id="{esc(fid)}" method="post" action="/admin/circle/note">'
+                    f'<tr><td>{esc(self.board_name(st, b))}</td><td>{self.nums_html(st, b) or "-"}</td>'
+                    f'<td><form id="{esc(fid)}" method="post" action="/admin/circle/listed">'
                     f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
                     f'<input type="hidden" name="circle" value="{esc(cid)}">'
                     f'<input type="hidden" name="board" value="{esc(b)}"></form>'
-                    f'<input form="{esc(fid)}" name="note" value="{esc(info["note"])}" maxlength="32" '
-                    f'placeholder="e.g. Sam\'s garage" title="Shown to the other members next to this board"></td>'
-                    f'<td><label title="Unticked: the other members don\'t see this board in their list '
+                    f'<label title="Unticked: the other members don\'t see this board in their list '
                     f'(it can still call and be called)"><input form="{esc(fid)}" type="checkbox" name="listed" '
-                    f'value="1"{" checked" if info["listed"] else ""}> listed</label></td>'
-                    f'<td><button form="{esc(fid)}">Save</button> '
+                    f'value="1"{" checked" if info["listed"] else ""}> listed</label> '
+                    f'<button form="{esc(fid)}">Save</button></td><td>'
                     + button("/admin/circle/remove", "Remove", csrf, {"circle": cid, "board": b}, "danger",
                              f"Take {self.board_name(st, b)} out of {c['name']}?") + '</td></tr>')
             pending = sum(1 for i in st.get("invites", {}).values() if i["circle"] == cid and i["expires"] > time.time())
@@ -384,7 +387,7 @@ class Admin:
                        f'{f", {pending} unused invite code" + ("s" if pending != 1 else "") if pending else ""}</span> '
                        + button("/admin/circle/delete", "Delete circle", csrf, {"circle": cid}, "danger",
                                 f"Delete the circle {c['name']}? Its members can no longer call each other.")
-                       + '</p>' + ('<table><tr><th>Board</th><th>Note</th><th>Shown</th><th></th></tr>'
+                       + '</p>' + ('<table><tr><th>Board</th><th>Numbers</th><th>Shown</th><th></th></tr>'
                                    + "".join(rows) + '</table>' if rows else '<p class="mute">no members</p>')
                        + (f'<form method="post" action="/admin/circle/add"><input type="hidden" name="csrf" '
                                    f'value="{esc(csrf)}"><input type="hidden" name="circle" value="{esc(cid)}">'
@@ -419,7 +422,9 @@ class Admin:
             return None
         secret = f'{k["id"]}.{k["secret"]}'
         circle = st.get("circles", {}).get(circle_id, {})
-        ours = ", ".join(f"555 {n}" for b in circle.get("members", []) for n in rp.numbers_of(st, b))
+        labels = {n: v.get("label", "") for n, v in st["numbers"].items()}
+        ours = ", ".join(f"555 {n}" + (f" ({labels[n]})" if labels.get(n) else "")
+                         for b in circle.get("members", []) for n in rp.numbers_of(st, b))
         msg = invite_message(cfg, secret, code, circle.get("name", ""), ours)
         link = join_link(cfg, secret, code)
         qr = qr_svg(link)
@@ -515,11 +520,11 @@ class Admin:
                     rp.remove_member(c, b)
                     rp.apply_to_asterisk(cfg, st)
                 return f"Took {name(b)} out of {c['name']}.", None
-            if path == "/admin/circle/note":
+            if path == "/admin/circle/listed":
                 if b not in c["members"]:
                     return f"{name(b)} isn't in {c['name']}.", None
-                rp.set_member_info(c, b, form.get("note", ""), form.get("listed") == "1")
-                return f"Saved {name(b)}'s note in {c['name']}.", None
+                rp.set_member_info(c, b, form.get("listed") == "1")
+                return (f"{name(b)} is {'listed' if form.get('listed') == '1' else 'hidden'} in {c['name']}.", None)
         return "Unknown action.", None
 
     def make_invite_code(self, circle_id):
