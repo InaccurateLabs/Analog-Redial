@@ -1,24 +1,31 @@
 # W5500 adapter board v1
 
-> ⛔ **In progress: not built, don't order it.** The schematic is done; the PCB has only a
-> board outline and still needs placing and routing.
+> ⛔ **Laid out, not built or tested yet.** Check U1's footprint against your module before
+> ordering (see [Before ordering](#before-ordering)).
 
-A small carrier for a W5500 Ethernet module (a WIZnet **WIZ850io** or one of its clones: the
-small board with an RJ45 and two rows of 6 pins). It plugs onto the Ethernet header **J5** on
-Analog Redial **v7** and sticks off the board's right-hand end.
+A small carrier that adds wired Ethernet to Analog Redial **v7**. It holds a W5500 Ethernet
+module (a WIZnet **WIZ850io** or one of its clones: the small board with an RJ45 and two rows of
+6 pins), plugs onto the main board's Ethernet header **J5**, and sticks off the main board's
+right-hand end so the RJ45 is reachable from the edge.
 
-| Part | What | Footprint |
-|---|---|---|
-| J1 | 2×4 socket to the main board's J5, on the carrier's **underside** | PinSocket 2×04, 2.54 mm |
-| U1 | The W5500 module, on top (two 1×6 sockets, or soldered) | `Custom:WIZ850io_Socket` |
-| U2 | AP2112K-3.3 regulator, 5 V → 3.3 V (LCSC C23380830, Tech Public) | SOT-23-5 |
-| C1, C2 | 10 µF, regulator input and output | 0805 |
-| C3, C4 | 10 µF and 100 nF at the module's 3V3 pins | 0805, 0603 |
-| R1, C5 | 10 kΩ and 100 nF: power-up reset on RSTn | 0603 |
-| R2, D1 | 1 kΩ and a power LED (optional) | 0603 |
-| H1 | M2.5 hole for a standoff to the main board, so plugging a cable in doesn't push on the header | 2.7 mm |
+## How it works
 
-J1, as on the main board's J5:
+- **SPI, shared with the microSD card.** The W5500 sits on the same SCLK, MOSI and MISO lines as
+  the card, with its own chip-select (ETH_CS, GPIO15 on the main board). The card keeps its own
+  chip-select (GPIO21), so both can be used at the same time.
+- **Its own 3.3 V.** The module draws about 150 mA, more than the main board's 3.3 V regulator
+  should supply on top of its own load, so the carrier takes +5 V from J5 and makes 3.3 V with
+  U2, an AP2112K-3.3 LDO. The main board's +5 V comes through a diode and can be about 4.5 V;
+  the AP2112K needs only about 0.3 V of headroom.
+- **Power-up reset.** R1 and C5 hold the module's RSTn low for a moment after power-up
+  (about 1 ms), then R1 pulls it high. The firmware doesn't drive reset.
+- **No interrupt line.** The module's INT pin isn't connected: the firmware polls the W5500.
+- **J1 is on the underside.** The 2×4 socket is fitted on the bottom of the carrier and plugs
+  straight down onto J5; the module sits on top.
+
+## J1 pinout
+
+The same as the main board's J5:
 
 | Pin | Signal | | Pin | Signal |
 |---|---|---|---|---|
@@ -27,7 +34,22 @@ J1, as on the main board's J5:
 | 5 | MOSI | | 6 | MISO |
 | 7 | +5 V | | 8 | +5 V |
 
-The module's INT and NC pins aren't connected (the firmware polls the W5500).
+## Bill of materials
+
+| Ref | Qty | Part | Package | Source |
+|---|---|---|---|---|
+| U2 | 1 | AP2112K-3.3TRG1, 3.3 V 600 mA LDO (Tech Public) | SOT-23-5 | LCSC [C23380830](https://www.lcsc.com/product-detail/C23380830.html) (JLCPCB Extended) |
+| C1, C2 | 2 | 10 µF 25 V X5R ceramic (Samsung CL21A106KAYNNNE): U2's input and output | 0805 | LCSC [C15850](https://www.lcsc.com/product-detail/C15850.html) (Basic) |
+| C4, C5 | 2 | 100 nF 50 V X7R ceramic (Yageo CC0603KRX7R9BB104): C4 at the module's 3V3 pins, C5 the reset capacitor | 0603 | LCSC [C14663](https://www.lcsc.com/product-detail/C14663.html) (Basic) |
+| R1 | 1 | 10 kΩ 1% (UNI-ROYAL 0603WAF1002T5E): reset pull-up | 0603 | LCSC [C25804](https://www.lcsc.com/product-detail/C25804.html) (Basic) |
+| J1 | 1 | 2×4 female socket, 2.54 mm, through-hole, gold (Würth 61300821821): on the **underside** | 2×4 THT | [DigiKey](https://www.digikey.com/en/products/detail/w%C3%BCrth-elektronik/61300821821/16579774) |
+| U1 | 1 | W5500 module: WIZnet WIZ850io or a clone with the same pinout | 2× 1×6, 2.54 mm | WIZnet distributors, or AliExpress ("W5500 WIZ850io") |
+| (U1) | 2 | 1×6 female socket, 2.54 mm (optional: to plug the module in instead of soldering it) | 1×6 THT | any 2.54 mm single-row socket |
+
+JLCPCB can fit U2, C1, C2, C4, C5 and R1 (all on the top side). J1 and the module (or its
+sockets) are through-hole parts to solder by hand.
+
+**On the main board** (v7), J5 needs a 2×4 2.54 mm **pin header** (male) to take J1.
 
 ## Before ordering
 
@@ -35,8 +57,7 @@ The module's INT and NC pins aren't connected (the firmware polls the W5500).
   From the top, with the RJ45 end away from you, the J1 row (GND, GND, MOSI, SCLK, CS, INT)
   should be on the right and the J2 row (GND, 3V3, 3V3, NC, RST, MISO) on the left. A quick
   check: the first pin of each row is GND, which beeps to the RJ45's metal shield.
-- **J1 goes on the underside** (flip it to B.Cu): flipped, its pin 1 lands on the main board's
-  J5 pin 1.
+- **J1 goes on the underside:** flipped, its pin 1 lands on the main board's J5 pin 1.
 
 ## Files
 
