@@ -130,6 +130,11 @@ size_t audio_ext_write_downlink(int line, const int16_t *mono, size_t n);
  * external audio because the source (player, VoIP) was late. A clip ending
  * adds one; a dropout adds several. */
 uint32_t audio_ext_underruns(int line);
+/* Samples (engine rate) queued in a line's external buffer, waiting to
+ * play; -1 while audio_ext_write_downlink() isn't queueing (see above), so
+ * the level says nothing about the downlink. rtp.c keeps its playout in
+ * step with the engine by it. */
+int audio_ext_queued(int line);
 
 /* Whether the audio engine is keeping up: milliseconds of audio since boot
  * (both lines share one I2S link). Any of the first three going up during
