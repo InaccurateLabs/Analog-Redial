@@ -16,7 +16,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/etc/asterisk/redial /var/lib/redial-provisioner -/run/asterisk -/var/run/asterisk
+# /etc/redial-provisioner: the admin page adds and deletes keys in config.json.
+ReadWritePaths=/etc/asterisk/redial /etc/redial-provisioner /var/lib/redial-provisioner -/run/asterisk -/var/run/asterisk
 
 [Install]
 WantedBy=multi-user.target

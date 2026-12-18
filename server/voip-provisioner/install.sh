@@ -57,7 +57,7 @@ PY="python3 $APP/redial_provisioner.py"
 echo "== files"
 install -d -o root -g root -m 755 "$APP"
 install -o root -g root -m 755 "$HERE/redial_provisioner.py" "$HERE/redial_admin.py" "$APP/"
-install -d -o root -g asterisk -m 750 "$ETC"
+install -d -o root -g asterisk -m 770 "$ETC"     # the admin page writes keys to config.json
 install -d -o asterisk -g asterisk -m 700 "$STATE"
 install -d -o asterisk -g asterisk -m 750 "$GEN"
 for f in pjsip.conf extensions.conf; do
@@ -67,6 +67,7 @@ done
 NEW_KEY=""
 if [ -f "$CONFIG" ]; then
     echo "   keeping existing $CONFIG"
+    chmod 770 "$ETC"; chgrp asterisk "$CONFIG"; chmod g+rw "$CONFIG"
 else
     SIP_SERVER="$SIP_SERVER" PORT="$PORT" PERMIT="${PERMIT[*]:-}" CONTEXT="$CONTEXT" python3 - "$CONFIG" <<'EOF'
 import json, os, sys
@@ -84,7 +85,7 @@ with open(sys.argv[1], "w") as f:
     f.write("\n")
 EOF
     chown root:asterisk "$CONFIG"
-    chmod 640 "$CONFIG"
+    chmod 660 "$CONFIG"
     NEW_KEY=$($PY add-key --config "$CONFIG" home --label "first key")
 fi
 

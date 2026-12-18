@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -629,7 +630,11 @@ def make_admin_handler(admin):
                 code = admin.make_invite_code(form.get("circle", ""))
                 p = admin.invite_page(csrf, form.get("key", ""), code, form.get("circle", ""))
                 return self.send(200, p) if p else self.redirect("/admin?msg=No+such+household")
-            msg, loc = admin.act(path, form)
+            try:
+                msg, loc = admin.act(path, form)
+            except Exception as e:          # show it, rather than a blank page
+                sys.stderr.write(f"admin action {path} failed: {e!r}\n")
+                msg, loc = f"That didn't work: {e}", None
             if loc:
                 return self.redirect(loc)
             return self.redirect("/admin?msg=" + urllib.parse.quote(msg or ""))
