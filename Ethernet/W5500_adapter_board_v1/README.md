@@ -46,8 +46,8 @@ The same as the main board's J5:
 | U1 | 1 | W5500 module: WIZnet WIZ850io or a clone with the same pinout | 2× 1×6, 2.54 mm | WIZnet distributors, or AliExpress ("W5500 WIZ850io") |
 | (U1) | 2 | 1×6 female socket, 2.54 mm (optional: to plug the module in instead of soldering it) | 1×6 THT | any 2.54 mm single-row socket |
 
-JLCPCB can fit U2, C1, C2, C4, C5 and R1 (all on the top side). J1 and the module (or its
-sockets) are through-hole parts to solder by hand.
+JLCPCB can fit U2, C1, C2, C4, C5 and R1 (all on the underside, with J1, so order bottom-side
+assembly). J1 and the module (or its sockets) are through-hole parts to solder by hand.
 
 **On the main board** (v7), J5 needs a 2×4 2.54 mm **pin header** (male) to take J1.
 
