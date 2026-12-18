@@ -11,7 +11,7 @@ Analog Redial **v7** and sticks off the board's right-hand end.
 |---|---|---|
 | J1 | 2×4 socket to the main board's J5, on the carrier's **underside** | PinSocket 2×04, 2.54 mm |
 | U1 | The W5500 module, on top (two 1×6 sockets, or soldered) | `Custom:WIZ850io_Socket` |
-| U2 | AP2112K-3.3 regulator, 5 V → 3.3 V (LCSC C51118) | SOT-23-5 |
+| U2 | AP2112K-3.3 regulator, 5 V → 3.3 V (LCSC C23380830, Tech Public) | SOT-23-5 |
 | C1, C2 | 10 µF, regulator input and output | 0805 |
 | C3, C4 | 10 µF and 100 nF at the module's 3V3 pins | 0805, 0603 |
 | R1, C5 | 10 kΩ and 100 nF: power-up reset on RSTn | 0603 |

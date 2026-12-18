@@ -122,9 +122,10 @@ pull-down still fitted, so the pin sat at about 3 V):
   `Custom:WIZ850io` / `Custom:WIZ850io_Socket` in the shared library: the module
   is a WIZnet **WIZ850io** clone (same pinout), rows 20.32 mm apart, outline
   23 × 28.4 mm.
-- **5 V → 3.3 V regulator: AP2112K-3.3** (SOT-23-5, 600 mA, about 0.25 V
-  dropout, stable with ceramic capacitors; LCSC C51118). Not an AMS1117: the
-  main board's +5 V comes through the SS34 diode, so it can be about 4.5 V,
+- **5 V → 3.3 V regulator: AP2112K-3.3** (SOT-23-5, 600 mA, about 0.3 V
+  dropout at full load, stable with ceramic capacitors; LCSC C23380830, the
+  Tech Public AP2112K-3.3TRG1; the Diodes original is C51118). Not an
+  AMS1117: the main board's +5 V comes through the SS34 diode, so it can be about 4.5 V,
   and an AMS1117 needs about 1.1 V of headroom. EN tied to VIN. 10 µF on its
   input and output, plus 10 µF and 100 nF next to the module's 3V3 pins.
   Dissipation: (4.5-5 - 3.3) V × 0.15 A ≈ 0.2-0.25 W; give its GND pin some
