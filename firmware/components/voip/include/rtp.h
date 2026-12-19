@@ -52,6 +52,10 @@ void rtp_stats_get(int line, rtp_stats_t *out);
  * next call). See rtp.c. */
 bool      rtp_jitter_buffer_get(void);
 esp_err_t rtp_jitter_buffer_set(bool on);
+/* True after a call (with it off) kept breaking up, until it's turned on or
+ * the suggestion is dismissed for good. */
+bool      rtp_jitter_buffer_suggested(void);
+void      rtp_jitter_buffer_hint_dismiss(void);
 
 /* Tear down the session on `line` (call ended). Safe if not running. */
 void rtp_stop(int line);

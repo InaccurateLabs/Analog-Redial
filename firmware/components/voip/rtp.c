@@ -166,8 +166,26 @@ static void jb_service(rtp_line_t *r, int line, jitbuf_t *jb, int16_t *out)
     r->st.jb_target_ms = (uint16_t)(jb->target * PTIME_MS);
 }
 
+/* Set at the end of a call that had the jitter buffer off and kept breaking
+ * up (rtp_stop()); the web UI shows a banner suggesting it. */
+#define JB_HINT_OFF_KEY "jitbuf_nohint"
+static volatile bool s_jb_suggest;
+
 bool rtp_jitter_buffer_get(void) { return board_feature_get(JB_KEY) == 1; }
-esp_err_t rtp_jitter_buffer_set(bool on) { return board_feature_set(JB_KEY, on); }
+
+esp_err_t rtp_jitter_buffer_set(bool on)
+{
+    if (on) s_jb_suggest = false;
+    return board_feature_set(JB_KEY, on);
+}
+
+bool rtp_jitter_buffer_suggested(void) { return s_jb_suggest; }
+
+void rtp_jitter_buffer_hint_dismiss(void)
+{
+    s_jb_suggest = false;
+    board_feature_set(JB_HINT_OFF_KEY, true);
+}
 
 static int wifi_rssi_now(void)
 {
@@ -479,6 +497,14 @@ void rtp_stop(int line)
                  (unsigned long)t->rx_gaps60, (unsigned long)t->dl_drops, (unsigned long)t->tx_pkts,
                  (unsigned long)t->tx_underruns, (unsigned long)t->tx_send_fail,
                  t->rssi_start, t->rssi_end, (unsigned long)t->heap_min_free);
+        /* At least 10 s long, and a gap over 60 ms every 5 s or more often:
+         * that's audible skipping, which the jitter buffer smooths out. */
+        if (!t->jb_on && t->duration_s >= 10 && t->rx_gaps60 >= 5 &&
+            t->rx_gaps60 * 5 >= t->duration_s && board_feature_get(JB_HINT_OFF_KEY) != 1) {
+            s_jb_suggest = true;
+            ESP_LOGW(TAG, "line %d: %lu gaps over 60 ms in %lu s: suggesting the jitter buffer",
+                     line, (unsigned long)t->rx_gaps60, (unsigned long)t->duration_s);
+        }
         if (t->jb_on)
             ESP_LOGI(TAG, "line %d: jitter buffer: %lu packets concealed, ran dry %lu times, "
                      "%lu skipped, ended at %u ms", line, (unsigned long)t->jb_concealed,

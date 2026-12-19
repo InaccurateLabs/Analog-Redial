@@ -552,6 +552,7 @@ static cJSON *build_status_json(void)
         board_restart_stats_get(&rs);
         cJSON_AddNumberToObject(root, "restarts_brownout", (double)rs.brownouts);
         cJSON_AddBoolToObject(root, "power_warning", rs.power_warning);
+        cJSON_AddBoolToObject(root, "jitter_buffer_suggested", rtp_jitter_buffer_suggested());
     }
     cJSON_AddNumberToObject(root, "heap_free", (double)esp_get_free_heap_size());
     cJSON_AddNumberToObject(root, "heap_min_free", (double)esp_get_minimum_free_heap_size());
@@ -1302,6 +1303,24 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
             "<input type=\"hidden\" name=\"action\" value=\"dismiss\">"
             "<button type=\"submit\">%s</button></form></div>",
             msg, i18n_str("hazard.brownout_dismiss", "Dismiss"));
+    }
+    if (rtp_jitter_buffer_suggested()) {
+        off = appendf(buf, cap, off,
+            "<div class=\"hazard-banner\">%s"
+            "<form method=\"POST\" action=\"/jitter_buffer\" style=\"display:inline;margin-left:.5em\">"
+            "<input type=\"hidden\" name=\"form\" value=\"1\">"
+            "<input type=\"hidden\" name=\"enabled\" value=\"1\">"
+            "<button type=\"submit\">%s</button></form>"
+            "<form method=\"POST\" action=\"/jitter_buffer\" style=\"display:inline;margin-left:.5em\">"
+            "<input type=\"hidden\" name=\"action\" value=\"dismiss\">"
+            "<button type=\"submit\">%s</button></form></div>",
+            i18n_str("hazard.jitter_buffer",
+                     "&#128246; The last network call kept breaking up: packets arrived in bursts "
+                     "with gaps over Wi-Fi. A jitter buffer smooths this out, for a little more "
+                     "delay. Details in <a href=\"/settings?tab=diag#jitbuf\">Diagnostics &rarr; "
+                     "Call diagnostics</a>."),
+            i18n_str("hazard.jitter_buffer_on", "Turn it on"),
+            i18n_str("hazard.jitter_buffer_dismiss", "Don't suggest again"));
     }
     if (board_sd_line1_conflict()) {
         off = appendf(buf, cap, off,
@@ -9191,13 +9210,20 @@ static esp_err_t alarm_quiet_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=clock#alarm");
 }
 
-/* POST /jitter_buffer -- form body form=1[&enabled=1]. */
+/* POST /jitter_buffer -- form body form=1[&enabled=1], or action=dismiss (the
+ * banner's "Don't suggest again"). */
 static esp_err_t jitter_buffer_handler(httpd_req_t *req)
 {
     char body[64] = "", enabled[4] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
         int r = httpd_req_recv(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
+    }
+    char action[12] = "";
+    form_field(body, "action", action, sizeof(action));
+    if (!strcmp(action, "dismiss")) {
+        rtp_jitter_buffer_hint_dismiss();
+        return redirect_to(req, "/");
     }
     form_field(body, "enabled", enabled, sizeof(enabled));
     rtp_jitter_buffer_set(enabled[0] == '1');
