@@ -27,7 +27,8 @@ typedef enum {
     ACT_RECORD_ARCHIVE, /* dial 211 */
     ACT_RECORD_GREETING, /* dial 999: record this line's answering-machine greeting */
     ACT_CALL_LINE,      /* arg = target line index; effect in arg2 */
-    ACT_VOIP_DIAL,      /* number[] holds digits (e.g. 555xxxx) */
+    ACT_VOIP_DIAL,      /* number[] is what the SIP server is asked for: the digits
+                         * after the SIP prefix (dialplan_sip_prefix()) */
     ACT_BT_DIAL,        /* number[] holds the 10 digits after the 9, placed via the paired phone */
     ACT_SET_MODE,       /* arg = dialplan_mode_change_t */
     ACT_GPIO_OUT,       /* arg = GPIO number, arg2 = seconds high (0 = toggle) */
@@ -58,7 +59,7 @@ typedef struct {
     dialplan_action_kind_t kind;
     int   arg;          /* effect / target line / station / mode */
     int   arg2;         /* secondary (e.g. call effect) */
-    char  number[16];   /* for ACT_VOIP_DIAL / ACT_BT_DIAL */
+    char  number[24];   /* for ACT_VOIP_DIAL / ACT_BT_DIAL */
     char  filename[32]; /* for ACT_PLAY_CLIP -- matches STORAGE_MAX_NAME
                           * (storage.h), duplicated rather than shared since
                           * dialplan doesn't otherwise depend on storage */
@@ -88,7 +89,7 @@ bool dialplan_set_mode_by_code(const char *code, int line);
 
 /* Per-line digit collector. */
 typedef struct {
-    char   buf[16];
+    char   buf[24];
     size_t len;
 } dialplan_collector_t;
 
@@ -140,15 +141,50 @@ void dialplan_set_home_numbers(const char (*numbers)[DIALPLAN_HOME_NUM_MAX], siz
 void dialplan_set_own_home_numbers(const char *line0, const char *line1);
 /* Why `number` can't be this board's home number, or NULL if it can: it
  * clashes with a dial code this board can use right now (or shares a prefix
- * with one, which would make one of them undiallable), or with 555 / Bluetooth
+ * with one, which would make one of them undiallable), or with the SIP prefix / Bluetooth
  * dialling. A code that was changed no longer counts, nor do the 3xx calls on a
  * one-line board. */
 const char *dialplan_home_number_problem(const char *number);
 
-/* Inter-digit timeout to use (ms). */
+/* The pause after the last digit that ends a number: it resolves a code
+ * that a longer one starts with, sends a number of any length, and gives up
+ * on one left unfinished. Board-wide, saved; seconds. */
+#define DIALPLAN_PAUSE_MIN_S     2
+#define DIALPLAN_PAUSE_MAX_S     15
+#define DIALPLAN_PAUSE_DEFAULT_S 4
+uint8_t   dialplan_pause_s(void);
+esp_err_t dialplan_set_pause_s(int seconds);   /* ESP_ERR_INVALID_ARG out of range */
+/* The same, in ms, for the inter-digit timer. */
 uint32_t dialplan_interdigit_ms(void);
 /* How long to wait after the last digit: shorter when the digits already make a whole code. */
 uint32_t dialplan_wait_ms(const dialplan_collector_t *c);
+
+/* ---- Calls to the SIP server ----
+ * A number that starts with the SIP prefix goes to the server without it
+ * (ACT_VOIP_DIAL). With `digits` > 0 it goes as soon as that many follow
+ * the prefix (555 + 1005, the default); with 0 it's any length, ended by #
+ * or the pause, and may contain *. The prefix can't share a start with any
+ * dial code, in either direction. Board-wide, saved. A line whose dialing
+ * mode sends every number to the server (telephony) doesn't use it. */
+#define DIALPLAN_SIP_PREFIX_MAX     7
+#define DIALPLAN_SIP_PREFIX_DEFAULT "555"
+#define DIALPLAN_SIP_DIGITS_MAX     12
+const char *dialplan_sip_prefix(void);
+uint8_t     dialplan_sip_digits(void);
+/* Why `prefix` can't be the SIP prefix, in words, or NULL if it can. A
+ * one-digit prefix can't be 0 (operator) or 6-9 (kept for the system:
+ * board-to-board numbers, settings codes, Bluetooth dial-out). */
+const char *dialplan_sip_prefix_problem(const char *prefix);
+
+/* ESP_ERR_INVALID_ARG for a prefix dialplan_sip_prefix_problem() refuses or
+ * digits over DIALPLAN_SIP_DIGITS_MAX. */
+esp_err_t   dialplan_sip_set(const char *prefix, int digits);
+
+/* After a code was refused as a conflict (ESP_ERR_INVALID_STATE from the
+ * dialplan_*_set and _check calls): what it ran into, e.g. "dial code 1212
+ * (Weather report)". "" when the last check found nothing. Web server task
+ * only: the next check overwrites it. */
+const char *dialplan_conflict_text(void);
 
 /* ---- Introspection (web UI / bring-up) ----
  * Reflects the same table dialplan_feed()/dialplan_timeout() actually match
@@ -227,7 +263,7 @@ typedef struct {
  *   ESP_ERR_INVALID_ARG    -- code isn't 2-10 digits, or filename is empty
  *   ESP_ERR_INVALID_STATE  -- code conflicts (exact match or a prefix
  *                             relationship, either direction) with the fixed
- *                             table, another clip entry, or the 555 VoIP
+ *                             table, another clip entry, or the SIP
  *                             prefix
  *   ESP_ERR_NO_MEM         -- DIALPLAN_MAX_CLIP_ENTRIES already used
  */

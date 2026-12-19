@@ -46,6 +46,14 @@ cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_coin_fire.c coin_fire.c -o run_
 cc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-parameter -Wno-unused-variable -O1 \
    -Ishim_coinboard -I. test_coinboard.c coin_inputs.c coin_fire.c -o run_test_coinboard
 ./run_test_coinboard
+VO="$HERE/../../components/voip"
+cp "$VO/rtp_event.c" "$VO/include/rtp_event.h" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_rtp_event.c rtp_event.c -o run_test_rtp_event
+./run_test_rtp_event
+TP="$HERE/../../components/telephony"
+cp "$TP/pt_escape.c" "$TP/include/pt_escape.h" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_pt_escape.c pt_escape.c -o run_test_pt_escape
+./run_test_pt_escape
 AE="$HERE/../../components/aec"
 cp "$AE/aec.c" "$AE/include/aec.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ishim_aec -I. test_aec.c aec.c -lm -o run_test_aec

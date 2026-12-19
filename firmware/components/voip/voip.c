@@ -20,6 +20,7 @@
  */
 #include "voip.h"
 #include "rtp.h"
+#include "rtp_event.h"
 #include "audio.h"
 #include "wifi.h"
 #include "board.h"
@@ -60,6 +61,16 @@ static const char *TAG = "voip";
                                     * processed, which was silently defeating REG_FAIL_BACKOFF_S
                                     * above (see send_register()'s doc comment). */
 #define MSG_MAX         1600
+/* How long an outbound INVITE may wait (see invite_deadline_us). The dial-tone
+ * hotline must answer at once (Asterisk's Answer()), and the board's own dial
+ * tone covers the wait, so 3 s is plenty before falling back to local dialing.
+ * Other calls only need *some* response within RFC 3261's Timer B (32 s);
+ * after a 1xx they may ring for as long as the far end likes. */
+#define INVITE_HOTLINE_MS   3000
+#define INVITE_NORESP_MS    32000
+/* A cancelled or timed-out INVITE is remembered this long, so a 2xx that
+ * crosses our CANCEL still gets its ACK and a BYE (see zombie_t). */
+#define ZOMBIE_MS           32000
 
 typedef enum { CALL_IDLE = 0, CALL_OUTGOING, CALL_INCOMING, CALL_ACTIVE } call_state_t;
 
@@ -88,6 +99,10 @@ typedef struct {
     bool     call_authed_once;
     char     dial_uri[96];        /* for resending INVITE after a 401 */
     bool     local_call;          /* a home-network call: peer is a board, not the server */
+    bool     hotline;             /* the SIP pass-through dial-tone call (voip_dial_exten()) */
+    int64_t  invite_deadline_us;  /* CALL_OUTGOING: give up (CANCEL) at this time; 0 = none */
+    int      peer_event_pt;       /* inbound call: the offer's telephone-event PT, -1 = none */
+    int      last_result;         /* last outbound call: 200, a SIP code, or VOIP_RESULT_* */
     struct sockaddr_in dest;      /* where this dialog's requests go */
     char     home[12];            /* this line's home-network number ("" = none) */
 
@@ -125,6 +140,14 @@ static bool           s_voip_enabled = true;
  * started life there (as the auto-provisioner's password); kept there since
  * there's no better home for a lone per-board secret. */
 static char           s_setup_pass[80];
+
+/* SIP pass-through settings (voip_pt_get()), per line, plus the board-wide
+ * fallback. Read at each off-hook, so a change applies at once. */
+static voip_pt_cfg_t  s_pt[NLINES] = {
+    { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" },
+    { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" },
+};
+static bool           s_pt_fallback = true;
 
 /* ---------- small helpers ---------- */
 
@@ -383,6 +406,25 @@ static void bye_answered(const char *callid)
         if (s_bye[i].left > 0 && strcmp(s_bye[i].callid, callid) == 0) s_bye[i].left = 0;
 }
 
+/* An outbound INVITE we gave up on (hung up while it rang, or its answer
+ * timed out) after sending CANCEL. The far end may have answered just before
+ * the CANCEL arrived: its 2xx then still needs an ACK and, since nobody is
+ * there any more, a BYE -- otherwise the PBX keeps a stray call up (and, for
+ * the dial-tone hotline, sits in DISA until its own timeout). A final non-2xx
+ * (the usual 487 for the CANCEL) needs its ACK too, or it is resent. */
+typedef struct {
+    char               call_id[80];
+    char               from_tag[24];
+    char               from_uri[128];
+    char               branch[40];
+    char               dial_uri[96];
+    struct sockaddr_in dest;
+    uint32_t           cseq;
+    int64_t            until_us;
+    bool               bye_sent;
+} zombie_t;
+static zombie_t s_zombie[NLINES];
+
 static void send_register(int line, const char *auth_hdr, int safety_net_s)
 {
     line_t *L = &s_l[line];
@@ -595,6 +637,76 @@ static void send_response(line_t *L, int code, const char *reason, const char *m
     if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &L->reply_addr);
 }
 
+static void zombie_arm(int line)
+{
+    line_t *L = &s_l[line];
+    zombie_t *z = &s_zombie[line];
+    strlcpy(z->call_id, L->call_id, sizeof(z->call_id));
+    strlcpy(z->from_tag, L->from_tag, sizeof(z->from_tag));
+    snprintf(z->from_uri, sizeof(z->from_uri), "sip:%s@%s", my_user(L), my_host(L));
+    strlcpy(z->branch, L->branch, sizeof(z->branch));
+    strlcpy(z->dial_uri, L->dial_uri, sizeof(z->dial_uri));
+    z->dest = L->dest;
+    z->cseq = L->cseq;
+    z->bye_sent = false;
+    z->until_us = esp_timer_get_time() + (int64_t)ZOMBIE_MS * 1000;
+}
+
+/* A response to a given-up INVITE (see zombie_t). True if it was one. */
+static bool zombie_response(const char *msg, const char *callid, int code)
+{
+    int64_t now = esp_timer_get_time();
+    for (int i = 0; i < NLINES; i++) {
+        zombie_t *z = &s_zombie[i];
+        if (!z->until_us || now >= z->until_us || strcmp(z->call_id, callid) != 0) continue;
+        if (code < 200) return true;
+        char to[224], contact[160], target[128], branch[40], buf[MSG_MAX];
+        get_header(msg, "To", "t", to, sizeof(to));
+        bool ok = code < 300;
+        target[0] = '\0';
+        if (ok && get_header(msg, "Contact", "m", contact, sizeof(contact)))
+            get_uri(contact, target, sizeof(target));
+        if (!target[0]) strlcpy(target, z->dial_uri, sizeof(target));
+        /* ACK: a new transaction for a 2xx, the INVITE's own branch otherwise. */
+        if (ok) rand_hex(branch, sizeof(branch)); else strlcpy(branch, z->branch, sizeof(branch));
+        int n = snprintf(buf, sizeof(buf),
+            "ACK %s SIP/2.0\r\n"
+            "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
+            "Max-Forwards: 70\r\n"
+            "From: <%s>;tag=%s\r\n"
+            "To: %s\r\n"
+            "Call-ID: %s\r\n"
+            "CSeq: %u ACK\r\n"
+            "Content-Length: 0\r\n\r\n",
+            ok ? target : z->dial_uri, s_myip, SIP_PORT, branch,
+            z->from_uri, z->from_tag, to, z->call_id, (unsigned)z->cseq);
+        if (n > 0 && n < (int)sizeof(buf)) udp_send(buf, &z->dest);
+        if (ok && !z->bye_sent) {
+            z->bye_sent = true;
+            rand_hex(branch, sizeof(branch));
+            n = snprintf(buf, sizeof(buf),
+                "BYE %s SIP/2.0\r\n"
+                "Via: SIP/2.0/UDP %s:%d;branch=z9hG4bK%s;rport\r\n"
+                "Max-Forwards: 70\r\n"
+                "From: <%s>;tag=%s\r\n"
+                "To: %s\r\n"
+                "Call-ID: %s\r\n"
+                "CSeq: %u BYE\r\n"
+                "Content-Length: 0\r\n\r\n",
+                target, s_myip, SIP_PORT, branch,
+                z->from_uri, z->from_tag, to, z->call_id, (unsigned)(z->cseq + 1));
+            if (n > 0 && n < (int)sizeof(buf)) {
+                udp_send(buf, &z->dest);
+                bye_arm(i, buf, &z->dest, z->call_id);
+            }
+            ESP_LOGW(TAG, "line %d: answer (%d) arrived after we gave up on the call -- ACK, then BYE",
+                     i, code);
+        }
+        return true;
+    }
+    return false;
+}
+
 /* ---------- inbound handling ---------- */
 
 static int line_for_user(const char *user)
@@ -625,6 +737,8 @@ static void reset_call(line_t *L)
     L->peer_rtp_ip[0] = 0; L->peer_rtp_port = 0;
     L->call_authed_once = false;
     L->local_call = false;
+    L->hotline = false;
+    L->invite_deadline_us = 0;
 }
 
 static void handle_response(const char *msg, const struct sockaddr_in *src)
@@ -637,6 +751,7 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     bool is_reg = strstr(cseq, "REGISTER") != NULL;
     bool is_inv = strstr(cseq, "INVITE") != NULL;
     if (strstr(cseq, "BYE")) { bye_answered(callid); return; }
+    if (is_inv && zombie_response(msg, callid, code)) return;
 
     int line = -1;
     for (int i = 0; i < NLINES; i++) if (strcmp(s_l[i].call_id, callid) == 0) { line = i; break; }
@@ -683,8 +798,16 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
     }
 
     if (is_inv && L->state == CALL_OUTGOING) {
+        /* Any response at all means the INVITE got there: an ordinary call may
+         * now ring as long as it likes. The hotline keeps its short deadline. */
+        if (!L->hotline) L->invite_deadline_us = 0;
         if (code == 401 || code == 407) {
-            if (L->call_authed_once) { reset_call(L); emit(line, VOIP_EV_CLOSED, NULL); return; }
+            if (L->call_authed_once) {
+                L->last_result = code;
+                reset_call(L);
+                emit(line, VOIP_EV_CLOSED, NULL);
+                return;
+            }
             char www[400], to[160];
             get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
             send_ack(line, false); /* ACK the 401 on the INVITE transaction (same branch) */
@@ -696,6 +819,8 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
                 L->call_authed_once = true;
                 rand_hex(L->branch, sizeof(L->branch));
                 L->to_tag[0] = 0;
+                if (!L->hotline)
+                    L->invite_deadline_us = esp_timer_get_time() + (int64_t)INVITE_NORESP_MS * 1000;
                 send_invite(line, auth);
             }
         } else if (code >= 200 && code < 300) {
@@ -705,11 +830,16 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
                 get_uri(contact, L->remote_target, sizeof(L->remote_target));
             parse_sdp(msg, L->peer_rtp_ip, sizeof(L->peer_rtp_ip), &L->peer_rtp_port);
             send_ack(line, true); /* 2xx ACK: new transaction to peer target */
+            L->invite_deadline_us = 0;
+            /* Dialed digits go to the far end as the telephone-event it offered. */
+            rtp_set_event_pt(line, sdp_event_pt(msg));
             if (L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
                 L->state = CALL_ACTIVE;
+                L->last_result = code;
                 emit(line, VOIP_EV_ANSWERED, NULL);
             } else {
                 send_bye(line);
+                L->last_result = VOIP_RESULT_NO_MEDIA;
                 reset_call(L);
                 emit(line, VOIP_EV_CLOSED, NULL);
             }
@@ -717,6 +847,7 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             char to[160];
             get_header(msg, "To", "t", to, sizeof(to)); get_tag(to, L->to_tag, sizeof(L->to_tag));
             send_ack(line, false); /* ACK the non-2xx final (same branch) */
+            L->last_result = code;
             reset_call(L);
             emit(line, VOIP_EV_CLOSED, NULL);
             ESP_LOGW(TAG, "line %d: INVITE failed %d", line, code);
@@ -902,6 +1033,7 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
         strncpy(L->in_to, to_tagged, sizeof(L->in_to) - 1);
         L->in_to[sizeof(L->in_to) - 1] = '\0';
         parse_sdp(msg, L->peer_rtp_ip, sizeof(L->peer_rtp_ip), &L->peer_rtp_port);
+        L->peer_event_pt = sdp_event_pt(msg);
         L->reply_addr = *src;
         L->state = CALL_INCOMING;
 
@@ -1090,6 +1222,20 @@ static void sip_task(void *arg)
         }
         int64_t now = esp_timer_get_time();
         bye_retx_tick(now);
+        /* An INVITE nobody answered in time (see INVITE_HOTLINE_MS): CANCEL it
+         * and end the call, rather than leave the line waiting until on-hook. */
+        for (int i = 0; i < NLINES; i++) {
+            line_t *L = &s_l[i];
+            if (L->state != CALL_OUTGOING || !L->invite_deadline_us || now < L->invite_deadline_us) continue;
+            ESP_LOGW(TAG, "line %d: no %s to INVITE %s in %d s -- cancelling", i,
+                     L->hotline ? "answer" : "response", L->dial_uri,
+                     (L->hotline ? INVITE_HOTLINE_MS : INVITE_NORESP_MS) / 1000);
+            send_cancel(i);
+            zombie_arm(i);
+            L->last_result = VOIP_RESULT_TIMEOUT;
+            reset_call(L);
+            emit(i, VOIP_EV_CLOSED, NULL);
+        }
         for (int i = 0; i < NLINES; i++) {
             /* Not gated on s_l[i].registered: this timer now also covers
              * initial registration (register_all() arms it the same way
@@ -1185,6 +1331,23 @@ static void load_config(void)
     sz = sizeof(s_setup_pass); nvs_get_str(h, "provpass", s_setup_pass, &sz);
     uint8_t en = 1;
     if (nvs_get_u8(h, "enabled", &en) == ESP_OK) s_voip_enabled = (en != 0);
+    for (int i = 0; i < NLINES; i++) {
+        char key[8];
+        uint8_t m = 0;
+        snprintf(key, sizeof(key), "ptmode%d", i);
+        if (nvs_get_u8(h, key, &m) == ESP_OK && m <= VOIP_DIAL_SERVER) s_pt[i].mode = m;
+        char v[sizeof(s_pt[i].hotline)];
+        snprintf(key, sizeof(key), "pthot%d", i);
+        sz = sizeof(v);
+        if (nvs_get_str(h, key, v, &sz) == ESP_OK && voip_pt_hotline_valid(v))
+            strlcpy(s_pt[i].hotline, v, sizeof(s_pt[i].hotline));
+        snprintf(key, sizeof(key), "ptesc%d", i);
+        sz = sizeof(v);
+        if (nvs_get_str(h, key, v, &sz) == ESP_OK && voip_pt_escape_valid(v))
+            strlcpy(s_pt[i].escape, v, sizeof(s_pt[i].escape));
+    }
+    uint8_t fb = 1;
+    if (nvs_get_u8(h, "ptfall", &fb) == ESP_OK) s_pt_fallback = (fb != 0);
     nvs_close(h);
 }
 
@@ -1194,7 +1357,7 @@ esp_err_t voip_init(voip_event_cb cb, void *ctx)
 {
     s_cb = cb;
     s_ctx = ctx;
-    for (int i = 0; i < NLINES; i++) reset_call(&s_l[i]);
+    for (int i = 0; i < NLINES; i++) { reset_call(&s_l[i]); s_l[i].peer_event_pt = -1; }
     load_config();
     if (!s_setup_pass[0]) {
         /* Per-board default so every board's prompt-sync secret differs. No
@@ -1234,16 +1397,14 @@ bool voip_call_active(void)
     return false;
 }
 
-esp_err_t voip_dial(int line, const char *number)
+/* An outbound call through the server to `ext`. hotline: the pass-through
+ * dial-tone call, which must be answered within INVITE_HOTLINE_MS. */
+static esp_err_t dial_server(int line, const char *ext, bool hotline)
 {
-    if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
     if (!s_server_ip[0]) return ESP_ERR_INVALID_STATE;
     line_t *L = &s_l[line];
     if (L->state != CALL_IDLE) return ESP_ERR_INVALID_STATE;
 
-    /* "555xxxx" -> extension "xxxx" (matches the Pi's 555-prefix scheme). */
-    const char *ext = number;
-    if (strncmp(number, "555", 3) == 0 && strlen(number) > 3) ext = number + 3;
     snprintf(L->dial_uri, sizeof(L->dial_uri), "sip:%s@%s", ext, s_server);
     strncpy(L->remote_uri, L->dial_uri, sizeof(L->remote_uri) - 1);
 
@@ -1255,10 +1416,51 @@ esp_err_t voip_dial(int line, const char *number)
     L->to_tag[0] = 0;
     L->cseq = 0;
     L->call_authed_once = false;
+    L->hotline = hotline;
+    L->last_result = 0;
+    L->invite_deadline_us = esp_timer_get_time() +
+        (int64_t)(hotline ? INVITE_HOTLINE_MS : INVITE_NORESP_MS) * 1000;
     L->state = CALL_OUTGOING;
     send_invite(line, NULL);
-    ESP_LOGI(TAG, "line %d: dialing %s", line, L->dial_uri);
+    ESP_LOGI(TAG, "line %d: dialing %s%s", line, L->dial_uri, hotline ? " (server dial tone)" : "");
     return ESP_OK;
+}
+
+esp_err_t voip_dial(int line, const char *number)
+{
+    if (line < 0 || line >= NLINES || !number) return ESP_ERR_INVALID_ARG;
+    /* "555xxxx" -> extension "xxxx" (matches the Pi's 555-prefix scheme). */
+    const char *ext = number;
+    if (strncmp(number, "555", 3) == 0 && strlen(number) > 3) ext = number + 3;
+    return dial_server(line, ext, false);
+}
+
+esp_err_t voip_dial_number(int line, const char *number)
+{
+    if (line < 0 || line >= NLINES || !number) return ESP_ERR_INVALID_ARG;
+    size_t n = strlen(number);
+    if (n < 1 || n > 23 || strspn(number, "0123456789*") != n) return ESP_ERR_INVALID_ARG;
+    return dial_server(line, number, false);
+}
+
+esp_err_t voip_dial_exten(int line, const char *exten)
+{
+    if (line < 0 || line >= NLINES || !voip_pt_hotline_valid(exten)) return ESP_ERR_INVALID_ARG;
+    return dial_server(line, exten, true);
+}
+
+esp_err_t voip_send_dtmf(int line, char key)
+{
+    if (line < 0 || line >= NLINES) return ESP_ERR_INVALID_ARG;
+    int code = rtp_event_code(key);
+    if (code < 0) return ESP_ERR_INVALID_ARG;
+    if (s_l[line].state != CALL_ACTIVE) return ESP_ERR_INVALID_STATE;
+    return rtp_send_event(line, (uint8_t)code);
+}
+
+int voip_last_result(int line)
+{
+    return (line >= 0 && line < NLINES) ? s_l[line].last_result : 0;
 }
 
 esp_err_t voip_dial_local(int line, const char *ip, const char *number)
@@ -1280,6 +1482,8 @@ esp_err_t voip_dial_local(int line, const char *ip, const char *number)
     L->to_tag[0] = 0;
     L->cseq = 0;
     L->call_authed_once = false;
+    L->last_result = 0;
+    L->invite_deadline_us = esp_timer_get_time() + (int64_t)INVITE_NORESP_MS * 1000;
     L->state = CALL_OUTGOING;
     send_invite(line, NULL);
     ESP_LOGI(TAG, "line %d: calling home number %s at %s", line, number, ip);
@@ -1309,6 +1513,7 @@ esp_err_t voip_answer(int line)
     line_t *L = &s_l[line];
     if (L->state != CALL_INCOMING) return ESP_ERR_INVALID_STATE;
     send_response(L, 200, "OK", "INVITE", true, line);
+    rtp_set_event_pt(line, L->peer_event_pt);
     if (L->peer_rtp_port && rtp_start(line, L->peer_rtp_ip, L->peer_rtp_port) == ESP_OK) {
         L->state = CALL_ACTIVE;
         emit(line, VOIP_EV_ANSWERED, NULL);
@@ -1329,7 +1534,7 @@ esp_err_t voip_hangup(int line)
          * anything, so it never learned we hung up and just left the
          * callee ringing until answered or its own timeout. */
         case CALL_ACTIVE:   send_bye(line);    break;
-        case CALL_OUTGOING: send_cancel(line); break;
+        case CALL_OUTGOING: send_cancel(line); zombie_arm(line); break;
         case CALL_INCOMING: send_response(L, 603, "Decline", "INVITE", false, line); break;
         default: break;
     }
@@ -1448,6 +1653,92 @@ esp_err_t voip_set_setup_password(const char *password)
     s_setup_pass[sizeof(s_setup_pass) - 1] = '\0';
     err = nvs_commit(h);
     nvs_close(h);
+    return err;
+}
+
+/* ---------- SIP pass-through settings ---------- */
+
+bool voip_pt_hotline_valid(const char *s)
+{
+    if (!s) return false;
+    size_t n = strlen(s);
+    if (n < 1 || n > 31) return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  c == '-' || c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool voip_pt_escape_valid(const char *s)
+{
+    if (!s) return true;
+    size_t n = strlen(s);
+    if (n > 7) return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= '0' && c <= '9') || c == '*' || c == '#')) return false;
+    }
+    return true;
+}
+
+voip_pt_cfg_t voip_pt_get(int line)
+{
+    if (line < 0 || line >= NLINES) {
+        voip_pt_cfg_t none = { .mode = VOIP_DIAL_LOCAL, .hotline = "dialtone", .escape = "" };
+        return none;
+    }
+    return s_pt[line];
+}
+
+esp_err_t voip_pt_set(int line, const voip_pt_cfg_t *cfg)
+{
+    if (line < 0 || line >= NLINES || !cfg) return ESP_ERR_INVALID_ARG;
+    if (!voip_pt_hotline_valid(cfg->hotline) || !voip_pt_escape_valid(cfg->escape) ||
+        cfg->mode > VOIP_DIAL_SERVER)
+        return ESP_ERR_INVALID_ARG;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(VOIP_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    char key[8];
+    snprintf(key, sizeof(key), "ptmode%d", line);
+    err = nvs_set_u8(h, key, cfg->mode);
+    snprintf(key, sizeof(key), "pthot%d", line);
+    if (err == ESP_OK) err = nvs_set_str(h, key, cfg->hotline);
+    snprintf(key, sizeof(key), "ptesc%d", line);
+    if (err == ESP_OK) err = nvs_set_str(h, key, cfg->escape);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    /* Unlike the server settings, nothing caches these at boot: telephony
+     * reads them at each off-hook, so the next pickup already uses them. */
+    if (err == ESP_OK) {
+        s_pt[line].mode = cfg->mode;
+        strlcpy(s_pt[line].hotline, cfg->hotline, sizeof(s_pt[line].hotline));
+        strlcpy(s_pt[line].escape, cfg->escape, sizeof(s_pt[line].escape));
+        static const char *const NAMES[] = { "this phone's codes", "the server's dial tone (DISA)",
+                                             "server numbers, collected by this phone" };
+        ESP_LOGI(TAG, "line %d: dials %s (dial tone extension '%s', local codes prefix '%s')",
+                 line, NAMES[cfg->mode], cfg->hotline, cfg->escape);
+    }
+    return err;
+}
+
+bool voip_pt_fallback(void)
+{
+    return s_pt_fallback;
+}
+
+esp_err_t voip_pt_set_fallback(bool on)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(VOIP_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, "ptfall", on ? 1 : 0);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) s_pt_fallback = on;
     return err;
 }
 

@@ -45,12 +45,20 @@ Asterisk extension too.
 
 ## Dialing between lines on a SIP server
 
-The VoIP dial pattern is **`555` + a 4-digit extension**, exactly 7 digits total. It fires the
-instant the 7th digit lands, strips the `555` prefix, and dials the
-remaining 4 digits. Pick a numbering scheme for your own extensions (e.g.
+By default a number that starts with the **SIP prefix**, `555`, goes to the
+server without it: `555` + a 4-digit extension, 7 digits in all, dialed the
+instant the 7th digit lands (`5551005` calls extension `1005`). Both are set
+under **Settings → VOIP → Dialing mode**: the prefix can be 1-7 of 0-9 and `*`
+(it can't share its start with one of the board's dial codes, and the refusal
+names the code in the way; a one-digit prefix must be 1-5, since 0 is the
+operator and 6-9 are kept for board-to-board numbers, settings codes and
+Bluetooth dial-out), and with
+**Digits after the SIP prefix** at 0 a number of any length goes after the
+pause or `#`. Pick a numbering scheme for your own extensions (e.g.
 `1000`, `1001`, `1002`, ...) and keep a note of which numbers are in use on
 your server — there's no central registry, your PBX's own config is the
-source of truth.
+source of truth. To send every number to the server without a prefix, see
+[How dialed numbers reach the server](#how-dialed-numbers-reach-the-server).
 
 First turn VoIP on: **Settings → VOIP**, tick **Enable VoIP** at the top and
 reboot.
@@ -131,6 +139,92 @@ asterisk -rx "pjsip show endpoint <number>"
 ```
 
 "Unable to find object" means that number is genuinely free.
+
+## How dialed numbers reach the server
+
+Each line has a dialing mode, under **Settings → VOIP → Dialing mode**:
+
+| Mode | Dial tone | Server numbers | The board's dial codes | Server setup |
+|---|---|---|---|---|
+| **Phone codes first** (default) | the board's | after the SIP prefix (`555`) | dialed directly | none |
+| **Server numbers first** | the board's | dialed directly; sent after the pause or `#` | after the local codes prefix | none |
+| **Server dial tone (DISA)** | the server's | every digit goes to the server, which places the call | after the local codes prefix | a DISA extension (below) |
+
+**Server numbers first** works like a SIP adapter for analog phones: the board
+collects the number and sends it to the server in one INVITE, so it works with
+any SIP server or provider. It can't know when a number is complete, so the
+pause after the last digit (or `#` on a touch-tone phone) sends it.
+
+**Server dial tone (DISA)** hands the whole dial plan to Asterisk. Lifting the
+handset calls a fixed "dial tone" extension on the server, and every digit
+after that goes there as an RFC 4733 telephone-event, from a rotary dial or
+touch-tone alike. Asterisk plays dial tone and dials as soon as a number
+matches its dial plan, so any number your dial plan knows works, trunks
+included.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Dialing | Phone codes first | Per line. The other two need VoIP on and a number for the line; payphone mode keeps every line on phone codes first |
+| Local codes prefix | none | Per line, both server modes. Dial it first to reach the board's own dial codes (`**` on touch-tone; a rotary needs digits, and `11` works in North America). Only the start of a call counts |
+| Dial tone extension | `dialtone` | Per line, DISA only. The extension the board calls on off-hook |
+| SIP prefix | `555` | Board-wide, phone codes first only |
+| Digits after the SIP prefix | 4 | Board-wide. 0: any length, sent after the pause or `#` |
+| Pause that ends a number | 4 s | Board-wide, 2-15 s. Sends a server number, decides between a code and a longer one that starts the same way, and gives up on an unfinished number. A rotary dial needs about 3 s or more |
+| Use this phone's codes when the server is unreachable | On | Board-wide. With the line unregistered (and for DISA, no answer within 3 s or an error) the board's own codes work without the prefix. Off plays reorder (DISA) |
+
+The changes apply the next time the handset is lifted, with no reboot. The
+card also shows the last server result: dial tone OK, or why it fell back.
+
+**On the server, for DISA.** With the [provisioner](../server/voip-provisioner/README.md),
+run it with `--passthrough` (or set `"passthrough": true` in its config;
+`--digit-timeout` sets DISA's pause, 4 s by default). By hand, add this to
+the context your phones are in (`rotary` here):
+
+```ini
+[rotary]
+; Hotline the board calls on off-hook
+exten => dialtone,1,Answer()
+ same => n,Set(__REDIAL_PT=1)
+ same => n,Set(TIMEOUT(response)=20)   ; wait for the first digit
+ same => n,Set(TIMEOUT(digit)=4)       ; between digits; 3 or more for a rotary dial
+ same => n,DISA(no-password,rotary-out)
+ same => n,Hangup()
+
+[rotary-out]
+include => rotary
+; Optional: trunk patterns go here. Read the toll-fraud note first.
+
+[redial-status]
+exten => BUSY,1,Playtones(busy)
+ same => n,Wait(30)
+ same => n,Hangup()
+exten => ANSWER,1,Hangup()
+exten => _[A-Z].,1,Playtones(congestion)   ; NOANSWER, CHANUNAVAIL, CONGESTION
+ same => n,Wait(30)
+ same => n,Hangup()
+```
+
+and, before the `Hangup()` of each phone's own extension,
+`same => n,GotoIf($["${REDIAL_PT}"="1"]?redial-status,${DIALSTATUS},1)`, so
+a pass-through caller hears busy or congestion. `Answer()` is required: the
+board ignores 1xx responses and has no early media. The endpoints need
+`dtmf_mode=rfc4733` (Asterisk's default): digits dialed during any VoIP call,
+from a rotary or a touch-tone phone, go to the server as RFC 4733 events, so
+voicemail and IVR menus work.
+
+**Toll fraud.** `rotary-out` includes only the phone context. A trunk pattern
+added there can be dialed from any pass-through phone, so limit it to the
+destinations you mean to allow.
+
+**When things go wrong.** In DISA mode, if the line isn't registered, or the
+server doesn't answer within 3 s, the board plays its own dial tone and
+replays the digits dialed so far into its own dial plan (or plays reorder,
+with fallback off). In server-numbers-first mode an unregistered line uses the
+board's own codes (or, with fallback off, plays reorder once the number is
+sent).
+When the far end hangs up, the line plays reorder until on-hook, then the
+usual off-hook alert. Emergency numbers work only if your Asterisk dial plan
+routes them.
 
 ## Testing with a softphone
 
