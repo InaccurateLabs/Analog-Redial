@@ -207,6 +207,10 @@ void audio_remove_extwrite_tap(int line);
 /* Simple RMS level (0..32767) of the most recent RX frame for a line. */
 uint16_t audio_rx_level(int line);
 
+/* RMS level (0..32767) of the most recent TX frame for a line: what its
+ * earpiece is being sent (dial tone, a clip, a call's far end). */
+uint16_t audio_tx_level(int line);
+
 /* ---- echo-cancelled uplink (8 kHz) ----
  * Only produced while the canceller is enabled for the line (see aec.h). The
  * engine already has both signals the canceller needs -- the frame about to

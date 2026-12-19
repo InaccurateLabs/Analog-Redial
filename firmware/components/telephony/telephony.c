@@ -130,6 +130,10 @@ typedef struct {
     char                 caller_number[32];
     char                 last_dtmf_digit;   /* for tonemon/bringup introspection */
     int64_t              last_dtmf_us;
+    /* Recent mic (uplink) and earpiece (downlink) levels, peak-held with a
+     * ~50 ms decay, for telling this phone's own key press from a far-end
+     * tone leaking back into the mic (see dtmf_tap()). */
+    uint16_t             mic_hold, ear_hold;
     /* transient tone auto-return */
     int64_t              tone_return_us; /* 0 = no auto-return */
     bool                 dialout_tone;   /* the second dial tone (after the dial-out 9) is playing */
@@ -363,6 +367,10 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
             xQueueSend(s_q, &e, 0);
         }
     }
+    uint16_t mic = audio_rx_level(line), ear = audio_tx_level(line);
+    uint16_t mh = s_line[line].mic_hold, eh = s_line[line].ear_hold;
+    s_line[line].mic_hold = mic > mh - mh / 8 ? mic : mh - mh / 8;
+    s_line[line].ear_hold = ear > eh - eh / 8 ? ear : eh - eh / 8;
     char d = dtmf_detector_push(&s_line[line].det, mono, n);
     if (d) {
         /* Recorded for tonemon/bringup introspection regardless of key --
@@ -376,7 +384,12 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
         return;
     }
     if ((d >= '0' && d <= '9') || d == '*' || d == '#') {
-        in_evt_t e = { .line = line, .type = IN_DIGIT, .digit = d };
+        /* A far-end key's tone plays in this earpiece and leaks back into
+         * the mic, weaker than it was played; a key on this phone is louder
+         * in the mic than whatever the earpiece is playing. .kind = 1: the
+         * earpiece was louder, so it's most likely the far end's tone. */
+        in_evt_t e = { .line = line, .type = IN_DIGIT, .digit = d,
+                       .kind = s_line[line].ear_hold > s_line[line].mic_hold };
         xQueueSend(s_q, &e, 0);
     }
 }
@@ -1130,7 +1143,8 @@ static void in_call_key(int line, char ch)
     while (i < TEL_FX_KEYED && s_fx_key[i] != ch) i++;
     if (i == TEL_FX_KEYED) return;
     voice_fx_t fx = KEYED_FX[i];
-    ESP_LOGI(TAG, "line %d: in-call key '%c' -> %s", line, ch, voice_fx_name(fx));
+    ESP_LOGI(TAG, "line %d: in-call key '%c' -> %s (mic %u, earpiece %u)", line, ch,
+             voice_fx_name(fx), s_line[line].mic_hold, s_line[line].ear_hold);
     if (audio_voice_fx(line) == fx) return;
     set_call_voice_fx(line, fx);
 }
@@ -2776,7 +2790,15 @@ static void fsm_task(void *arg)
                 case IN_ONHOOK:         webhook_event("onhook", e.line, NULL);
                                         callcap_hook(e.line, false);
                                         on_onhook(e.line);  break;
-                case IN_DIGIT:          process_digit(e.line, e.digit); break;
+                case IN_DIGIT:
+                    if (e.kind && s_line[e.line].state == TEL_INCALL) {
+                        ESP_LOGI(TAG, "line %d: in-call key '%c' ignored: louder in the earpiece "
+                                 "(%u) than the mic (%u), so the far end's tone",
+                                 e.line, e.digit, s_line[e.line].ear_hold, s_line[e.line].mic_hold);
+                        break;
+                    }
+                    process_digit(e.line, e.digit);
+                    break;
                 case IN_VOIP_INCOMING:  bt_companion_wake();
                                         on_voip_incoming(e.line); break;
                 case IN_BT_CALL:        on_bt_call(e.line, (bt_call_state_t)e.digit); break;

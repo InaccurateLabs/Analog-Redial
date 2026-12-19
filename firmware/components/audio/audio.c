@@ -44,6 +44,7 @@ typedef struct {
     void           *extwrite_ctx;
     StreamBufferHandle_t rx;  /* uplink capture for voip/record */
     uint16_t        rx_level;
+    uint16_t        tx_level;  /* RMS of the latest TX (earpiece) frame, see audio_tx_level() */
     /* AEC path: 8 kHz echo-cancelled uplink, fed only while the canceller is
      * enabled. Kept separate from `rx` above so the 48 kHz raw capture stays
      * exactly that -- recorder/diag taps/echoprobe must keep seeing the true
@@ -638,6 +639,12 @@ size_t audio_aec_read(int line, int16_t *mono, size_t n, uint32_t timeout_ms)
     return got;
 }
 
+uint16_t audio_tx_level(int line)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES) return 0;
+    return s_line[line].tx_level;
+}
+
 uint16_t audio_rx_level(int line)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES) return 0;
@@ -855,6 +862,8 @@ static void audio_task(void *arg)
         /* Build TX. */
         fill_tx_line(0, txL, n);
         fill_tx_line(1, txR, n);
+        s_line[0].tx_level = rms_of(txL, n);
+        s_line[1].tx_level = rms_of(txR, n);
 
         /* Downlink tap: observes exactly what's about to be played on this
          * line -- for a call, the decoded network audio, before it ever
