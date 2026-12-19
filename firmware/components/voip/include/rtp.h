@@ -40,8 +40,18 @@ typedef struct {
     uint32_t tx_pkts, tx_underruns, tx_send_fail;
     int      rssi_start, rssi_end;   /* dBm; 0 = unknown */
     uint32_t heap_min_free;    /* lowest free heap since boot, at the last update */
+    bool     jb_on;            /* this call used the jitter buffer */
+    uint32_t jb_concealed;     /* packets replaced (lost, or missing when due) */
+    uint32_t jb_rebuffers;     /* times it ran dry and waited for a bigger head start */
+    uint32_t jb_skipped;       /* packets dropped to keep the delay down */
+    uint16_t jb_target_ms;     /* its head start (delay) at the moment */
 } rtp_stats_t;
 void rtp_stats_get(int line, rtp_stats_t *out);
+
+/* The optional jitter buffer (saved setting, off by default; applies from the
+ * next call). See rtp.c. */
+bool      rtp_jitter_buffer_get(void);
+esp_err_t rtp_jitter_buffer_set(bool on);
 
 /* Tear down the session on `line` (call ended). Safe if not running. */
 void rtp_stop(int line);

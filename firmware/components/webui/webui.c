@@ -653,6 +653,13 @@ static cJSON *build_status_json(void)
             cJSON_AddNumberToObject(jr, "tx_send_fail", rs.tx_send_fail);
             cJSON_AddNumberToObject(jr, "rssi_start", rs.rssi_start);
             cJSON_AddNumberToObject(jr, "rssi_end", rs.rssi_end);
+            cJSON_AddBoolToObject(jr, "jb_on", rs.jb_on);
+            if (rs.jb_on) {
+                cJSON_AddNumberToObject(jr, "jb_target_ms", rs.jb_target_ms);
+                cJSON_AddNumberToObject(jr, "jb_rebuffers", rs.jb_rebuffers);
+                cJSON_AddNumberToObject(jr, "jb_concealed", rs.jb_concealed);
+                cJSON_AddNumberToObject(jr, "jb_skipped", rs.jb_skipped);
+            }
         }
         if (aec_is_enabled(l)) {
             /* Stats since the last read (reading resets them). */
@@ -7225,7 +7232,7 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
         else if (loss_x10 >= 10 || t.rx_gaps60 > 5 || t.rx_late > 5)
             verdict = "Packets are being lost or arriving late on the way to this board: a weak or busy "
                       "Wi-Fi link (check the signal on both boards), or the other board turning Wi-Fi "
-                      "power-save on. Broken-up audio is expected.";
+                      "power-save on. Broken-up audio is expected; the jitter buffer below can smooth it out.";
         else if (t.dl_drops > 0)
             verdict = "The network was fine, but this board's playback buffer overflowed: it is too busy "
                       "to play the audio in time (check the memory figure and what else is running).";
@@ -7238,7 +7245,26 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
             verdict = "Nothing wrong seen on this side. If the call still sounded bad, check the other "
                       "board's numbers (this card only counts what this board received).";
         off = appendf(buf, cap, off, "<p class=\"hint\"><b>Reading:</b> %s</p>", verdict);
+        if (t.jb_on)
+            off = appendf(buf, cap, off,
+                "<div class=\"statusrow\"><span class=\"label\">Jitter buffer: delay / ran dry / "
+                "packets filled in / skipped</span><span>%u ms / %lu / %lu / %lu</span></div>",
+                t.jb_target_ms, (unsigned long)t.jb_rebuffers, (unsigned long)t.jb_concealed,
+                (unsigned long)t.jb_skipped);
     }
+    off = appendf(buf, cap, off,
+        "<h3 id=\"jitbuf\">Smooth out Wi-Fi gaps</h3>"
+        "<form method=\"POST\" action=\"/jitter_buffer\" class=\"settings-form\">"
+        "<input type=\"hidden\" name=\"form\" value=\"1\">"
+        "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s> "
+        "Use a jitter buffer on network calls</label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
+        "</form>"
+        "<p class=\"hint\">Turn this on if calls skip every second or two (many gaps over 60 ms "
+        "above). Incoming audio is held briefly and played at an even pace, and a missing "
+        "packet is filled in instead of going silent. It adds 60 to 160 ms of delay and uses "
+        "about 2 KB of memory per line, only during a call. Applies from the next call.</p>",
+        rtp_jitter_buffer_get() ? " checked" : "");
     {
         /* Board-wide: both lines share one audio engine. */
         audio_timing_t at;
@@ -9163,6 +9189,19 @@ static esp_err_t alarm_quiet_handler(httpd_req_t *req)
     form_field(body, "on", on, sizeof(on));
     board_alarm_quiet_override_set(on[0] == '1');
     return redirect_to(req, "/settings?tab=clock#alarm");
+}
+
+/* POST /jitter_buffer -- form body form=1[&enabled=1]. */
+static esp_err_t jitter_buffer_handler(httpd_req_t *req)
+{
+    char body[64] = "", enabled[4] = "";
+    if (req->content_len > 0 && req->content_len < sizeof(body)) {
+        int r = httpd_req_recv(req, body, req->content_len);
+        if (r > 0) body[r] = '\0';
+    }
+    form_field(body, "enabled", enabled, sizeof(enabled));
+    rtp_jitter_buffer_set(enabled[0] == '1');
+    return redirect_to(req, "/settings?tab=diag#jitbuf");
 }
 
 /* POST /voice_fx_enabled -- form body form=1[&enabled=1]. */
@@ -14694,6 +14733,7 @@ esp_err_t webui_start(void)
         { .uri = "/wifi_reprovision", .method = HTTP_POST, .handler = wifi_reprovision_handler },
         { .uri = "/factory_reset",   .method = HTTP_POST, .handler = factory_reset_handler },
         { .uri = "/voice_fx_enabled", .method = HTTP_POST, .handler = voice_fx_enabled_handler },
+        { .uri = "/jitter_buffer",    .method = HTTP_POST, .handler = jitter_buffer_handler },
         { .uri = "/voice_fx_tune",    .method = HTTP_POST, .handler = voice_fx_tune_handler },
         { .uri = "/fx_key_set",       .method = HTTP_POST, .handler = fx_key_set_handler },
         { .uri = "/alarm_quiet",      .method = HTTP_POST, .handler = alarm_quiet_handler },

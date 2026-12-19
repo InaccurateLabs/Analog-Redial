@@ -375,6 +375,11 @@ void audio_set_uplink_inject(int line, bool on)
     s_line[line].inject_uplink = on; /* read in audio_task's RX-processing loop; no lock needed for a single bool */
 }
 
+bool audio_uplink_inject_get(int line)
+{
+    return line >= 0 && line < AUDIO_NUM_LINES && s_line[line].inject_uplink;
+}
+
 uint32_t audio_ext_underruns(int line)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES) return 0;
@@ -389,6 +394,12 @@ size_t audio_ext_write(int line, const int16_t *mono, size_t n)
     }
     return xStreamBufferSend(s_line[line].ext, mono, n * sizeof(int16_t), 0)
            / sizeof(int16_t);
+}
+
+size_t audio_ext_queued(int line)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES || !s_line[line].ext) return 0;
+    return xStreamBufferBytesAvailable(s_line[line].ext) / sizeof(int16_t);
 }
 
 size_t audio_ext_write_downlink(int line, const int16_t *mono, size_t n)

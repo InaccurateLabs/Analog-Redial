@@ -116,6 +116,7 @@ void audio_voice_fx_stats(int line, bool downlink, voice_fx_stats_t *out);
  * a real human takes the line over (see telephony.c's barge-in handling) --
  * their real mic needs to reach the far end again, not this line's own TX. */
 void audio_set_uplink_inject(int line, bool on);
+bool audio_uplink_inject_get(int line);
 
 /* ---- external PCM (VoIP / file) ---- */
 /* Push engine-rate mono PCM to a line's external buffer. Returns bytes queued. */
@@ -130,6 +131,9 @@ size_t audio_ext_write_downlink(int line, const int16_t *mono, size_t n);
  * external audio because the source (player, VoIP) was late. A clip ending
  * adds one; a dropout adds several. */
 uint32_t audio_ext_underruns(int line);
+/* Samples (at the device rate) queued for this line's earpiece by
+ * audio_ext_write*() and not played yet. */
+size_t audio_ext_queued(int line);
 
 /* Whether the audio engine is keeping up: milliseconds of audio since boot
  * (both lines share one I2S link). Any of the first three going up during
