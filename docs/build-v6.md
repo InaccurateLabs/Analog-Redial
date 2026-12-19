@@ -49,7 +49,7 @@ The parts v5 and v6 share are in the [parts list](bom.md), with links.
 | **C17** | 470 µF 16 V radial | 1 | two lines | line 1, polarized |
 | **J8** | RJ12 jack | 1 | two lines | line 1 |
 | **J10** | JST XH 7-pin, vertical, **B7B-XH-A** | 1 | extra I/O | mates with an XHP-7 housing and SXH-001T-P0.6 crimps |
-| **J11** | JST XH 5-pin, vertical, **B5B-XH-A** | 1 | payphone / I²C add-ons | mates with XHP-5; the Coin Return board has the same header |
+| **J11** | JST XH 5-pin, vertical, **B5B-XH-A** | 1 | payphone / I²C add-ons | mates with XHP-5; the Coin Return v1 board has the same pin order, v2 needs a reversed cable ([details](hardware-smd6.md)) |
 | **J1** | DC barrel jack, 5.5 × 2.1 mm | 1 | optional | recommended  |
 | **D12** | P6KE82**A** TVS diode | 1 | optional, recommended | line protection, polarized |
 | **J2** | 1×8 pin header, 2.54 mm | 1 | optional | for the Bluetooth board; pin 1 is 3.3 V |

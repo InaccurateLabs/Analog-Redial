@@ -185,11 +185,16 @@ JST XH, 5 pins, 2.5 mm pitch (B5B-XH-A; mates with XHP-5). The holes also take a
 | 4 | +3.3 V |
 | 5 | +5 V |
 
-The Coin Return board's J1 and J6 use the same pin numbers, so its cable is wired pin 1
-to pin 1. Its 3.3 V is the Coin Return board's logic supply; its 5 V powers the board's
+The Coin Return v1 board's J1 and J6 use the same pin numbers, so its cable is wired pin 1
+to pin 1. Its 3.3 V is the Coin Return v1 board's logic supply; its 5 V powers the board's
 converter, which draws about 1 A peaks while charging, so use 24 AWG or thicker for 5 V and
 GND. The Coin Return board is built and working on one payphone: see
 [the board reference](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md).
+
+**Coin Return v2 numbers its J1 and J6 the other way round** (1 +5 V ... 5 GND), so on v6 it
+needs a **reversed** cable: pin 1 to pin 5, 2 to 4, 3 to 3, 4 to 2, 5 to 1. A straight cable
+puts 5 V on the v2 board's ground. See
+[the v2 board reference](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board-v2.md#8-the-cable-to-the-main-board).
 
 ## 8. MCU module variants
 

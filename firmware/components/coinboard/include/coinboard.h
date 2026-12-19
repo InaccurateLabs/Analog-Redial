@@ -45,7 +45,8 @@ extern "C" {
 #define COINBOARD_AIN_RAIL   0      /* 20V through R17 150 k / R19 27 k */
 #define COINBOARD_AIN_HV     1      /* HV through R32 1 M / R33 27 k */
 #define COINBOARD_AIN_ISENSE 2      /* R26 (10 ohm) through R44 1 k */
-#define COINBOARD_AIN_SPARE  3      /* J13 pin 2, 0 to VIO */
+#define COINBOARD_AIN_SPARE  3      /* v1: J13 pin 2, 0 to VIO. v2: Ring sense (RING_SNS), about
+                                     * 0.8 V with Ring grounded, 0.2 V with Ring at -48 V */
 
 typedef struct {
     bool     enabled;      /* a coin board is connected */
