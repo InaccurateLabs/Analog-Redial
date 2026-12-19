@@ -1,5 +1,7 @@
 #include "rtp.h"
+#include "rtp_event.h"
 #include "g711.h"
+#include "dtmf.h"
 #include "audio.h"
 #include "aec.h"
 #include "esp_log.h"
@@ -9,9 +11,12 @@
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "lwip/sockets.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <sys/time.h>
 
 static const char *TAG = "rtp";
 
@@ -23,10 +28,37 @@ static const char *TAG = "rtp";
 #define RTP_HDR_LEN    12
 #define RTP_PT_PCMU    0
 
+/* RFC 4733 digits (see rtp_send_event()): each one is EV_ACTIVE_TICKS event
+ * packets (100 ms), EV_END_TICKS end packets, then EV_GAP_TICKS of plain
+ * audio so back-to-back digits stay distinct. One tick = one 20 ms packet. */
+#define EV_ACTIVE_TICKS 5
+#define EV_END_TICKS    3
+#define EV_GAP_TICKS    3
+#define EV_QUEUE_LEN    16
+#define EV_INBAND_AMP   0.35f   /* in-band fallback burst level (0..1 of full scale) */
+
+typedef enum { EV_IDLE = 0, EV_ACTIVE, EV_END, EV_GAP } ev_phase_t;
+
 typedef struct {
     volatile bool active;
     int          sock;
-    struct sockaddr_in remote;
+    struct sockaddr_in remote;   /* where we send: the SDP's address */
+    /* Hold (rtp_set_direction()): with send off the tx task keeps its pace
+     * and reads the mic but sends nothing; with recv off rx drops packets. */
+    volatile bool send_on, recv_on;
+    /* Bumped by rtp_set_remote(), so rx_task re-latches its source. */
+    volatile uint32_t remote_gen;
+    /* RTCP (RFC 3550 6) on the next port up, both ways: the tx task polls
+     * for reports and sends ours every few seconds. sq is the received
+     * stream's tracking (rx task writes; the tx task reads it, racily, for
+     * the report). */
+    int          rtcp_sock;
+    struct sockaddr_in rtcp_remote;
+    rtp_seq_state_t sq;
+    uint32_t     tx_octets;
+    uint32_t     tx_pkts_at_report;
+    uint32_t     peer_lsr;         /* the far end's last SR, NTP middle 32 bits; 0 = none */
+    int64_t      peer_lsr_us;      /* when it came */
     uint16_t     local_port;
     /* tx RTP state */
     uint16_t     seq;
@@ -42,9 +74,119 @@ typedef struct {
     TaskHandle_t rx_task;
     rtp_stats_t  st;           /* counters; written by the tasks, read racily (display only) */
     int64_t      start_us;
+    /* RFC 4733 sender (tx_task only, apart from the queue). event_pt is the
+     * telephone-event payload type the far end offered, -1 for none (then
+     * digits go in-band). The queue is made on the first rtp_start() and kept:
+     * voip_send_dtmf() can race a hang-up, and a queue that's never deleted
+     * can't be used after it's freed. */
+    volatile int event_pt;
+    QueueHandle_t evq;
+    ev_phase_t   ev_phase;
+    uint8_t      ev_tick;
+    uint8_t      ev_code;
+    bool         ev_inband;
+    uint32_t     ev_ts;
+    tone_osc_t   ev_osc;
 } rtp_line_t;
 
-static rtp_line_t s_rtp[AUDIO_NUM_LINES];
+static rtp_line_t s_rtp[AUDIO_NUM_LINES] = {
+    [0 ... AUDIO_NUM_LINES - 1] = { .event_pt = -1, .sock = -1, .rtcp_sock = -1 },
+};
+
+void rtp_set_remote(int line, const char *remote_ip, uint16_t remote_port)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES || !remote_ip || !remote_port) return;
+    rtp_line_t *r = &s_rtp[line];
+    uint32_t addr = inet_addr(remote_ip);
+    if (r->remote.sin_addr.s_addr == addr && r->remote.sin_port == htons(remote_port)) return;
+    /* The tx task may send one packet to half the change: harmless. */
+    r->remote.sin_addr.s_addr = addr;
+    r->remote.sin_port = htons(remote_port);
+    r->rtcp_remote.sin_addr.s_addr = addr;
+    r->rtcp_remote.sin_port = htons(remote_port + 1);
+    r->remote_gen++;
+    ESP_LOGI(TAG, "line %d: media now goes to %s:%u", line, remote_ip, remote_port);
+}
+
+void rtp_set_direction(int line, bool send, bool recv)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES) return;
+    rtp_line_t *r = &s_rtp[line];
+    if (r->send_on == send && r->recv_on == recv) return;
+    r->send_on = send;
+    r->recv_on = recv;
+    ESP_LOGI(TAG, "line %d: media %s", line,
+             send && recv ? "both ways" : send ? "send only" : recv ? "receive only (on hold)" : "off (on hold)");
+}
+
+void rtp_set_event_pt(int line, int pt)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES) return;
+    s_rtp[line].event_pt = (pt >= 0 && pt <= 127) ? pt : -1;
+}
+
+esp_err_t rtp_send_event(int line, uint8_t event)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES || event > 15) return ESP_ERR_INVALID_ARG;
+    rtp_line_t *r = &s_rtp[line];
+    if (!r->active || !r->evq) return ESP_ERR_INVALID_STATE;
+    return xQueueSend(r->evq, &event, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+/* One 20 ms tick of the digit sender. Called once per packet with the audio
+ * payload already encoded; either leaves it alone (send audio as usual) or
+ * builds an event packet into evpkt and returns true (send that instead). The
+ * in-band fallback overwrites the audio payload with the tone or silence and
+ * returns false. r->ts is the timestamp this tick's packet carries. */
+static bool event_tick(rtp_line_t *r, uint8_t *payload, uint8_t *evpkt)
+{
+    if (r->ev_phase == EV_IDLE) {
+        uint8_t code;
+        if (!r->evq || xQueueReceive(r->evq, &code, 0) != pdTRUE) return false;
+        r->ev_code = code;
+        r->ev_ts = r->ts;
+        r->ev_tick = 0;
+        r->ev_inband = r->event_pt < 0;
+        if (r->ev_inband) {
+            char key = rtp_event_key(code);
+            if (!key || !dtmf_make_osc(&r->ev_osc, 8000, key, EV_INBAND_AMP)) return false;
+        }
+        r->ev_phase = EV_ACTIVE;
+    }
+
+    switch (r->ev_phase) {
+    case EV_ACTIVE:
+        if (r->ev_inband) {
+            int16_t pcm[SAMPLES_8K];
+            tone_osc_fill(&r->ev_osc, pcm, SAMPLES_8K);
+            for (size_t i = 0; i < SAMPLES_8K; i++) payload[i] = ulaw_encode(pcm[i]);
+        } else {
+            rtp_build_event(evpkt, r->seq, r->ev_ts, r->ssrc, (uint8_t)r->event_pt, r->ev_tick == 0,
+                            r->ev_code, false, RTP_EVENT_VOLUME,
+                            (uint16_t)(SAMPLES_8K * (r->ev_tick + 1)));
+        }
+        if (++r->ev_tick == EV_ACTIVE_TICKS) { r->ev_phase = EV_END; r->ev_tick = 0; }
+        return !r->ev_inband;
+    case EV_END:
+        if (r->ev_inband) {
+            /* In-band: 60 ms of silence after the burst, then back to audio. */
+            for (size_t i = 0; i < SAMPLES_8K; i++) payload[i] = ulaw_encode(0);
+            if (++r->ev_tick == EV_END_TICKS) r->ev_phase = EV_IDLE;
+            return false;
+        }
+        /* Repeated so one lost packet can't leave the digit held down. */
+        rtp_build_event(evpkt, r->seq, r->ev_ts, r->ssrc, (uint8_t)r->event_pt, false,
+                        r->ev_code, true, RTP_EVENT_VOLUME,
+                        (uint16_t)(SAMPLES_8K * EV_ACTIVE_TICKS));
+        if (++r->ev_tick == EV_END_TICKS) { r->ev_phase = EV_GAP; r->ev_tick = 0; }
+        return true;
+    case EV_GAP:
+        if (++r->ev_tick == EV_GAP_TICKS) r->ev_phase = EV_IDLE;
+        return false;
+    default:
+        return false;
+    }
+}
 
 static int wifi_rssi_now(void)
 {
@@ -86,6 +228,71 @@ static void read_uplink_48k(int line, int16_t *buf)
     if (got < SAMPLES_48K) s_rtp[line].st.tx_underruns++;
 }
 
+/* Wall-clock time as NTP (seconds since 1900, 2^-32 fractions). Only
+ * differences matter to the far end, so a clock not yet set is fine. */
+static void ntp_now(uint32_t *sec, uint32_t *frac)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    *sec = (uint32_t)tv.tv_sec + 2208988800u;
+    *frac = (uint32_t)(((uint64_t)tv.tv_usec << 32) / 1000000);
+}
+
+/* Our report: SR if we sent media since the last one, else RR; a report
+ * block on what we receive; BYE as the call ends. */
+static void rtcp_send(rtp_line_t *r, bool bye)
+{
+    if (r->rtcp_sock < 0) return;
+    uint32_t sec, frac;
+    ntp_now(&sec, &frac);
+    uint32_t dlsr = 0;
+    if (r->peer_lsr) dlsr = (uint32_t)(((esp_timer_get_time() - r->peer_lsr_us) * 65536) / 1000000);
+    rtcp_rb_t rb;
+    bool have_rb = rtcp_rb_from_seq(&r->sq, r->st.jitter_us / 125, r->peer_lsr, dlsr, &rb);
+    bool sender = r->st.tx_pkts != r->tx_pkts_at_report;
+    r->tx_pkts_at_report = r->st.tx_pkts;
+    char cname[16];
+    snprintf(cname, sizeof(cname), "rp-%08lx", (unsigned long)r->ssrc);
+    uint8_t pkt[96];
+    size_t n = rtcp_build(pkt, sizeof(pkt), r->ssrc, sender, sec, frac, r->ts, r->st.tx_pkts, r->tx_octets,
+                          have_rb ? &rb : NULL, cname, bye);
+    if (n) sendto(r->rtcp_sock, pkt, n, 0, (struct sockaddr *)&r->rtcp_remote, sizeof(r->rtcp_remote));
+}
+
+/* The far end's reports: its SR times our DLSR; its report block on our
+ * stream is how the call sounds at its end, and gives the round trip. */
+static void rtcp_poll(rtp_line_t *r)
+{
+    if (r->rtcp_sock < 0) return;
+    uint8_t pkt[256];
+    for (int k = 0; k < 4; k++) {
+        struct sockaddr_in src;
+        socklen_t sl = sizeof(src);
+        int n = recvfrom(r->rtcp_sock, pkt, sizeof(pkt), MSG_DONTWAIT, (struct sockaddr *)&src, &sl);
+        if (n <= 0) return;
+        if (src.sin_addr.s_addr != r->rtcp_remote.sin_addr.s_addr) continue;
+        rtcp_info_t in;
+        if (!rtcp_parse(pkt, (size_t)n, r->ssrc, &in)) continue;
+        r->st.rtcp_rx++;
+        if (in.sr) {
+            r->peer_lsr = in.sr_ntp_mid;
+            r->peer_lsr_us = esp_timer_get_time();
+        }
+        if (in.rb) {
+            r->st.far_fraction = in.about_us.fraction;
+            r->st.far_lost = in.about_us.lost;
+            r->st.far_jitter_us = in.about_us.jitter * 125;
+            if (in.about_us.lsr) {
+                uint32_t sec, frac;
+                ntp_now(&sec, &frac);
+                uint32_t a = (sec << 16) | (frac >> 16);
+                uint32_t rtt = a - in.about_us.lsr - in.about_us.dlsr;   /* 1/65536 s */
+                if (rtt < 10u * 65536) r->st.rtt_ms = (int32_t)(((uint64_t)rtt * 1000) >> 16);
+            }
+        }
+    }
+}
+
 static void tx_task(void *arg)
 {
     int line = (int)(intptr_t)arg;
@@ -93,11 +300,19 @@ static void tx_task(void *arg)
     int16_t *in = malloc(SAMPLES_48K * sizeof(int16_t));
     uint8_t *pkt = malloc(RTP_HDR_LEN + SAMPLES_8K);
     int16_t *aec8 = malloc(SAMPLES_8K * sizeof(int16_t));
+    uint8_t evpkt[RTP_EVENT_PKT_LEN];
     if (!in || !pkt || !aec8) { ESP_LOGE(TAG, "line %d tx alloc failed", line); goto out; }
 
     TickType_t next = xTaskGetTickCount();
+    /* RTCP every 5 s on average, randomised (RFC 3550 6.2); the first sooner. */
+    int rtcp_wait = 125;
 
     while (r->active) {
+        rtcp_poll(r);
+        if (--rtcp_wait <= 0) {
+            rtcp_send(r, false);
+            rtcp_wait = 125 + (int)(esp_random() % 250);
+        }
         uint8_t *payload = pkt + RTP_HDR_LEN;
         size_t on = 0;
 
@@ -131,20 +346,36 @@ static void tx_task(void *arg)
             while (on < SAMPLES_8K) payload[on++] = ulaw_encode(0);
         }
 
-        /* RTP header (RFC 3550): V=2, PT=0 (PCMU) */
-        pkt[0] = 0x80;
-        pkt[1] = RTP_PT_PCMU;              /* M=0 */
-        pkt[2] = r->seq >> 8; pkt[3] = r->seq & 0xFF;
-        pkt[4] = r->ts >> 24; pkt[5] = r->ts >> 16; pkt[6] = r->ts >> 8; pkt[7] = r->ts;
-        pkt[8] = r->ssrc >> 24; pkt[9] = r->ssrc >> 16; pkt[10] = r->ssrc >> 8; pkt[11] = r->ssrc;
+        /* A dialed digit (rtp_send_event()) replaces this tick's audio packet
+         * with an RFC 4733 event packet, or (in-band) its audio with the tone.
+         * Both share this stream's SSRC, sequence counter and clock. */
+        bool is_event = event_tick(r, payload, evpkt);
+        const uint8_t *out = pkt;
+        size_t out_len = RTP_HDR_LEN + SAMPLES_8K;
+        if (is_event) {
+            out = evpkt;
+            out_len = RTP_EVENT_PKT_LEN;
+        } else {
+            /* RTP header (RFC 3550): V=2, PT=0 (PCMU) */
+            pkt[0] = 0x80;
+            pkt[1] = RTP_PT_PCMU;              /* M=0 */
+            pkt[2] = r->seq >> 8; pkt[3] = r->seq & 0xFF;
+            pkt[4] = r->ts >> 24; pkt[5] = r->ts >> 16; pkt[6] = r->ts >> 8; pkt[7] = r->ts;
+            pkt[8] = r->ssrc >> 24; pkt[9] = r->ssrc >> 16; pkt[10] = r->ssrc >> 8; pkt[11] = r->ssrc;
+        }
         r->seq++;
-        r->ts += SAMPLES_8K;
+        r->ts += SAMPLES_8K;   /* every tick, event or not, so audio resumes on time */
 
-        if (sendto(r->sock, pkt, RTP_HDR_LEN + SAMPLES_8K, 0,
+        /* On hold the sequence and clock still advance, as RFC 3550 expects
+         * of a paused sender. */
+        if (!r->send_on) {
+            /* nothing sent */
+        } else if (sendto(r->sock, out, out_len, 0,
                    (struct sockaddr *)&r->remote, sizeof(r->remote)) < 0) {
             r->st.tx_send_fail++;
         } else {
             r->st.tx_pkts++;
+            r->tx_octets += (uint32_t)(out_len - RTP_HDR_LEN);
         }
 
         vTaskDelayUntil(&next, pdMS_TO_TICKS(PTIME_MS));
@@ -165,55 +396,86 @@ static void rx_task(void *arg)
     int16_t *out = malloc(SAMPLES_48K * sizeof(int16_t));
     if (!buf || !out) { ESP_LOGE(TAG, "line %d rx alloc failed", line); goto out; }
 
-    bool     seen = false;
-    uint16_t expect = 0;
     int64_t  last_arr_us = 0;
     int64_t  prev_transit = 0;
     bool     have_transit = false;
     int32_t  jit16 = 0;                 /* RFC 3550 jitter, in 1/16 of a microsecond */
+    /* The source we take media from (symmetric RTP: usually the SDP's
+     * address, but a NAT may change the port). */
+    struct sockaddr_in latched = {0};
+    bool     have_latch = false;
+    int64_t  latched_us = 0;            /* when it last sent us anything */
+    uint32_t gen = r->remote_gen;
 
     while (r->active) {
-        int n = recv(r->sock, buf, RTP_HDR_LEN + 512, 0);
+        struct sockaddr_in src;
+        socklen_t sl = sizeof(src);
+        int n = recvfrom(r->sock, buf, RTP_HDR_LEN + 512, 0, (struct sockaddr *)&src, &sl);
         if (n < RTP_HDR_LEN + 1) continue; /* timeout or runt */
+        if (buf[1] >= 192 && buf[1] <= 223) continue;   /* RTCP sent to the RTP port (RFC 5761) */
+        int64_t now = esp_timer_get_time();
+
+        /* Source: packets from the SDP's address are always taken; another
+         * source only when nothing has come from ours for a second (the far
+         * end moved, or a NAT changed the port). Anyone else on the network
+         * can't play audio into the call. */
+        if (gen != r->remote_gen) { gen = r->remote_gen; have_latch = false; }
+        bool from_sdp = src.sin_addr.s_addr == r->remote.sin_addr.s_addr && src.sin_port == r->remote.sin_port;
+        bool from_latch = have_latch && src.sin_addr.s_addr == latched.sin_addr.s_addr &&
+                          src.sin_port == latched.sin_port;
+        if (!from_latch) {
+            if (!from_sdp && have_latch && now - latched_us < 1000000) { r->st.rx_stray++; continue; }
+            if (have_latch || !from_sdp)
+                ESP_LOGI(TAG, "line %d: taking media from %s:%u", line, inet_ntoa(src.sin_addr),
+                         ntohs(src.sin_port));
+            latched = src;
+            have_latch = true;
+        }
+        latched_us = now;
+
+        rtp_hdr_t h;
+        if (!rtp_parse(buf, (size_t)n, &h)) continue;
+        if (!r->recv_on) continue;          /* on hold: we asked for nothing */
 
         /* Counters: sequence gaps, reordering, inter-arrival gap, jitter. */
-        {
-            int64_t now = esp_timer_get_time();
-            uint16_t seq = ((uint16_t)buf[2] << 8) | buf[3];
-            uint32_t ts = ((uint32_t)buf[4] << 24) | ((uint32_t)buf[5] << 16) | ((uint32_t)buf[6] << 8) | buf[7];
-            r->st.rx_pkts++;
-            if (seen) {
-                int16_t d = (int16_t)(seq - expect);
-                if (d > 0) { r->st.rx_lost += (uint32_t)d; expect = seq + 1; }
-                else if (d < 0) { r->st.rx_late++; if (r->st.rx_lost) r->st.rx_lost--; }
-                else expect = seq + 1;
-                uint32_t gap_ms = (uint32_t)((now - last_arr_us) / 1000);
-                if (gap_ms > r->st.rx_max_gap_ms) r->st.rx_max_gap_ms = gap_ms;
-                if (gap_ms > 60) r->st.rx_gaps60++;
-            } else {
-                seen = true;
-                expect = seq + 1;
-            }
-            last_arr_us = now;
-            int64_t transit = now - (int64_t)ts * 125;   /* 8 kHz ticks -> microseconds */
-            if (have_transit) {
-                int64_t dd = transit - prev_transit;
-                if (dd < 0) dd = -dd;
-                jit16 += (int32_t)(dd - (jit16 >> 4));
-                r->st.jitter_us = (uint32_t)(jit16 >> 4);
-            }
-            prev_transit = transit;
-            have_transit = true;
+        uint32_t lost = 0;
+        rtp_seq_t sv = rtp_seq_check(&r->sq, h.ssrc, h.seq, &lost);
+        r->st.rx_pkts++;
+        if (sv == RTP_SEQ_LATE) {
+            /* Already played past it: playing it now would only garble the
+             * audio. The gap it left was counted as lost; it wasn't. */
+            r->st.rx_late++;
+            if (r->st.rx_lost) r->st.rx_lost--;
+            continue;
         }
+        if (sv == RTP_SEQ_NEW_SOURCE || sv == RTP_SEQ_RESYNC) {
+            /* A new stream (transfer, re-INVITE, restart): its clock and
+             * numbers have nothing to do with the old one's. */
+            have_transit = false;
+            ESP_LOGI(TAG, "line %d: new RTP stream (%s)", line,
+                     sv == RTP_SEQ_NEW_SOURCE ? "SSRC changed" : "sequence jumped");
+        }
+        r->st.rx_lost += lost;
+        if (sv == RTP_SEQ_OK) {
+            uint32_t gap_ms = (uint32_t)((now - last_arr_us) / 1000);
+            if (gap_ms > r->st.rx_max_gap_ms) r->st.rx_max_gap_ms = gap_ms;
+            if (gap_ms > 60) r->st.rx_gaps60++;
+        }
+        last_arr_us = now;
+        int64_t transit = now - (int64_t)h.ts * 125;   /* 8 kHz ticks -> microseconds */
+        if (have_transit) {
+            int64_t dd = transit - prev_transit;
+            if (dd < 0) dd = -dd;
+            jit16 += (int32_t)(dd - (jit16 >> 4));
+            r->st.jitter_us = (uint32_t)(jit16 >> 4);
+        }
+        prev_transit = transit;
+        have_transit = true;
 
-        /* Skip the RTP header (+ any CSRCs); ignore extensions for our peers. */
-        int cc = buf[0] & 0x0F;
-        int hdr = RTP_HDR_LEN + cc * 4;
-        if (n <= hdr) continue;
-        if ((buf[1] & 0x7F) != RTP_PT_PCMU) continue; /* only PCMU */
+        if (h.pt != RTP_PT_PCMU || !h.payload_len) continue; /* only PCMU */
 
-        const uint8_t *pl = buf + hdr;
-        int npl = n - hdr;
+        const uint8_t *pl = buf + h.payload;
+        int npl = (int)h.payload_len;
 
         /* µ-law -> 8k PCM -> linear-interp upsample x6 -> 48k */
         size_t oo = 0;
@@ -264,13 +526,36 @@ esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
     r->remote.sin_addr.s_addr = inet_addr(remote_ip);
 
     r->sock = sock;
+    r->send_on = r->recv_on = true;
+    /* RTCP: the next port up. A call works without it. */
+    r->rtcp_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (r->rtcp_sock >= 0) {
+        struct sockaddr_in lc = local;
+        lc.sin_port = htons(rtp_local_port(line) + 1);
+        if (bind(r->rtcp_sock, (struct sockaddr *)&lc, sizeof(lc)) < 0) {
+            ESP_LOGW(TAG, "line %d: bind RTCP :%u failed -- no RTCP this call", line, rtp_local_port(line) + 1);
+            close(r->rtcp_sock);
+            r->rtcp_sock = -1;
+        }
+    }
+    r->rtcp_remote = r->remote;
+    r->rtcp_remote.sin_port = htons(remote_port + 1);
+    memset(&r->sq, 0, sizeof(r->sq));
+    r->tx_octets = 0;
+    r->tx_pkts_at_report = 0;
+    r->peer_lsr = 0;
+    r->remote_gen++;
     r->local_port = rtp_local_port(line);
     r->seq = (uint16_t)esp_random();
     r->ts = esp_random();
     r->ssrc = esp_random();
     r->dn_acc = 0; r->dn_n = 0;
     r->up_prev = 0; r->up_primed = false;
+    if (!r->evq) r->evq = xQueueCreate(EV_QUEUE_LEN, sizeof(uint8_t));
+    else xQueueReset(r->evq);
+    r->ev_phase = EV_IDLE;
     memset(&r->st, 0, sizeof(r->st));
+    r->st.rtt_ms = -1;
     r->start_us = esp_timer_get_time();
     r->st.rssi_start = wifi_rssi_now();
     r->active = true;
@@ -310,6 +595,11 @@ void rtp_stop(int line)
     /* Let tasks observe the flag and exit (rx wakes on its 200 ms timeout). */
     for (int i = 0; i < 20 && (r->tx_task || r->rx_task); i++) vTaskDelay(pdMS_TO_TICKS(20));
     if (r->sock >= 0) { close(r->sock); r->sock = -1; }
+    if (r->rtcp_sock >= 0) {
+        rtcp_send(r, true);   /* BYE: we're leaving the session */
+        close(r->rtcp_sock);
+        r->rtcp_sock = -1;
+    }
     r->st.duration_s = (uint32_t)((esp_timer_get_time() - r->start_us) / 1000000);
     r->st.rssi_end = wifi_rssi_now();
     r->st.heap_min_free = esp_get_minimum_free_heap_size();
@@ -317,15 +607,23 @@ void rtp_stop(int line)
         const rtp_stats_t *t = &r->st;
         uint32_t expected = t->rx_pkts + t->rx_lost;
         ESP_LOGI(TAG, "line %d: RTP stopped after %lu s -- rx %lu pkts, lost %lu (%lu.%lu%%), late %lu, "
-                 "jitter %lu.%lu ms, max gap %lu ms (%lu over 60), playback drops %lu; "
+                 "jitter %lu.%lu ms, max gap %lu ms (%lu over 60), playback drops %lu, stray %lu; "
                  "tx %lu pkts, mic underruns %lu, send fails %lu; Wi-Fi %d -> %d dBm, min free heap %lu",
                  line, (unsigned long)t->duration_s, (unsigned long)t->rx_pkts, (unsigned long)t->rx_lost,
                  (unsigned long)(expected ? t->rx_lost * 100 / expected : 0),
                  (unsigned long)(expected ? (t->rx_lost * 1000 / expected) % 10 : 0),
                  (unsigned long)t->rx_late, (unsigned long)(t->jitter_us / 1000),
                  (unsigned long)((t->jitter_us % 1000) / 100), (unsigned long)t->rx_max_gap_ms,
-                 (unsigned long)t->rx_gaps60, (unsigned long)t->dl_drops, (unsigned long)t->tx_pkts,
+                 (unsigned long)t->rx_gaps60, (unsigned long)t->dl_drops, (unsigned long)t->rx_stray,
+                 (unsigned long)t->tx_pkts,
                  (unsigned long)t->tx_underruns, (unsigned long)t->tx_send_fail,
                  t->rssi_start, t->rssi_end, (unsigned long)t->heap_min_free);
+        if (t->rtcp_rx)
+            ESP_LOGI(TAG, "line %d: the far end heard: lost %ld (%u%% lately), jitter %lu.%lu ms, round trip %s%ld ms",
+                     line, (long)t->far_lost, (unsigned)(t->far_fraction * 100 / 256),
+                     (unsigned long)(t->far_jitter_us / 1000), (unsigned long)((t->far_jitter_us % 1000) / 100),
+                     t->rtt_ms < 0 ? "unknown " : "", (long)(t->rtt_ms < 0 ? 0 : t->rtt_ms));
+        else
+            ESP_LOGI(TAG, "line %d: no RTCP from the far end", line);
     }
 }

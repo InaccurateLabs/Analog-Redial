@@ -37,14 +37,40 @@ typedef struct {
     uint32_t rx_max_gap_ms;
     uint32_t jitter_us;
     uint32_t dl_drops;         /* packets the playback buffer could not take in full */
+    uint32_t rx_stray;         /* packets from a source other than the call's, dropped */
+    /* From the far end's RTCP reports: how our audio arrives there. */
+    uint32_t rtcp_rx;          /* reports received (0: none, the rest unknown) */
+    int32_t  far_lost;         /* packets of ours it lost, cumulative */
+    uint8_t  far_fraction;     /* lost lately, /256 */
+    uint32_t far_jitter_us;
+    int32_t  rtt_ms;           /* round trip; -1 = unknown */
     uint32_t tx_pkts, tx_underruns, tx_send_fail;
     int      rssi_start, rssi_end;   /* dBm; 0 = unknown */
     uint32_t heap_min_free;    /* lowest free heap since boot, at the last update */
 } rtp_stats_t;
 void rtp_stats_get(int line, rtp_stats_t *out);
 
+/* A re-INVITE or UPDATE moved the far end's media: send there from now on,
+ * and take media from it. No-op if unchanged. */
+void rtp_set_remote(int line, const char *remote_ip, uint16_t remote_port);
+
+/* Hold, from the SDP direction we answered with: send and receive, either,
+ * or neither. rtp_start() turns both on; set it after. */
+void rtp_set_direction(int line, bool send, bool recv);
+
 /* Tear down the session on `line` (call ended). Safe if not running. */
 void rtp_stop(int line);
+
+/* The telephone-event payload type the far end's SDP offered (sdp_event_pt()),
+ * or -1 for none. Set before rtp_start(); it stays until set again. With -1,
+ * rtp_send_event() digits go in-band as a DTMF burst in the audio instead. */
+void rtp_set_event_pt(int line, int pt);
+
+/* Queues one RFC 4733 event (0-15; digits are 0-9, 10 = *, 11 = #) for the
+ * tx task, which sends it as five 20 ms event packets (100 ms), three end
+ * packets, then 60 ms of audio before the next one. Up to 16 wait their turn.
+ * ESP_ERR_INVALID_STATE with no session up, ESP_ERR_NO_MEM when full. */
+esp_err_t rtp_send_event(int line, uint8_t event);
 
 
 #ifdef __cplusplus

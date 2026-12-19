@@ -67,6 +67,11 @@ typedef enum {
     TEL_COIN_WAIT,             /* Payphone tab, coin required: no dial tone yet,
                                 * the "please deposit" message repeats until the
                                 * credit covers a call (payphone.h) */
+    TEL_PT_CONNECTING,         /* SIP pass-through line, just picked up: the
+                                * dial-tone call to the server is being placed.
+                                * Local dial tone plays meanwhile and dialed
+                                * digits are held until it answers (voip.h's
+                                * voip_pt_get()). */
 } tel_state_t;
 
 /* 211's optional spoken prompt ("record your message after the beep...").
@@ -137,6 +142,10 @@ void telephony_check_clip_files(void);
 tel_state_t telephony_state(int line);
 const char *telephony_state_name(tel_state_t s);
 const char *telephony_last_number(int line);
+/* SIP pass-through: how the line's last server dial-tone call went, for the
+ * VOIP settings card ("Server dial tone OK", or what sent it to fallback).
+ * "" before the first one. */
+const char *telephony_pt_status(int line);
 /* Caller ID of the most recent inbound VoIP call on `line` (kept after that
  * call ends, so "who last called" survives hangup). Name is "" when the
  * caller sent only a bare SIP URI -- display the number in that case. */
