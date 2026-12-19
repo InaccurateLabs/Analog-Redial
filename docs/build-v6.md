@@ -49,7 +49,7 @@ The parts v5 and v6 share are in the [parts list](bom.md), with links.
 | **C17** | 470 µF 16 V radial | 1 | two lines | line 1, polarized |
 | **J8** | RJ12 jack | 1 | two lines | line 1 |
 | **J10** | JST XH 7-pin, vertical, **B7B-XH-A** | 1 | extra I/O | mates with an XHP-7 housing and SXH-001T-P0.6 crimps |
-| **J11** | JST XH 5-pin, vertical, **B5B-XH-A** | 1 | payphone / I²C add-ons | mates with XHP-5; the Coin Return v1 board has the same pin order, v2 needs a reversed cable ([details](hardware-smd6.md)) |
+| **J11** | JST XH 5-pin, right-angle, **S5B-XH-A** (v6.1; the first five v6 boards take the vertical B5B-XH-A) | 1 | payphone / I²C add-ons | mates with XHP-5. Check that its +5 V pin meets the add-on's +5 V ([pinout](hardware-smd6.md), §7) |
 | **J1** | DC barrel jack, 5.5 × 2.1 mm | 1 | optional | recommended  |
 | **D12** | P6KE82**A** TVS diode | 1 | optional, recommended | line protection, polarized |
 | **J2** | 1×8 pin header, 2.54 mm | 1 | optional | for the Bluetooth board; pin 1 is 3.3 V |
@@ -165,7 +165,7 @@ Pin 1 matches the silkscreen; it carries **3.3 V**, as on v5.
 The accessory headers go in now too, if you want them:
 
 - **J10**, 7 pins, extra I/O. The holes take either a standard 2.54 mm 1×7 pin header or a 2.5 mm JST XH header (B7B-XH-A): use whichever you like.
-- **J11**, 5 pins, the I²C accessory header for the Coin Return board or any other I²C board. Same choice: a standard 2.54 mm 1×5 pin header or a JST XH (B5B-XH-A).
+- **J11**, 5 pins, the I²C accessory header for the Coin Return board or any other I²C board. Same choice: a standard 2.54 mm 1×5 pin header or a JST XH (S5B-XH-A right-angle on v6.1, B5B-XH-A vertical on the first five v6 boards).
 
 ### Step 5: RJ12 jacks and 470 µF capacitors
 

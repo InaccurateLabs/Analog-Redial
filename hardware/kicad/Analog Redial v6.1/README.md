@@ -17,8 +17,8 @@ What v6 adds:
   spare pins (P4-P7) come out on header J10 as extra I/O: the firmware drives
   them from pin dial codes (Settings → Dial Codes → Pin outputs), whatever the
   lines and microSD card are set to.
-- **Payphone support:** a 5-pin I²C accessory header (1 GND, 2 SCL, 3 SDA,
-  4 +3.3 V, 5 +5 V) for add-on boards such as the payphone coin board, which is
+- **Payphone support:** a 5-pin right-angle I²C accessory header (1 +5 V, 2 +3.3 V, 3 SDA,
+  4 SCL, 5 GND; the first five v6 boards have it vertical and numbered the other way round) for add-on boards such as the payphone coin board, which is
   built and working on one payphone (its firmware is in Settings → Payphone → Coin board).
 - The clone-module footprint is corrected, so there is no pin to remove.
 - A 3 A diode (SS34) between the DC jack and the +5 V rail instead of v5's
