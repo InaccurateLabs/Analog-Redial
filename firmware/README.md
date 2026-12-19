@@ -380,6 +380,12 @@ name are cleared.
 - The SLIC's `PD` pin is driven through a diode: GPIO low = power-down,
   released (input) = run (`set_pd_run()` in `ag1170.c`).
 
+## Task stacks and stack overflows
+
+Overflowing a FreeRTOS task's fixed stack corrupts adjacent memory or traps on the next context switch and reboots.
+Watch `idf.py monitor` for `***ERROR*** A stack overflow in task <name> has been detected.` (or `CORRUPT HEAP` / access faults).
+To fix it, raise that task's `xTaskCreate` stack size (e.g. +512–1024 B), move large locals off the stack, and verify `stack_free_min` via `GET /api/tasks`.
+
 ## Releasing a firmware update
 
 The web UI's "Check for updates" reads `latest.json` from the repo's `firmware`

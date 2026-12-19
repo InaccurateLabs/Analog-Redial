@@ -328,7 +328,7 @@ void idle_power_init(void)
     load_cfg();
     apply_cpu_scale();
     for (int i = 0; i < BOARD_NUM_LINES; i++) s_slic_on[i] = true;
-    BaseType_t ok = xTaskCreate(idle_power_task, "idle_power", 4096, NULL,
+    BaseType_t ok = xTaskCreate(idle_power_task, "idle_power", 3072, NULL,
                                  tskIDLE_PRIORITY + 2, NULL);
     if (ok != pdPASS) {
         ESP_LOGE(TAG, "failed to start monitor task");

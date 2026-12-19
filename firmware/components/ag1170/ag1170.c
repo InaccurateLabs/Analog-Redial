@@ -493,7 +493,7 @@ esp_err_t ag1170_init(const ag1170_config_t *cfg)
         ESP_LOGI(TAG, "line %d rings at %u Hz", line, s_ls[line].line_ring_hz);
     }
 
-    BaseType_t ok = xTaskCreate(monitor_task, "ag1170", 4096, NULL,
+    BaseType_t ok = xTaskCreate(monitor_task, "ag1170", 2048, NULL,
                                 configMAX_PRIORITIES - 4, &s_task);
     if (ok != pdPASS) {
         ESP_LOGE(TAG, "monitor task create failed");

@@ -489,6 +489,6 @@ void homecall_init(void)
     /* A board that already had a number before first-start numbers existed. */
     if (s_num[0][0] || s_num[1][0]) s_seeded = true;
     push_numbers();
-    xTaskCreate(homecall_task, "homecall", 4096, NULL, tskIDLE_PRIORITY + 1, &s_task);
+    xTaskCreate(homecall_task, "homecall", 3584, NULL, tskIDLE_PRIORITY + 1, &s_task);
     if (s_num[0][0] || s_num[1][0]) ESP_LOGI(TAG, "home numbers: '%s' / '%s'", s_num[0], s_num[1]);
 }

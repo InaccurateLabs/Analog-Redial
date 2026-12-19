@@ -245,6 +245,7 @@ until the next restart. To get memory back:
   their memory back at a restart.
 - Empty the phrase lists you don't use, and delete the scavenger hunt's steps when no hunt is running.
 - Upload audio and install updates while the phones are idle.
+- If the board restarts repeatably when you trigger a specific action even with features turned off, a task may be running out of stack space. Connect USB and watch `idf.py monitor` for `***ERROR*** A stack overflow in task <name> has been detected.` (and check `http://<board>/api/tasks` for any task with very low `stack_free_min`), then report the task name.
 
 ## Can't reach the board
 

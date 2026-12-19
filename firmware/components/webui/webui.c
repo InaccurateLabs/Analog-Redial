@@ -14659,7 +14659,7 @@ esp_err_t webui_start(void)
             activity_log("Restarted: the web server stopped answering for over a minute");
         }
         s_wd_mark = 0;
-        xTaskCreate(webui_watchdog_task, "webui_wd", 2560, NULL, tskIDLE_PRIORITY + 2, NULL);
+        xTaskCreate(webui_watchdog_task, "webui_wd", 2048, NULL, tskIDLE_PRIORITY + 2, NULL);
         autoupdate_set_web_hooks(webui_pause, webui_resume);
     }
 
