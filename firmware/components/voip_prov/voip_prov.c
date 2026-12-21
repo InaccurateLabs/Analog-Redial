@@ -985,11 +985,32 @@ void voip_prov_start(void)
 
 #define TTS_TIMEOUT_MS  90000             /* the server may queue behind other renders */
 #define TTS_MAX_BYTES   (1024 * 1024)
+/* A clip comes in parts, each on a new TLS connection. The server's TLS starts
+ * a connection with ~1.2 KB records and grows them by that much per record, so
+ * a 24 KB part never sees a record over ~7 KB. One long download reaches 16 KB
+ * records after ~90 KB, and the board rarely has a free block that large. */
+#define TTS_PART_BYTES  (24 * 1024)
 
-/* One signed POST to /api/v1/tts. On 200 the WAV is streamed into storage as
- * `name`; otherwise the error reply lands in resp. Returns the HTTP status. */
+typedef struct {
+    storage_writer_t w;
+    bool began, write_fail;
+    size_t total;          /* the clip's size, from its RIFF header; 0 = not known yet */
+    size_t saved;
+} tts_dl_t;
+
+/* Reads up to n bytes, waiting for short reads; returns how many arrived. */
+static int read_full(esp_http_client_handle_t c, char *buf, int n)
+{
+    int got = 0, r;
+    while (got < n && (r = esp_http_client_read(c, buf + got, n - got)) > 0) got += r;
+    return got;
+}
+
+/* One signed POST to /api/v1/tts. On 200 the bytes are appended to the clip in
+ * storage (the first part opens it); otherwise the error reply lands in resp.
+ * Returns the HTTP status, or -3 when the part didn't arrive or save whole. */
 static int tts_post(const char *body, bool use_token, long offset, const char *name,
-                    char *resp, size_t resp_len, size_t *saved)
+                    char *resp, size_t resp_len, tts_dl_t *dl)
 {
     char auth[256];
     if (!make_auth("/api/v1/tts", body, use_token, offset, auth, sizeof(auth))) return -2;
@@ -1002,59 +1023,83 @@ static int tts_post(const char *body, bool use_token, long offset, const char *n
         .crt_bundle_attach = esp_crt_bundle_attach,
         .disable_auto_redirect = true,
         .buffer_size = 1024,
+        .keep_alive_enable = false,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return -1;
     esp_http_client_set_header(c, "Content-Type", "application/json");
     esp_http_client_set_header(c, "Authorization", auth);
+    esp_http_client_set_header(c, "Connection", "close");
 
     int status = -1, blen = (int)strlen(body);
     resp[0] = '\0';
-    *saved = 0;
     if (esp_http_client_open(c, blen) == ESP_OK && esp_http_client_write(c, body, blen) == blen) {
         int64_t len = esp_http_client_fetch_headers(c);
         status = esp_http_client_get_status_code(c);
         if (status == 200) {
-            storage_writer_t w;
             char *chunk = malloc(1024);
-            bool ok = chunk && len > 44 && len <= TTS_MAX_BYTES &&
-                      storage_write_begin_local(name, (size_t)len, &w) == ESP_OK;
-            bool began = ok, write_fail = false;
+            size_t got = 0;
+            bool ok = chunk && len > 0 && (!dl->total || dl->saved + (size_t)len <= dl->total);
+            if (ok && !dl->began) {
+                /* The first part starts with the RIFF header, which gives the clip's
+                 * size. A server without parts sends the whole clip: same header. */
+                int n = read_full(c, chunk, 8);
+                got = (size_t)n;
+                uint32_t riff = n == 8 ? (uint8_t)chunk[4] | (uint8_t)chunk[5] << 8 |
+                                         (uint8_t)chunk[6] << 16 | (uint32_t)(uint8_t)chunk[7] << 24 : 0;
+                dl->total = (n == 8 && !memcmp(chunk, "RIFF", 4)) ? (size_t)riff + 8 : 0;
+                if (dl->total < (size_t)len) dl->total = (size_t)len;   /* a header that undercounts */
+                ok = n == 8 && dl->total > 44 && dl->total <= TTS_MAX_BYTES &&
+                     storage_write_begin_local(name, dl->total, &dl->w) == ESP_OK;
+                dl->began = ok;
+                if (ok && storage_write_chunk(&dl->w, chunk, got) != ESP_OK) { ok = false; dl->write_fail = true; }
+                else if (!ok && n == 8 && dl->total > 44 && dl->total <= TTS_MAX_BYTES) dl->write_fail = true;
+                if (ok) dl->saved += got;
+            }
             if (ok) {
                 int n;
-                while ((n = esp_http_client_read(c, chunk, 1024)) > 0) {
-                    if (storage_write_chunk(&w, chunk, (size_t)n) != ESP_OK) { ok = false; write_fail = true; break; }
-                    *saved += (size_t)n;
+                while (got < (size_t)len && (n = esp_http_client_read(c, chunk, 1024)) > 0) {
+                    if (storage_write_chunk(&dl->w, chunk, (size_t)n) != ESP_OK) { ok = false; dl->write_fail = true; break; }
+                    got += (size_t)n;
+                    dl->saved += (size_t)n;
                 }
-                if (ok && *saved == (size_t)len) storage_write_end(&w);
-                else { storage_write_abort(&w); ok = false; }
+                if (got != (size_t)len) ok = false;
             }
-            free(chunk);
             if (!ok) {
                 /* Say which: storage full (or failing), or the download cut short, which on a
                  * board is nearly always TLS running out of memory mid-file. */
                 if (!chunk)
                     snprintf(resp, resp_len, "{\"message\":\"Not enough memory to start the download\"}");
-                else if (!began || write_fail)
+                else if (dl->write_fail)
                     snprintf(resp, resp_len, "{\"message\":\"Couldn't write the audio to storage "
-                             "(%u of %lld bytes): it may be full. A microSD card adds room\"}",
-                             (unsigned)*saved, (long long)len);
+                             "(%u of %u bytes): it may be full. A microSD card adds room\"}",
+                             (unsigned)dl->saved, (unsigned)dl->total);
                 else
-                    snprintf(resp, resp_len, "{\"message\":\"The download stopped partway (%u of %lld "
-                             "bytes): the board ran short of memory\"}", (unsigned)*saved, (long long)len);
+                    snprintf(resp, resp_len, "{\"message\":\"The download stopped partway (%u of %u "
+                             "bytes): the board ran short of memory\"}", (unsigned)dl->saved,
+                             (unsigned)(dl->total ? dl->total : (size_t)len));
                 status = -3;
             }
+            free(chunk);
         } else {
-            int got = 0, n;
-            while (got < (int)resp_len - 1 &&
-                   (n = esp_http_client_read(c, resp + got, resp_len - 1 - got)) > 0) {
-                got += n;
-            }
+            int got = read_full(c, resp, (int)resp_len - 1);
             resp[got] = '\0';
         }
     }
     esp_http_client_cleanup(c);
     return status;
+}
+
+static char *tts_body(const char *text, size_t start)
+{
+    cJSON *j = cJSON_CreateObject();
+    if (!j) return NULL;
+    cJSON_AddStringToObject(j, "text", text);
+    cJSON_AddNumberToObject(j, "start", (double)start);
+    cJSON_AddNumberToObject(j, "length", TTS_PART_BYTES);
+    char *body = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    return body;
 }
 
 esp_err_t voip_prov_tts(const char *text, const char *name, char *msg, size_t msg_len)
@@ -1068,26 +1113,36 @@ esp_err_t voip_prov_tts(const char *text, const char *name, char *msg, size_t ms
         finish(resp);
         return ESP_ERR_NOT_SUPPORTED;
     }
-    cJSON *j = cJSON_CreateObject();
-    cJSON_AddStringToObject(j, "text", text);
-    char *body = cJSON_PrintUnformatted(j);
-    cJSON_Delete(j);
-    if (!body) { finish(resp); snprintf(msg, msg_len, "Out of memory"); return ESP_ERR_NO_MEM; }
 
-    size_t saved = 0;
-    int st = tts_post(body, true, offset, name, resp, RESP_MAX, &saved);
-    if (st == 401 && s_token[0] && s_key[0] && is_auth_rejection(resp)) {
-        st = tts_post(body, false, offset, name, resp, RESP_MAX, &saved);
+    tts_dl_t dl = { 0 };
+    bool use_token = true;
+    int st = 200, parts = 0;
+    while (st == 200 && (!dl.began || dl.saved < dl.total)) {
+        char *body = tts_body(text, dl.saved);
+        if (!body) { st = -1; snprintf(resp, RESP_MAX, "{\"message\":\"Out of memory\"}"); break; }
+        st = tts_post(body, use_token, offset, name, resp, RESP_MAX, &dl);
+        if (st == 401 && use_token && !dl.began && s_token[0] && s_key[0] && is_auth_rejection(resp)) {
+            use_token = false;
+            st = tts_post(body, false, offset, name, resp, RESP_MAX, &dl);
+        }
+        free(body);
+        parts++;
     }
-    free(body);
     esp_err_t err = ESP_FAIL;
+    if (st == 200 && storage_write_end(&dl.w) != ESP_OK) {
+        st = -3;
+        snprintf(resp, RESP_MAX, "{\"message\":\"Couldn't finish saving the audio: storage may be full. "
+                 "A microSD card adds room\"}");
+        dl.began = false;   /* end already closed it */
+    }
     if (st == 200) {
-        snprintf(msg, msg_len, "Made on the server and saved (%u KB)", (unsigned)((saved + 512) / 1024));
+        snprintf(msg, msg_len, "Made on the server and saved (%u KB)", (unsigned)((dl.saved + 512) / 1024));
         err = ESP_OK;
     } else {
+        if (dl.began) storage_write_abort(&dl.w);
         server_message(resp, st < 0 && resp[0] ? 500 : st, msg, msg_len);
     }
-    ESP_LOGI(TAG, "tts '%s': %s", name, msg);
+    ESP_LOGI(TAG, "tts '%s': %s (%d part%s)", name, msg, parts, parts == 1 ? "" : "s");
     finish(resp);
     return err;
 }

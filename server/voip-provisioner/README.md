@@ -213,7 +213,7 @@ with `sig = HMAC-SHA256(secret, METHOD\nPATH\nts\nnonce\nhex(SHA-256(body)))`.
 | `POST /api/v1/circle/rename` `{circle, name}` | board (member) | `{id, name}` |
 | `POST /api/v1/circle/member` `{circle, listed}` | board (member) | `{id, name, listed}`: whether the others in the circle see this board in their list (default yes; unlisted boards can still call and be called) |
 | `POST /api/v1/label` `{line, label}` | board | `{number, line, label}`: names the number on that line (up to 24 characters, e.g. `Max`). The household and circles see it next to the number, and it's the caller ID. `register` also takes `label` |
-| `POST /api/v1/tts` `{text}` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`) |
+| `POST /api/v1/tts` `{text}`, optionally `start`, `length` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`, `bad_range`). With `start`/`length` (up to 256 KB), just those bytes of the clip; the RIFF header gives the clip's size. Boards fetch long clips in 24 KB parts, each on a new connection, so TLS records stay small enough for their memory |
 
 Errors come back as `{"error": "<code>", "message": "<readable text>"}`.
 

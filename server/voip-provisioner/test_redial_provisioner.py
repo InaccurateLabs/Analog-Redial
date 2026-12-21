@@ -173,6 +173,30 @@ class ProvisionerTest(unittest.TestCase):
         for i in range(30):   # no cap on how many a board makes
             self.assertEqual(self.post_raw("/api/v1/tts", {"text": "phrase %d" % i})[0], 200)
 
+    def test_tts_in_parts(self):
+        seen = self.fake_tts()
+        text = "a long clip " * 10
+        whole = []
+        start = 0
+        while True:
+            status, _, part = self.post_raw("/api/v1/tts", {"text": text, "start": start, "length": 16})
+            self.assertEqual(status, 200)
+            whole.append(part)
+            start += len(part)
+            total = int.from_bytes(b"".join(whole)[4:8], "little") + 8 if start >= 8 else None
+            if total is not None and start >= total:
+                break
+        wav = b"".join(whole)
+        self.assertEqual(len(wav), total)
+        self.assertEqual(wav[8:], (b"RIFF" + " ".join(text.split()).encode())[8:])
+        self.assertEqual(len(seen), 1)   # rendered once, the rest from the provisioner's copy
+        status, _, body = self.post_raw("/api/v1/tts", {"text": text, "start": total, "length": 16})
+        self.assertEqual((status, json.loads(body)["error"]), (400, "bad_range"))
+        for bad in ({"start": -1, "length": 16}, {"start": 0, "length": 0}, {"start": "0", "length": 16},
+                    {"start": 0, "length": 10 ** 7}):
+            status, _, body = self.post_raw("/api/v1/tts", {"text": text, **bad})
+            self.assertEqual((status, json.loads(body)["error"]), (400, "bad_range"))
+
     def test_tts_voice_is_reported(self):
         self.fake_tts()
         with urllib.request.urlopen(self.url + "/api/v1/info") as r:

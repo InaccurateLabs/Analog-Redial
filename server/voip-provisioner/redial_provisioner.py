@@ -25,8 +25,10 @@ Protocol (version 1), all bodies JSON:
                                            key or board auth
     POST /api/v1/release   {line}          board auth
     POST /api/v1/status    {}              key or board auth
-    POST /api/v1/tts       {text}          key or board auth; answers audio/wav
-                                           (8 kHz mu-law) when TTS is set up
+    POST /api/v1/tts       {text, [start, length]}
+                                           key or board auth; answers audio/wav
+                                           (8 kHz mu-law) when TTS is set up;
+                                           with start/length, just those bytes
 
 Every POST carries
 
@@ -425,6 +427,7 @@ class Service:
         self.nonces = {}
         self.rate = {}
         self.tts_voice = ("", 0.0)   # (voice the TTS service reports, when we asked)
+        self.tts_recent = {}         # text -> (wav, when): a board fetches a long clip in parts
         self.lock = threading.Lock()
 
     def reload_config(self):
@@ -849,6 +852,15 @@ class Service:
             raise ApiError(403, "key_revoked", "This board's key no longer exists")
         return {"ip": ip, "allowed": self.allow(ip), "sip_port": self.cfg["sip_port"]}
 
+    def check_tts_auth(self, auth):
+        kind, name = auth
+        with locked_state(self.cfg) as st:
+            if kind == "board" and name not in st["boards"]:
+                raise ApiError(401, "unknown_id", "Unknown key or board")
+            key_id = self.board_key_id(kind, name, st)
+        if not self.key_entry(key_id):
+            raise ApiError(403, "key_revoked", "This board's key no longer exists")
+
     def tts(self, auth, body):
         """Renders text through the local TTS service; returns WAV bytes."""
         url = self.cfg["tts_url"]
@@ -859,13 +871,7 @@ class Service:
             raise ApiError(400, "bad_text", "No text to speak")
         if len(text) > self.cfg["tts_max_chars"]:
             raise ApiError(400, "bad_text", f"Keep it under {self.cfg['tts_max_chars']} characters")
-        kind, name = auth
-        with locked_state(self.cfg) as st:
-            if kind == "board" and name not in st["boards"]:
-                raise ApiError(401, "unknown_id", "Unknown key or board")
-            key_id = self.board_key_id(kind, name, st)
-        if not self.key_entry(key_id):
-            raise ApiError(403, "key_revoked", "This board's key no longer exists")
+        self.check_tts_auth(auth)
         req = urllib.request.Request(url.rstrip("/") + "/synthesize",
                                      data=json.dumps({"text": text}).encode(),
                                      headers={"Content-Type": "application/json"})
@@ -883,6 +889,39 @@ class Service:
         if not wav.startswith(b"RIFF"):
             raise ApiError(502, "tts_failed", "The text-to-speech service sent something odd")
         return wav
+
+    TTS_PART_MAX = 256 * 1024
+    TTS_RECENT_S = 600
+
+    def tts_part(self, auth, body):
+        """The whole clip, or with start/length just those bytes of it. A board
+        fetches a long clip in parts: each part is a fresh TLS connection, whose
+        records start small, so the board never needs a 16 KB receive buffer."""
+        start, length = body.get("start"), body.get("length")
+        if start is None and length is None:
+            return self.tts(auth, body)
+        if (not isinstance(start, int) or not isinstance(length, int) or isinstance(start, bool)
+                or start < 0 or not 0 < length <= self.TTS_PART_MAX):
+            raise ApiError(400, "bad_range", f"start >= 0 and 0 < length <= {self.TTS_PART_MAX}")
+        text = " ".join(str(body.get("text", "")).split())
+        now = time.time()
+        with self.lock:
+            self.tts_recent = {t: v for t, v in self.tts_recent.items() if now - v[1] < self.TTS_RECENT_S}
+            hit = self.tts_recent.get(text)
+        if hit:
+            self.check_tts_auth(auth)
+            wav = hit[0]
+        else:
+            wav = self.tts(auth, body)
+            if len(wav) >= 8:   # the board reads the clip's size from the RIFF header
+                wav = wav[:4] + (len(wav) - 8).to_bytes(4, "little") + wav[8:]
+            with self.lock:
+                self.tts_recent[text] = (wav, now)
+                while len(self.tts_recent) > 8:
+                    del self.tts_recent[min(self.tts_recent, key=lambda t: self.tts_recent[t][1])]
+        if start >= len(wav):
+            raise ApiError(400, "bad_range", "start is past the end of the clip")
+        return wav[start:start + length]
 
 
 def make_handler(svc):
@@ -916,7 +955,7 @@ def make_handler(svc):
                     return self.send_json(200, svc.info())
                 routes = {"/api/v1/check": svc.check, "/api/v1/register": svc.register,
                           "/api/v1/release": svc.release, "/api/v1/status": svc.status,
-                          "/api/v1/tts": svc.tts,
+                          "/api/v1/tts": svc.tts_part,
                           "/api/v1/hello": lambda a, b: svc.hello(a, b, ip),
                           "/api/v1/circle/create": svc.circle_create,
                           "/api/v1/circle/rename": svc.circle_rename,
