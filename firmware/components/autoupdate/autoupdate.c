@@ -164,6 +164,21 @@ esp_err_t autoupdate_set(bool enabled, int hour)
     return ESP_OK;
 }
 
+esp_err_t autoupdate_set_beta(bool beta)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, "beta", beta ? 1 : 0);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) return err;
+    if (beta != s_cfg.beta) { s_done_day = -1; s_tries = 0; }   /* tonight's check counts for the new channel */
+    s_cfg.beta = beta;
+    ESP_LOGI(TAG, "update channel: %s", beta ? "beta" : "stable");
+    return ESP_OK;
+}
+
 void autoupdate_check_now(void)
 {
     s_now = true;
@@ -173,20 +188,29 @@ void autoupdate_check_now(void)
 
 /* ---- version / manifest -------------------------------------------------- */
 
-/* "v1.0.4" -> 1,0,4. false for anything with a suffix: a development build. */
-static bool parse_release(const char *v, int out[3])
+/* A release version as four numbers: "v1.5.0" -> 1,5,0,FINAL and
+ * "v1.5.0-beta.2" -> 1,5,0,2, so every beta sorts below its own release (semver
+ * order). false for anything else, e.g. "-dirty" or "-2-gabc123": a
+ * development build. */
+#define FINAL 0x7fffffff
+static bool parse_release(const char *v, int out[4])
 {
     if (*v == 'v') v++;
-    int n = 0;
-    char tail = 0;
-    if (sscanf(v, "%d.%d.%d%c", &out[0], &out[1], &out[2], &tail) < 3) return false;
-    (void)n;
-    return tail == 0;
+    int used = 0;
+    if (sscanf(v, "%d.%d.%d%n", &out[0], &out[1], &out[2], &used) < 3) return false;
+    v += used;
+    out[3] = FINAL;
+    if (*v == '\0') return true;
+    int beta = 0;
+    used = 0;
+    if (sscanf(v, "-beta.%d%n", &beta, &used) < 1 || v[used] != '\0' || beta < 1) return false;
+    out[3] = beta;
+    return true;
 }
 
-static bool newer(const int a[3], const int b[3])
+static bool newer(const int a[4], const int b[4])
 {
-    for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] > b[i];
+    for (int i = 0; i < 4; i++) if (a[i] != b[i]) return a[i] > b[i];
     return false;
 }
 
@@ -214,13 +238,16 @@ static esp_http_client_handle_t open_url(const char *url, int timeout_ms, int64_
     return c;
 }
 
-/* 0 = got the manifest; fills rel (url/sha/size empty if nothing for this board). */
-static int fetch_manifest(release_t *rel)
+/* 0 = got the manifest. Fills rel (url/sha/size empty if nothing for this
+ * board). With only_if_newer (the beta manifest, read after the stable one),
+ * rel is left as it is unless this manifest is a newer release with an image
+ * for this board; one release_t, so the check doesn't need more stack. */
+static int fetch_manifest(const char *url, release_t *rel, bool only_if_newer)
 {
-    memset(rel, 0, sizeof(*rel));
+    if (!only_if_newer) memset(rel, 0, sizeof(*rel));
     int64_t len = 0;
     int status = 0;
-    esp_http_client_handle_t c = open_url(AUTOUPDATE_MANIFEST_URL, 15000, &len, &status);
+    esp_http_client_handle_t c = open_url(url, 15000, &len, &status);
     if (!c) return -1;
     char *buf = malloc(MANIFEST_MAX);
     int got = 0, n;
@@ -237,13 +264,23 @@ static int fetch_manifest(release_t *rel)
         cJSON *base = cJSON_GetObjectItem(j, "base");
         cJSON *img = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "images"), BOARD_IMAGE_ID);
         if (cJSON_IsString(ver)) {
-            snprintf(rel->version, sizeof(rel->version), "%s", ver->valuestring);
             rc = 0;
             cJSON *file = cJSON_GetObjectItem(img, "file");
             cJSON *sha = cJSON_GetObjectItem(img, "sha256");
             cJSON *size = cJSON_GetObjectItem(img, "size");
-            if (cJSON_IsString(file) && cJSON_IsString(sha) && cJSON_IsNumber(size) &&
-                strlen(sha->valuestring) == 64) {
+            bool usable = cJSON_IsString(file) && cJSON_IsString(sha) && cJSON_IsNumber(size) &&
+                          strlen(sha->valuestring) == 64;
+            if (only_if_newer) {
+                int have[4], cand[4];
+                bool have_ok = rel->url[0] && parse_release(rel->version, have);
+                if (!usable || !parse_release(ver->valuestring, cand) || (have_ok && !newer(cand, have)))
+                    usable = false;
+                else
+                    memset(rel, 0, sizeof(*rel));
+            }
+            if (!only_if_newer || usable)
+                snprintf(rel->version, sizeof(rel->version), "%s", ver->valuestring);
+            if (usable) {
                 snprintf(rel->url, sizeof(rel->url), "%s%s",
                          cJSON_IsString(base) ? base->valuestring : TRUSTED_PREFIX, file->valuestring);
                 snprintf(rel->sha256, sizeof(rel->sha256), "%s", sha->valuestring);
@@ -478,7 +515,7 @@ static void start_update_boot(bool manual)
 static bool run_once(bool manual)
 {
     const esp_app_desc_t *app = esp_app_get_description();
-    int cur[3];
+    int cur[4];
     bool is_release = parse_release(app->version, cur);
     if (!wifi_is_connected()) return false;
     if (!lines_idle()) { if (manual) set_status("a phone is in use: try again in a few minutes"); return false; }
@@ -516,8 +553,11 @@ static bool run_once(bool manual)
 
     bool finished = true;
     release_t rel;
-    int rc = fetch_manifest(&rel);
-    int latest[3];
+    int rc = fetch_manifest(AUTOUPDATE_MANIFEST_URL, &rel, false);
+    /* Beta channel: a newer test release replaces it. No beta.json, or a
+     * failed read, leaves the stable one: a beta board never stops updating. */
+    if (rc == 0 && s_cfg.beta) fetch_manifest(AUTOUPDATE_BETA_URL, &rel, true);
+    int latest[4];
     if (rc != 0) {
         set_status("couldn't read the release list from GitHub (%s)", rc == -3 ? "server error" : "no connection");
         finished = false;
@@ -528,7 +568,7 @@ static bool run_once(bool manual)
                    "automatically. Install a release once with Check for updates to start nightly updates",
                    rel.version, app->version);
     } else if (!newer(latest, cur)) {
-        set_status("up to date (%s)", app->version);
+        set_status("up to date (%s%s)", app->version, s_cfg.beta ? ", beta channel" : "");
     } else if (!rel.url[0]) {
         set_status("%s is out, but not for this board (%s)", rel.version, BOARD_IMAGE_ID);
     } else {
@@ -587,9 +627,11 @@ static void load_cfg(void)
 {
     nvs_handle_t h;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
-        uint8_t en = 0, hour = 2;
+        uint8_t en = 0, hour = 2, beta = 0;
         int32_t done = -1;
         nvs_get_u8(h, "en", &en);
+        nvs_get_u8(h, "beta", &beta);
+        s_cfg.beta = beta != 0;
         if (nvs_get_u8(h, "hour", &hour) == ESP_OK && hour > 23) hour = 2;
         s_cfg.enabled = en != 0;
         s_cfg.hour = hour;
@@ -628,5 +670,6 @@ void autoupdate_init(void)
 {
     load_cfg();
     if (s_cfg.enabled) start_task();
-    if (s_cfg.enabled) ESP_LOGI(TAG, "automatic updates on, at %02d:00 local time", s_cfg.hour);
+    if (s_cfg.enabled) ESP_LOGI(TAG, "automatic updates on, at %02d:00 local time, %s channel", s_cfg.hour,
+                                s_cfg.beta ? "beta" : "stable");
 }

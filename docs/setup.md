@@ -285,6 +285,15 @@ unless changed), and install a newer release for its board type the same way,
 while the phones are idle. **Check and update now** does it at once; the page
 may not answer for a minute while it checks. It's off unless you turn it on.
 
+**Stable or beta.** **Update channel** in the same card is **Stable** unless you
+change it. **Beta** also gets test releases (versions like `v1.6.0-beta.2`)
+before they become stable, both from Check for updates and from automatic
+updates. They have the newest features and may have bugs: report what you find
+on GitHub. When the stable release comes out, a beta board moves onto it. If a
+beta misbehaves, **Go back to stable** in the Firmware card reinstalls the
+current stable release and sets the channel back to Stable. **Revert to previous
+version** switches back to whatever was installed before the last update.
+
 **By hand.** Build a new image ([step 3](flashing.md)) and either flash it over
 USB, or upload the `rotary_phone_gateway.bin` from your build directory in the
 same Firmware card. The board checks that the file is a firmware image for this
