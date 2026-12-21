@@ -532,6 +532,8 @@ button:disabled:hover { border-color: var(--border); }
   100% { margin-left: 100%; }
 }
 .progress-label { font-size: 13px; color: var(--accent); }
+/* A bar that fills to a known fraction (restart pages, firmware updates). */
+.progress-bar:not(.indeterminate) .progress-fill { height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .5s linear; }
 button.is-busy { opacity: 0.85; cursor: wait; }
 button.is-active, a.button.is-active { outline: 2px solid var(--accent); outline-offset: 2px; }
 a.button { display: inline-block; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); text-decoration: none; font-size: 14px; cursor: pointer; }

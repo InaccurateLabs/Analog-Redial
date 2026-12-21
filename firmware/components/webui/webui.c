@@ -1153,6 +1153,12 @@ static const char FW_UPDATE_JS[] =
 "x.onload=function(){x.status===200?done(null):done(new Error(x.responseText||('HTTP '+x.status)));};"
 "x.onerror=function(){sent?done(null):done(new Error('connection lost'));};x.send(fd);"
 "}).catch(function(e){done(e);});};"
+"A.bar=function(st,E){var w=document.createElement('div'),f=document.createElement('div');"
+"w.className='progress-bar';w.style.marginTop='6px';f.className='progress-fill';w.appendChild(f);"
+"st.parentNode.insertBefore(w,st.nextSibling);var t0=Date.now(),i=setInterval(function(){"
+"var s=(Date.now()-t0)/1000;f.style.width=Math.min(95,s/E*95)+'%%';"
+"st.textContent=s<E?'Restarting... about '+Math.max(1,Math.round(E-s))+' s':'Restarting... taking a little longer than usual';},500);"
+"return function(){clearInterval(i);f.style.width='100%%';setTimeout(function(){w.remove();},1500);};};"
 "A.waitBack=function(old,cb){var n=0,t=setInterval(function(){n++;"
 "fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json();}).then(function(s){"
 "clearInterval(t);cb(s.fw_version!==old,s.fw_version);}).catch(function(){});"
@@ -5831,7 +5837,7 @@ static const char FW_CARD_JS[] =
 "body:'chonly=1&ch=stable'}):Promise.resolve();"
 "p.then(function(){A.install(res,function(f){st.textContent='Uploading... '+Math.round(f*100)+' percent';},function(e){"
 "if(e){st.textContent='Failed: '+e.message;bt.disabled=sb.disabled=ck.disabled=false;return;}"
-"st.textContent='Restarting...';A.waitBack(old,function(changed,v){"
+"st.textContent='Restarting...';var stop=A.bar(st,40);A.waitBack(old,function(changed,v){stop();"
 "if(changed){st.textContent='Updated to '+v+'. Reloading...';setTimeout(function(){location.reload();},1500);}"
 "else st.textContent=v?'The board came back on '+v+' (it rolled back, or the same version was installed).':"
 "'The board did not come back within 2 minutes. Check it.';bt.disabled=sb.disabled=ck.disabled=false;});});},"
@@ -8787,6 +8793,8 @@ static esp_err_t wifi_history_get_handler(httpd_req_t *req)
 }
 
 static esp_err_t send_reboot_page(httpd_req_t *req, const char *title, const char *body_html, bool reboot);
+static esp_err_t send_restart_page(httpd_req_t *req, const char *title, const char *body_html,
+                                   const char *back, int expect_s, bool spawn_reboot);
 
 static esp_err_t wifi_radio_post_handler(httpd_req_t *req)
 {
@@ -8795,9 +8803,9 @@ static esp_err_t wifi_radio_post_handler(httpd_req_t *req)
     form_field(body, "bw20", bw, sizeof(bw));
     form_field(body, "no_ax", ax, sizeof(ax));
     wifi_radio_opts_set(bw[0] == '1', ax[0] == '1');
-    return send_reboot_page(req, "Saved - restarting",
-        "<p>The board restarts to apply the Wi-Fi options and comes back in about 20 seconds.</p>"
-        "<meta http-equiv=\"refresh\" content=\"25;url=/settings?tab=diag\">", true);
+    return send_restart_page(req, "Saved - restarting",
+        "<p>The board restarts to apply the Wi-Fi options. This page goes back to Diagnostics "
+        "when it's up again.</p>", "/settings?tab=diag", 25, true);
 }
 
 static esp_err_t wifi_history_post_handler(httpd_req_t *req)
@@ -9084,6 +9092,51 @@ static esp_err_t send_reboot_page(httpd_req_t *req, const char *title, const cha
     httpd_resp_set_type(req, "text/html");
     httpd_resp_sendstr(req, page);
     if (reboot) xTaskCreate(reboot_task, "reboot", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
+    return ESP_OK;
+}
+
+/* A page for a restart the board comes back from at the same address: a bar
+ * that fills over the usual restart time (expect_s), then waits until the board
+ * answers as freshly started (/api/status uptime) before going to `back`, so a
+ * page never looks usable while the board is still down. spawn_reboot starts
+ * the restart once the page has gone out; pass false if the caller restarts. */
+static esp_err_t send_restart_page(httpd_req_t *req, const char *title, const char *body_html,
+                                   const char *back, int expect_s, bool spawn_reboot)
+{
+    static const char tmpl[] =
+        "<!doctype html><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<link rel=\"icon\" href=\"/favicon.ico?v=2\" sizes=\"any\">"
+        "<link rel=\"stylesheet\" href=\"/static/style.css\">"
+        "<title>Restarting</title>"
+        "<main class=\"auth-page\"><div class=\"auth-card\"><h1>%s</h1>%s"
+        "<div class=\"progress-bar\" style=\"margin-top:14px\"><div class=\"progress-fill\" id=\"rpf\"></div></div>"
+        "<div class=\"progress-label\" id=\"rpl\">Restarting...</div></div></main>"
+        "<script>(function(){var E=%d,B='%s',t0=Date.now(),done=false,"
+        "f=document.getElementById('rpf'),l=document.getElementById('rpl');"
+        "function el(){return(Date.now()-t0)/1000;}"
+        "var a=setInterval(function(){var s=el();f.style.width=Math.min(95,s/E*95)+'%%';"
+        "l.textContent=s<E?'Restarting... about '+Math.max(1,Math.round(E-s))+' s':"
+        "s<E*4?'Taking a little longer than usual...':"
+        "'Still not back after '+Math.round(s/60)+' minutes. Check the board, or reload this page.';},500);"
+        "function poll(){if(done)return;var c=new AbortController();setTimeout(function(){c.abort();},3000);"
+        "fetch('/api/status',{cache:'no-store',signal:c.signal}).then(function(r){return r.json();})"
+        ".then(function(s){if(s.uptime_s<el()+15){done=true;clearInterval(a);f.style.width='100%%';"
+        "l.textContent='Back up. Loading...';setTimeout(function(){location.replace(B);},800);}"
+        "else setTimeout(poll,2000);}).catch(function(){setTimeout(poll,2000);});}"
+        "setTimeout(poll,4000);})();</script>";
+    size_t cap = sizeof(tmpl) + strlen(title) + strlen(body_html) + strlen(back) + 16;
+    char *page = malloc(cap);
+    if (!page) {
+        httpd_resp_set_type(req, "text/html");
+        httpd_resp_sendstr(req, "<!doctype html><p>Restarting. Reload this page in a minute.</p>");
+    } else {
+        snprintf(page, cap, tmpl, title, body_html, expect_s, back);
+        httpd_resp_set_type(req, "text/html");
+        httpd_resp_sendstr(req, page);
+        free(page);
+    }
+    if (spawn_reboot) xTaskCreate(reboot_task, "reboot", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
     return ESP_OK;
 }
 
@@ -9778,10 +9831,9 @@ static esp_err_t board_hw_set_handler(httpd_req_t *req)
                 "<p><a href=\"/settings?tab=general#hwconfig\">Back to Board hardware</a></p>", false);
         }
         activity_log("Rebooting to apply the board hardware settings");
-        return send_reboot_page(req, "Saved \xe2\x80\x94 rebooting\xe2\x80\xa6",
-            "<meta http-equiv=\"refresh\" content=\"15;url=/settings?tab=general#hwconfig\">"
+        return send_restart_page(req, "Saved \xe2\x80\x94 restarting",
             "<p>The board is restarting with the new hardware settings. This page goes back to "
-            "Board hardware in about 15 seconds.</p>", true);
+            "Board hardware when it's up again.</p>", "/settings?tab=general#hwconfig", 25, true);
     }
 
     /* Also appears on the Status page's first-boot banner -- see
@@ -10199,34 +10251,14 @@ static esp_err_t voip_prov_line_handler(httpd_req_t *req)
             /* A page that waits for the restart, rather than a redirect to the
              * VoIP tab: that looked normal for the second before the board
              * went down, and a click on it (Save name, say) was lost. */
-            char emsg[VOIP_PROV_MSG_LEN * 6];
+            char emsg[VOIP_PROV_MSG_LEN * 6], body_html[VOIP_PROV_MSG_LEN * 6 + 96], back[48];
             html_escape(msg, emsg, sizeof(emsg));
+            snprintf(body_html, sizeof(body_html),
+                     "<p>%s.</p><p class=\"hint\">The board restarts to connect with its number.</p>", emsg);
+            snprintf(back, sizeof(back), "/settings?tab=voip#provline%d", line);
             strlcat(msg, ". Restarting to connect...", VOIP_PROV_MSG_LEN);
             activity_log("VoIP provisioner: %s", msg);
-            size_t cap = sizeof(emsg) + 1200;     /* the message plus the fixed text and script */
-            char *page = malloc(cap);
-            if (page) {
-                snprintf(page, cap,
-                    "<!doctype html><meta charset=\"utf-8\">"
-                    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                    "<link rel=\"stylesheet\" href=\"/static/style.css\">"
-                    "<main class=\"auth-page\"><div class=\"auth-card\"><h1>Restarting to connect</h1>"
-                    "<p>%s.</p><p class=\"hint\" id=\"w\">The board restarts with its new number. This page "
-                    "goes back to the VoIP tab when it's up again, in about 30 seconds.</p></div></main>"
-                    "<script>setTimeout(function(){var n=0,t=setInterval(function(){n++;"
-                    "fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json();})"
-                    ".then(function(s){if(s.uptime_s<300){clearInterval(t);"
-                    "location.replace('/settings?tab=voip#provline%d');}}).catch(function(){});"
-                    "if(n>60){clearInterval(t);document.getElementById('w').textContent="
-                    "'It is taking longer than usual: reload this page in a minute.';}},2000);},5000);</script>",
-                    emsg, line);
-                httpd_resp_set_type(req, "text/html");
-                httpd_resp_sendstr(req, page);
-                free(page);
-                xTaskCreate(reboot_task, "reboot", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
-                return ESP_OK;
-            }
-            xTaskCreate(reboot_task, "reboot", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
+            return send_restart_page(req, "Restarting to connect", body_html, back, 25, true);
         }
     } else if (strcmp(action, "release") == 0) {
         err = voip_prov_release(line, msg, VOIP_PROV_MSG_LEN);
@@ -13716,13 +13748,9 @@ static esp_err_t ota_upload_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    httpd_resp_set_type(req, "text/html");
-    httpd_resp_sendstr(req,
-        "<!doctype html><meta charset=\"utf-8\"><title>Updating\xe2\x80\xa6</title>"
-        "<meta http-equiv=\"refresh\" content=\"20;url=/settings?tab=hardware\">"
-        "<p>Firmware written -- rebooting into it now. This page retries in 20s; if the board "
-        "doesn't come back, the new image failed to start and it auto-reverted to the version "
-        "you were already running.</p>");
+    send_restart_page(req, "Firmware written \xe2\x80\x94 restarting",
+        "<p>The board is restarting into the new firmware. If it doesn't start, the board goes "
+        "back to the version it was running.</p>", "/settings?tab=hardware", 40, false);
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(300)); /* let the response above actually reach the browser first */
     esp_restart();
