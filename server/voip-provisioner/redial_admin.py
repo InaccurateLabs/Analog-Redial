@@ -372,6 +372,10 @@ class Admin:
                        f'numbers {k.get("number_min", 1000)}-{k.get("number_max", 9999)}</span> '
                        f'<a href="/admin/invite?key={urllib.parse.quote(k["id"])}" title="The setup message and QR code '
                        'to send this household, with an invite code for one of your circles">Invite message</a> '
+                       f'<button data-key="{esc(k["id"] + "." + k["secret"])}" '
+                       'onclick="navigator.clipboard.writeText(this.dataset.key);this.textContent=\'Copied\'" '
+                       'title="Copies this household\'s enrollment key (name.secret), to paste into a board\'s '
+                       'Settings &gt; VoIP &gt; Automatic setup">Copy key</button> '
                        + button("/admin/key/delete", "Delete key", csrf, {"key": k["id"]}, "danger",
                                 f"Delete the key {k['id']}? New boards can't use it; boards already set up keep working "
                                 "until you remove them.",

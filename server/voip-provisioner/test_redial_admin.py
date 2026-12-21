@@ -110,6 +110,7 @@ class AdminTest(unittest.TestCase):
         self.assertIn("Garage", page)
         self.assertIn("1:00", page)                       # 60 s of talk on Kitchen's answered call
         self.assertIn("no answer", page)
+        self.assertIn('data-key="home.' + "s" * 24 + '"', page)       # Copy key
 
     def test_household_invite_and_circles(self):
         csrf = self.login()
