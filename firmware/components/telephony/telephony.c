@@ -233,6 +233,11 @@ typedef struct {
     int64_t              coin_tail_until_us;
     int8_t               coin_q[COIN_Q_MAX];
     int                  coin_q_n;
+    /* A paid number dialed before the coins covered it: the coins that pay for it dial it again
+     * (coin_held), after the coin's message and a moment of quiet. */
+    bool                 coin_held;
+    dialplan_action_t    coin_act;
+    dialplan_collector_t coin_coll;
     /* Ring-back (telephony_ring_clip(): the 811 code, scavenger hunt clues):
      * rings once cbk_due_us passes with the line idle and on-hook, cbk_rounds
      * more times; whoever answers hears cbk_clip. cbk_wait_onhook: the
@@ -544,6 +549,7 @@ static void enter_idle(int line)
     s_line[line].answered = false;
     s_line[line].code_used = false;
     s_line[line].credit_cents = 0;
+    s_line[line].coin_held = false;
     s_line[line].coin_next_us = 0;
     s_line[line].coin_alert_us = 0;
     /* Deliberately does NOT touch AEC's enabled state. It's only ever
@@ -760,6 +766,9 @@ static bool action_is_call(const dialplan_action_t *a)
 
 static void clip_done_cb(int line, void *ctx);
 
+/* Quiet between the last coin's message and the held number being dialed again. */
+#define COIN_REDIAL_MS 1000
+
 /* Pause after lifting the handset before "please deposit" starts (the general clip lead-in is 1.5 s). */
 #define COIN_PROMPT_LEAD_IN_MS 1000
 
@@ -916,7 +925,12 @@ static void on_coin(int line, int cents, payphone_src_t src)
             if (paid) s_line[line].state = TEL_PLAYING;
             return;
         }
-        if (paid) enter_dialtone(line);
+        if (paid && s_line[line].coin_held) {
+            /* No coin message: a moment of quiet, then the held number (the tone-return check). */
+            s_line[line].state = TEL_PLAYING;
+            s_line[line].tone_return_us = esp_timer_get_time() + (int64_t)COIN_REDIAL_MS * 1000;
+            s_line[line].tone_return_state = TEL_DIALTONE;
+        } else if (paid) enter_dialtone(line);
         else coin_prompt(line);
     } else if ((st == TEL_DIALTONE || in_tail) && clip[0]) {
         s_line[line].tone_return_us = 0;     /* cancel the dial-tone return pending after the last clip */
@@ -2249,7 +2263,11 @@ static void handle_action(int line, const dialplan_action_t *a)
         payphone_cfg_t pc = payphone_cfg();
         payphone_logf(line, "dialed %s: needs %d c, credit %d c", s_line[line].coll.buf,
                       pc.price_cents, s_line[line].credit_cents);
+        /* Kept, so the coins that pay for it dial it (coin_redial). */
+        s_line[line].coin_act = *a;
+        s_line[line].coin_coll = s_line[line].coll;
         enter_coin_wait(line);
+        s_line[line].coin_held = true;
         return;
     }
     /* A paid code (weather, time, a clip...) is what "collected only if a board code was used" charges for. */
@@ -2880,7 +2898,10 @@ static void process_digit(int line, char ch)
     }
     if (sip_digit(line, ch)) return;
     if (!dialplan_key_usable(&s_line[line].coll, ch)) return;
-    if (st == TEL_COIN_WAIT) coin_wait_end(line);   /* dialing anyway: stop asking */
+    if (st == TEL_COIN_WAIT) {
+        coin_wait_end(line);   /* dialing anyway: stop asking */
+        s_line[line].coin_held = false;   /* a new number replaces the held one */
+    }
     if (st == TEL_DIALTONE || s_line[line].dialout_tone) {
         audio_tx_silence(line); /* stop dial tone on first digit (or the dial-out tone on the next) */
         s_line[line].dialout_tone = false;
@@ -2909,6 +2930,21 @@ static void process_digit(int line, char ch)
     if (a.kind != ACT_NONE) {
         handle_action(line, &a);
     }
+}
+
+/* The coins now cover the number dialed before them: dial it, as if it had just been dialed. */
+static void coin_redial(int line)
+{
+    line_t *L = &s_line[line];
+    L->coin_held = false;
+    dialplan_action_t a = L->coin_act;
+    audio_tx_silence(line);
+    L->seq = NULL;
+    L->coll = L->coin_coll;
+    L->dialing = false;
+    L->state = TEL_DIALING;
+    payphone_logf(line, "paid: dialing %s", L->coll.buf[0] ? L->coll.buf : a.number);
+    handle_action(line, &a);
 }
 
 /* True while `line` is mid-answering-machine-activity (playing its
@@ -3312,7 +3348,16 @@ static void fsm_task(void *arg)
                     }
                     /* Ignore if we've already moved on (e.g. hung up mid-clip --
                      * end_call() already handled state via player_stop()). */
-                    if (s_line[e.line].state == TEL_COIN_WAIT) {
+                    if (s_line[e.line].state == TEL_COIN_WAIT && !coin_needed(e.line) && line_offhook(e.line)) {
+                        /* Paid by a coin whose message waited behind another's: dial tone, or the held number. */
+                        s_line[e.line].coin_next_us = 0;
+                        s_line[e.line].coin_alert_us = 0;
+                        audio_tx_silence(e.line);
+                        s_line[e.line].state = TEL_PLAYING;
+                        s_line[e.line].tone_return_us = esp_timer_get_time() +
+                            (int64_t)(s_line[e.line].coin_held ? COIN_REDIAL_MS : COIN_TAIL_MS) * 1000;
+                        s_line[e.line].tone_return_state = TEL_DIALTONE;
+                    } else if (s_line[e.line].state == TEL_COIN_WAIT) {
                         /* The "please deposit" message (or a coin's clip) ended: ask again later. */
                         s_line[e.line].coin_next_us = esp_timer_get_time() +
                             (int64_t)payphone_cfg().repeat_s * 1000000;
@@ -3377,7 +3422,9 @@ static void fsm_task(void *arg)
                     if (s_line[e.line].coin_tail_until_us && s_line[e.line].state == TEL_PLAYING &&
                         s_line[e.line].tone_return_us > s_line[e.line].coin_tail_until_us &&
                         s_line[e.line].tone_return_state == TEL_DIALTONE)
-                        s_line[e.line].tone_return_us = s_line[e.line].coin_tail_until_us;
+                        s_line[e.line].tone_return_us = s_line[e.line].coin_held && !coin_needed(e.line)
+                            ? esp_timer_get_time() + (int64_t)COIN_REDIAL_MS * 1000   /* then the held number */
+                            : s_line[e.line].coin_tail_until_us;
                     break;
                 case IN_REC_DONE: {
                     int l = e.line;
@@ -3518,7 +3565,8 @@ static void fsm_task(void *arg)
                 tel_state_t ret = s_line[line].tone_return_state;
                 ESP_LOGI(TAG, "line %d: transient tone done, returning to %s",
                          line, telephony_state_name(ret));
-                if (ret == TEL_DIALTONE) enter_dialtone(line);
+                if (ret == TEL_DIALTONE && s_line[line].coin_held && !coin_needed(line)) coin_redial(line);
+                else if (ret == TEL_DIALTONE) enter_dialtone(line);
                 else if (ret == TEL_IDLE) enter_idle(line);
                 else if (ret == TEL_REORDER && s_line[line].wrong_msg == 1) {
                     /* The intercept tone is done: the wrong-number message, then fast busy. */

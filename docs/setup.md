@@ -346,6 +346,9 @@ helps to identify a phone. The settings themselves:
   instead of dial tone until the coins add up to the price of a call. Calls need
   the credit. Each dial code on the Dial Codes tab has a **Free** tick (shown while
   payphone features are on) to let it run with no coin; untick it and the code waits for coins.
+  A number dialed before the coins are in isn't lost: once the coins cover it, the
+  board says the coin's message, waits a second and dials it (dial 1212, hear "please
+  deposit", drop a quarter, and the weather plays). Dialing again instead replaces it.
 - **A message after a coin**, one for each coin or one for all, starting at once
   and queued when coins drop quickly; dial tone comes back right after it.
 - **What happens to the coins:** collected when the call is answered, held until the
