@@ -747,8 +747,40 @@ static esp_err_t tasks_json_handler(httpd_req_t *req)
 extern const uint8_t style_css_start[] asm("_binary_style_css_start");
 extern const uint8_t style_css_end[]   asm("_binary_style_css_end");
 
+/* The stylesheet and tab icons carry an ETag naming this firmware build, and
+ * "no-cache": the browser keeps its copy and asks each time whether it changed,
+ * and the answer is a bodiless 304 instead of the file (style.css is 36 KB, and
+ * used to be sent with every page, through the same network buffers a call needs).
+ * A new build has a new tag, so an update is never stuck with an old stylesheet. */
+static const char *build_etag(void)
+{
+    static char tag[24];
+    if (!tag[0]) {
+        char sha[17];
+        esp_app_get_elf_sha256(sha, sizeof(sha));
+        snprintf(tag, sizeof(tag), "\"%s\"", sha);
+    }
+    return tag;
+}
+
+/* True (and the 304 sent) if the browser's copy is this build's. */
+static bool send_not_modified(httpd_req_t *req)
+{
+    char inm[40];
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "ETag", build_etag());
+    if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK &&
+        strcmp(inm, build_etag()) == 0) {
+        httpd_resp_set_status(req, "304 Not Modified");
+        httpd_resp_send(req, NULL, 0);
+        return true;
+    }
+    return false;
+}
+
 static esp_err_t static_css_handler(httpd_req_t *req)
 {
+    if (send_not_modified(req)) return ESP_OK;
     httpd_resp_set_type(req, "text/css");
     httpd_resp_send(req, (const char *)style_css_start,
                      style_css_end - style_css_start);
@@ -776,9 +808,9 @@ static bool icon_is_blue(void)
  * actually use. */
 static esp_err_t favicon_svg_handler(httpd_req_t *req)
 {
+    if (send_not_modified(req)) return ESP_OK;
     bool blue = icon_is_blue();
     httpd_resp_set_type(req, "image/svg+xml");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_send(req, (const char *)(blue ? favicon_blue_svg_start : favicon_svg_start),
                      blue ? favicon_blue_svg_end - favicon_blue_svg_start : favicon_svg_end - favicon_svg_start);
     return ESP_OK;
@@ -795,9 +827,9 @@ static esp_err_t favicon_svg_handler(httpd_req_t *req)
  * append_page_head() now both point at real raster data instead. */
 static esp_err_t favicon_ico_handler(httpd_req_t *req)
 {
+    if (send_not_modified(req)) return ESP_OK;
     bool blue = icon_is_blue();
     httpd_resp_set_type(req, "image/x-icon");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_send(req, (const char *)(blue ? favicon_blue_ico_start : favicon_ico_start),
                      blue ? favicon_blue_ico_end - favicon_blue_ico_start : favicon_ico_end - favicon_ico_start);
     return ESP_OK;
