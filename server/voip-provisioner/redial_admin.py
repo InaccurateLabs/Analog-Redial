@@ -151,28 +151,65 @@ def public_url(cfg):
     return cfg.get("public_url") or f"https://{cfg['sip_server']}"
 
 
+# The first firmware with everything the invite asks for (line names, setup by
+# QR code, the provisioner memory fix). While it is a beta, the message also
+# tells them to switch their board to the beta channel.
+MIN_FIRMWARE = "1.5.3-beta.1"
+
+
+def firmware_steps():
+    lines = ["1. Update your board. Open its web page (usually http://phone.local), go to",
+             "   Settings > Hardware & firmware and press Check for updates, then install it",
+             f"   (the board restarts on its own). It needs version {MIN_FIRMWARE} or newer."]
+    if "beta" in MIN_FIRMWARE:
+        lines += ["   That's a test (beta) release: if your board still shows an older version",
+                  "   after updating, set Update channel to Beta, press Save, then press",
+                  "   Check for updates again."]
+    return lines
+
+
 def invite_message(cfg, key_secret, code=None, circle_name="", our_numbers=""):
     url = public_url(cfg)
-    lines = [
-        "Here's how to connect your Analog Redial phone to our phone server.",
-        "",
-        "1. Open your board's web page (usually http://phone.local). It needs firmware 1.5.1 or later:",
-        "   Settings > Hardware > Check for updates.",
-        "2. Settings > VOIP > Automatic setup:",
+    lines = ["Here's how to connect your Analog Redial phone to our phone server.", ""]
+    lines += firmware_steps()
+    lines += [
+        "2. Settings > VoIP > Automatic setup:",
         f"   Provisioner address: {url}",
         f"   Enrollment key: {key_secret}",
         "   Press Save.",
-        "3. Under Line 1 number, type a 4-digit number you'd like (not starting with 0),",
-        "   press Check, then Register. The board restarts with that number.",
-        "4. Test it: pick up the phone and dial 555 3246. You'll hear your own voice back.",
+        "3. Under Line 1 number, type a 4-digit number you'd like (not starting with 0).",
+        "   Under Line 1 name, put your name, so we know who's calling.",
+        "   Press Check, then Register. The board restarts with that number.",
+        "4. Test it: pick up the phone and dial 555 3246. You'll hear a message,",
+        "   then your own voice back.",
     ]
     if code:
-        lines += [f"5. Settings > VOIP > Circles: type the invite code {code} and press Join"
+        lines += [f"5. Under Circles, type the invite code {code} and press Join"
                   + (f" (that's our circle, {circle_name})." if circle_name else "."),
                   "   The code works once, within 7 days."]
     lines += ["", "Then call us by dialing 555 and our number" + (f": {our_numbers}." if our_numbers else "."),
-              "Nothing needs changing on your router. Keep the key to yourself: it lets boards join your household."]
+              "Nothing needs changing on your router. Keep the key to yourself: it lets boards join your household.",
+              "If something doesn't work, send me a screenshot of the VoIP page."]
     return "\n".join(lines)
+
+
+# Shown on the dashboard (and copied by its button): what the admin does.
+ADMIN_STEPS = """How to add a household (a friend or neighbor with their own board)
+
+1. Households > New household: type their name and press Make key.
+   You land on their invite page.
+2. Pick a circle to share with them. Circles > New circle (e.g. Neighbors),
+   then Add to circle for each of your boards they should be able to call.
+   An existing circle works too.
+3. On their invite page, choose that circle and press Make code (one use, 7 days).
+   The message now includes the code and your circle's numbers.
+4. Press Copy message and send it privately (a message app is better than email).
+   Or let them scan the QR code with a phone on the same Wi-Fi as their board.
+5. Watch for them under Households: their board appears when it registers,
+   "online" when it's connected, and its firmware version after a while.
+
+To remove someone: Remove on a board row (its numbers stop at once), or
+Delete key (no new boards; existing ones keep working until removed)."""
 
 
 def join_link(cfg, key_secret, code=None):
@@ -211,12 +248,13 @@ def page(title, body, csrf=""):
             f'{logout}</nav>{body}</main></body></html>')
 
 
-def button(action, label, csrf, fields, cls="", confirm=""):
+def button(action, label, csrf, fields, cls="", confirm="", title=""):
     hidden = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in fields.items())
     onsub = f' onsubmit="return confirm({esc(json.dumps(confirm))})"' if confirm else ""
+    tip = f' title="{esc(title)}"' if title else ""
     return (f'<form class="inline" method="post" action="{esc(action)}"{onsub}>'
             f'<input type="hidden" name="csrf" value="{esc(csrf)}">{hidden}'
-            f'<button class="{cls}">{esc(label)}</button></form>')
+            f'<button class="{cls}"{tip}>{esc(label)}</button></form>')
 
 
 class Admin:
@@ -314,6 +352,16 @@ class Admin:
                    f'<div><div class="stat">{health.get("mem_free_mb", "?")} MB</div><div class="mute">memory free of {health.get("mem_total_mb", "?")}; load {health.get("load", "?")}</div></div>'
                    '</div>')
 
+        # how-to, open until there's someone besides the first household
+        out.append(f'<details class="card"{" open" if len(cfg["keys"]) <= 1 else ""}>'
+                   '<summary><b>How to add a household</b> <span class="mute">(a friend or neighbor '
+                   'with their own board)</span></summary>'
+                   f'<pre id="howto" style="white-space:pre-wrap;font:inherit;margin:.6em 0">{esc(ADMIN_STEPS)}</pre>'
+                   '<button onclick="navigator.clipboard.writeText(document.getElementById(\'howto\').textContent);'
+                   'this.textContent=\'Copied\'">Copy these steps</button>'
+                   f' <span class="mute">Their board needs firmware {esc(MIN_FIRMWARE)} or later; the invite '
+                   'message tells them how to get it.</span></details>')
+
         # households and their boards
         out.append('<div class="card"><h2>Households</h2>')
         for k in cfg["keys"]:
@@ -322,10 +370,13 @@ class Admin:
             out.append(f'<p style="margin:.8em 0 .3em"><b>{esc(k.get("label") or k["id"])}</b> '
                        f'<span class="mute">key {esc(k["id"])}, {len(boards)}/{k.get("max_boards", 10)} boards, '
                        f'numbers {k.get("number_min", 1000)}-{k.get("number_max", 9999)}</span> '
-                       f'<a href="/admin/invite?key={urllib.parse.quote(k["id"])}">Invite message</a> '
+                       f'<a href="/admin/invite?key={urllib.parse.quote(k["id"])}" title="The setup message and QR code '
+                       'to send this household, with an invite code for one of your circles">Invite message</a> '
                        + button("/admin/key/delete", "Delete key", csrf, {"key": k["id"]}, "danger",
                                 f"Delete the key {k['id']}? New boards can't use it; boards already set up keep working "
-                                "until you remove them.") + '</p>')
+                                "until you remove them.",
+                                title="No new boards can join with this key; boards already set up keep "
+                                      "working until you remove them") + '</p>')
             if not boards:
                 out.append('<p class="mute">No boards yet.</p>')
                 continue
@@ -350,13 +401,16 @@ class Admin:
                            f'<td class="mute">{esc(v.get("fw", ""))}</td>'
                            '<td>' + button("/admin/board/revoke", "Remove", csrf, {"board": b}, "danger",
                                            f"Remove {self.board_name(st, b)}? Its numbers stop working at once and it "
-                                           "leaves its circles. It can come back only with a key.") + '</td></tr>')
+                                           "leaves its circles. It can come back only with a key.",
+                                           title="Takes this board off the server: its numbers stop working "
+                                                 "and it leaves its circles") + '</td></tr>')
             out.append('</table>')
         out.append('<form method="post" action="/admin/household/new" style="margin-top:1em">'
                    f'<input type="hidden" name="csrf" value="{esc(csrf)}"><b>New household</b> '
                    '<input name="label" placeholder="Name, e.g. The Smiths" required maxlength="40"> '
                    '<input name="max_boards" type="number" min="1" max="50" value="5" style="width:4.5em" title="Boards it may enroll"> '
-                   '<button class="primary">Make key</button></form></div>')
+                   '<button class="primary" title="Makes an enrollment key for a new household (their name, '
+                   'and how many boards it may set up) and opens its invite page">Make key</button></form></div>')
 
         # circles
         out.append('<div class="card"><h2>Circles</h2>')
@@ -392,11 +446,13 @@ class Admin:
                                    + "".join(rows) + '</table>' if rows else '<p class="mute">no members</p>')
                        + (f'<form method="post" action="/admin/circle/add"><input type="hidden" name="csrf" '
                                    f'value="{esc(csrf)}"><input type="hidden" name="circle" value="{esc(cid)}">'
-                                   f'<select name="board">{opts}</select> <button>Add to circle</button></form>' if opts else ""))
+                                   f'<select name="board">{opts}</select> <button title="Lets this board call, and be called by, '
+                                   f'everyone in {esc(c["name"])}">Add to circle</button></form>' if opts else ""))
         out.append('<form method="post" action="/admin/circle/new" style="margin-top:1em">'
                    f'<input type="hidden" name="csrf" value="{esc(csrf)}"><b>New circle</b> '
                    '<input name="name" placeholder="e.g. Friends" required maxlength="24"> '
-                   '<button>Make circle</button></form></div>')
+                   '<button title="A group of boards from different households that may call each other. '
+                   'Add your own boards to it, then invite others with a code">Make circle</button></form></div>')
 
         # recent calls
         out.append('<div class="card"><h2>Recent calls</h2>')
@@ -450,8 +506,8 @@ class Admin:
         body.append('<div class="qr"><p><b>Or scan to set up</b></p>'
                     + (qr or '<p class="mute">Install qrencode on the server for a QR code.</p>')
                     + '<p class="mute">Scanned with a phone on the same Wi-Fi as the board, this opens the board\'s '
-                      'page with the address, key and code filled in (needs firmware 1.5.2 or later and a board '
-                      'named "phone"; otherwise use the message).</p></div></div></div>')
+                      'page with the address, key and code filled in (needs firmware '
+                      f'{MIN_FIRMWARE} or later and a board named "phone"; otherwise use the message).</p></div></div></div>')
         return page("Invite", "".join(body), csrf)
 
     # -- actions -----------------------------------------------------------
