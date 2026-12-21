@@ -924,7 +924,8 @@ def add_key(config_path, key_id, label, number_min=1000, number_max=9999, max_bo
     secret = secrets.token_urlsafe(24)
     raw.setdefault("keys", []).append({
         "id": key_id, "secret": secret, "label": label or key_id,
-        "number_min": number_min, "number_max": number_max, "max_boards": max_boards})
+        "number_min": number_min, "number_max": number_max, "max_boards": max_boards,
+        "created": int(time.time())})
     write_atomic(config_path, json.dumps(raw, indent=2) + "\n", 0o640)
     return secret
 

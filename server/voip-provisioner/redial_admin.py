@@ -382,7 +382,11 @@ class Admin:
                                 title="No new boards can join with this key; boards already set up keep "
                                       "working until you remove them") + '</p>')
             if not boards:
-                out.append('<p class="mute">No boards yet.</p>')
+                made = (" Key made " + time.strftime("%b %d", time.localtime(k["created"])) + ".") \
+                    if k.get("created") else ""
+                out.append('<p class="mute">Waiting for their first board: nobody has set one up with this '
+                           f'key yet.{made} Send them the <a href="/admin/invite?key={urllib.parse.quote(k["id"])}">'
+                           'invite message</a>; their board shows up here when it registers.</p>')
                 continue
             out.append('<table><tr><th>Board</th><th>Numbers</th><th>Status</th><th>Last heard</th>'
                        '<th>Calls out / in</th><th>Talk time</th><th>Firmware</th><th></th></tr>')
@@ -522,6 +526,10 @@ class Admin:
             label = re.sub(r"[^A-Za-z0-9 '&.,_-]", "", form.get("label", "")).strip()[:40]
             if not label:
                 return "Give the household a name.", None
+            same = next((k for k in cfg["keys"] if (k.get("label") or "").lower() == label.lower()), None)
+            if same:
+                return (f"There's already a household called {label} (key {same['id']}): use its Invite "
+                        "message or Copy key, or pick another name.", None)
             base = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:24] or "household"
             ids = {k["id"] for k in cfg["keys"]}
             kid, i = base, 2

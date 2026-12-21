@@ -121,6 +121,11 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(key["max_boards"], 3)
         self.assertIn(f"the-smiths.{key['secret']}", page)
         self.assertIn("https://voip.example.com", page)
+        _, _, page = self.req("GET", "/admin")
+        self.assertIn("Waiting for their first board", page)
+        st, loc, _ = self.req("POST", "/admin/household/new", {"csrf": csrf, "label": "the smiths"})
+        self.assertIn("already", urllib.parse.unquote(loc))             # no second Smiths key
+        self.assertEqual(sum(k["label"].lower() == "the smiths" for k in json.load(open(self.cfg_path))["keys"]), 1)
 
         self.req("POST", "/admin/circle/new", {"csrf": csrf, "name": "Friends"})
         with rp.locked_state(self.svc.cfg) as s:
