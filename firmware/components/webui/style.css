@@ -633,7 +633,10 @@ details.card.dg > :last-child { margin-bottom: 16px; }
 /* Settings sidebar menu (the default; the other style is two rows of tabs). */
 .settings-main.with-side { max-width: 1360px; }
 .settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; align-items: start; }
-.settings-side { position: sticky; top: 12px; }
+/* Sticks just below the sticky header (--hdr-h, measured by the page), and scrolls on its own
+   only when it's taller than the window, so every link stays visible whenever it fits. */
+.settings-side { position: sticky; top: calc(var(--hdr-h, 64px) + 12px);
+  max-height: calc(100vh - var(--hdr-h, 64px) - 24px); overflow-y: auto; overscroll-behavior: contain; }
 .side-menu > summary { display: none; }
 .side-group { margin: 0 0 14px; }
 .side-head { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px 10px; }
@@ -645,7 +648,7 @@ button.linkbtn:hover { color: var(--accent); }
 @media (min-width: 1100px) { .with-side .cards { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } }
 @media (max-width: 820px) {
   .settings-layout { grid-template-columns: 1fr; gap: 10px; }
-  .settings-side { position: static; }
+  .settings-side { position: static; max-height: none; overflow: visible; }
   .side-menu { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
   .side-menu > summary { display: block; cursor: pointer; font-size: 14px; padding: 4px 2px; }
   .side-menu[open] > summary { margin-bottom: 8px; }

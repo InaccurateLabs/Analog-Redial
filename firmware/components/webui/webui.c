@@ -2115,7 +2115,10 @@ static int append_settings_tabs(char *buf, size_t cap, int off, const char *acti
     }
     return appendf(buf, cap, off,
         "</details>"
-        "<script>if(matchMedia('(max-width:820px)').matches)document.getElementById('sidemenu').removeAttribute('open')</script>"
+        "<script>if(matchMedia('(max-width:820px)').matches)document.getElementById('sidemenu').removeAttribute('open');"
+        /* The header's height, so the sticky sidebar stops below it instead of sliding under it. */
+        "(function(){var h=document.querySelector('header');if(!h)return;function f(){document.documentElement.style"
+        ".setProperty('--hdr-h',h.offsetHeight+'px');}f();addEventListener('resize',f);})();</script>"
         "</aside><div class=\"settings-body\">");
 }
 
