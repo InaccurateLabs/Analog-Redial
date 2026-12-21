@@ -8767,8 +8767,11 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
             "<a href=\"/login?then=/settings%%3Ftab%%3D%s\">sign in</a> to change settings.</div>",
             tab);
     }
+    /* Diagnostics: separate tools of very different heights, so they flow in two columns
+     * (a short card slides up under the one above it) instead of rows with gaps. */
     off = appendf(buf, cap, off,
-        "<script>%s</script><div class=\"cards\">", FEATURE_TOGGLE_JS);
+        "<script>%s</script><div class=\"cards%s\">", FEATURE_TOGGLE_JS,
+        strcmp(tab, "diag") == 0 ? " flow" : "");
 
     if (strcmp(tab, "general") == 0) off = append_general_tab(buf, cap, off);
     else if (strcmp(tab, "phone") == 0) off = append_phone_settings_tab(buf, cap, off);
