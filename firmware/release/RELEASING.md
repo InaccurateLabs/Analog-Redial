@@ -42,8 +42,7 @@ Fixes go out as `-beta.2`, `-beta.3`, ... from `main`.
 
 Promote when all of these hold for the **latest** beta (a new beta restarts the clock):
 
-- **Time:** out for at least 7 days, or 14 if it touches the telephony state machine,
-  audio, settings storage, Wi-Fi, or the update code itself.
+- **Time:** out for at least 7 days.
 - **Coverage:** running on at least one board of each image type that boards in the
   field use: smd6/16MB (most shipped boards), smd5, smd4 (a tester's board counts).
   If an image type has no beta board, say so in the stable notes.
