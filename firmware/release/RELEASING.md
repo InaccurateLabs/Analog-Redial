@@ -31,6 +31,7 @@ git tag -a v1.6.0-beta.1 -m v1.6.0-beta.1
 ./release/release.py --version v1.6.0-beta.1 --publish --no-build
 ```
 
+Before tagging, run part A of [TEST_PLAN.md](TEST_PLAN.md) (the automatic checks).
 In the notes, tell testers what to try ("call between the two lines; payphone coin
 return"). Beta boards with automatic updates on get it that night; others see it
 under Check for updates.
@@ -50,9 +51,8 @@ Promote when all of these hold for the **latest** beta (a new beta restarts the 
   stable release to the beta by a nightly automatic update, and at least one board
   went back with **Go back to stable** and then forward again. A release that can't
   update itself strands every board that installs it.
-- **Smoke test** on your own boards: dial tone, rotary and touch-tone dialling, both
-  lines ring, a call between lines, a VoIP call if anything near VoIP changed,
-  Bluetooth and the payphone if they changed.
+- **Tests:** [TEST_PLAN.md](TEST_PLAN.md) passes on your own boards: the automatic
+  checks, the calls, and the feature checks for anything that changed.
 - **Health:** no unexpected restarts (Diagnostics → restart count) and no new
   low-memory banner on the beta boards; the lowest free memory is no worse than on
   the stable release.
