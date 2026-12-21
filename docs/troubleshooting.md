@@ -280,6 +280,10 @@ until the next restart. To get memory back:
   phone you're using needs internet access, not just a connection to the board.
 - **An update seems to have been undone:** if a new version doesn't start, the board
   goes back to the old one by itself. Check the log under Settings → Diagnostics.
+- **Something stopped working after a beta update:** Settings → Hardware → Firmware →
+  **Go back to stable** reinstalls the stable release and sets the update channel back
+  to Stable, so the beta doesn't come back that night. Please report what broke on
+  GitHub, with the beta's version.
 - **The computer can't see the board:** use the DevKit's USB-C port marked **USB**, not
   **UART**, and a cable that carries data. Close any serial monitor that is still
   holding the port. Then check it's listed:

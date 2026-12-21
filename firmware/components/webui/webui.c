@@ -1103,15 +1103,24 @@ static bool ota_layout_current(void)
 
 static const char FW_UPDATE_JS[] =
 "<script>(function(){"
-"var A=window.arFw={ver:'%s',id:'%s',url:'%s'};"
+"var A=window.arFw={ver:'%s',id:'%s',url:'%s',beta:%d};"
 "try{var u0=localStorage.getItem('arFwUrl');if(u0)A.url=u0;}catch(e){}"
-"A.parse=function(s){var m=/^v?(\\d+)\\.(\\d+)\\.(\\d+)/.exec(s||'');return m?[+m[1],+m[2],+m[3]]:null;};"
-"A.newer=function(a,b){for(var i=0;i<3;i++){if(a[i]!==b[i])return a[i]>b[i];}return false;};"
-"A.check=function(cb){fetch(A.url,{cache:'no-store'}).then(function(r){"
-"if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(function(m){"
-"var img=m.images&&m.images[A.id],lat=A.parse(m.version),cur=A.parse(A.ver);"
-"cb(null,{manifest:m,image:img,latest:m.version,current:A.ver,"
-"newer:!!(img&&lat&&(!cur||A.newer(lat,cur))),dev:!cur});}).catch(function(e){cb(e);});};"
+"A.burl=A.url.replace(/latest\\.json$/,'beta.json');"
+/* [major, minor, patch, beta number]; a release sorts above its betas (1e9). */
+"A.parse=function(s){var m=/^v?(\\d+)\\.(\\d+)\\.(\\d+)(-beta\\.(\\d+))?/.exec(s||'');"
+"return m?[+m[1],+m[2],+m[3],m[5]?+m[5]:1e9]:null;};"
+"A.newer=function(a,b){for(var i=0;i<4;i++){if(a[i]!==b[i])return a[i]>b[i];}return false;};"
+"A.get=function(u){return fetch(u,{cache:'no-store'}).then(function(r){"
+"if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});};"
+"A.res=function(m){var img=m.images&&m.images[A.id],lat=A.parse(m.version),cur=A.parse(A.ver);"
+"return{manifest:m,image:img,latest:m.version,current:A.ver,beta:!!(lat&&lat[3]<1e9),"
+"newer:!!(img&&lat&&(!cur||A.newer(lat,cur))),dev:!cur};};"
+/* cb(err, the release to offer, the stable release). The beta channel offers
+ * beta.json's release when it is newer than the stable one; no beta.json is fine. */
+"A.check=function(cb){A.get(A.url).then(function(m){var s=A.res(m);if(!A.beta){cb(null,s,s);return;}"
+"return A.get(A.burl).then(function(bm){var b=A.res(bm),bl=A.parse(bm.version),sl=A.parse(m.version);"
+"cb(null,b.image&&bl&&(!s.image||!sl||A.newer(bl,sl))?b:s,s);},function(){cb(null,s,s);});"
+"}).catch(function(e){cb(e);});};"
 "A.install=function(res,prog,done){var base=res.manifest.base||A.url.replace(/[^\\/]*$/,'');"
 "fetch(base+res.image.file,{cache:'no-store'}).then(function(r){"
 "if(!r.ok)throw new Error('download failed: HTTP '+r.status);return r.blob();}).then(function(b){"
@@ -1137,8 +1146,8 @@ static const char FW_UPDATE_JS[] =
 "style=\"position:absolute;top:.2rem;right:.7rem;font-size:1.4em;line-height:1.2;text-decoration:none;opacity:.65\">&times;</a>';"
 "b.style.display='block';document.getElementById('fwdismiss').onclick=function(ev){ev.preventDefault();"
 "seen.dismissed=v;try{localStorage.setItem(K,JSON.stringify(seen));}catch(e){}b.style.display='none';};}"
-"if(seen.t&&Date.now()-seen.t<3600000&&seen.id===A.id&&seen.cur===A.ver){if(seen.newer)show(seen.latest);return;}"
-"A.check(function(e,r){if(e)return;seen.t=Date.now();seen.id=A.id;seen.cur=A.ver;seen.newer=r.newer;seen.latest=r.latest;"
+"if(seen.t&&Date.now()-seen.t<3600000&&seen.id===A.id&&seen.cur===A.ver&&seen.ch===A.beta){if(seen.newer)show(seen.latest);return;}"
+"A.check(function(e,r){if(e)return;seen.t=Date.now();seen.id=A.id;seen.cur=A.ver;seen.ch=A.beta;seen.newer=r.newer;seen.latest=r.latest;"
 "try{localStorage.setItem(K,JSON.stringify(seen));}catch(x){}if(r.newer)show(r.latest);});"
 "})();</script>";
 
@@ -1203,7 +1212,8 @@ static int append_fw_update_script(char *buf, size_t cap, int off)
 {
     if (!ota_layout_current()) return off;   /* no banner: it couldn't be acted on */
     off = appendf(buf, cap, off, "<div id=\"fwnotice\" class=\"hazard-banner\" style=\"display:none\"></div>");
-    return appendf(buf, cap, off, FW_UPDATE_JS, esp_app_get_description()->version, BOARD_IMAGE_ID, FW_MANIFEST_URL);
+    return appendf(buf, cap, off, FW_UPDATE_JS, esp_app_get_description()->version, BOARD_IMAGE_ID, FW_MANIFEST_URL,
+                   autoupdate_get().beta ? 1 : 0);
 }
 
 #define PILL_GITHUB_PATH "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
@@ -5698,23 +5708,32 @@ static int append_record_tab(char *buf, size_t cap, int off,
 
 static const char FW_CARD_JS[] =
 "<script>(function(){var A=window.arFw,st=document.getElementById('fwstat'),"
-"bt=document.getElementById('fwinstall'),nt=document.getElementById('fwnotes'),"
-"ck=document.getElementById('fwcheck'),R=null;if(!A||!st)return;"
-"function run(){st.textContent='Checking...';bt.style.display='none';nt.textContent='';"
-"A.check(function(e,r){if(e){st.textContent='Could not check ('+e.message+'). Is this browser online?';return;}"
-"R=r;if(!r.image){st.textContent='Latest is '+r.latest+', but it has no build for this board ('+A.id+').';return;}"
-"if(r.newer){st.textContent=r.latest+' is available'+(r.dev?' (this is a development build)':'');"
+"bt=document.getElementById('fwinstall'),sb=document.getElementById('fwstable'),nt=document.getElementById('fwnotes'),"
+"ck=document.getElementById('fwcheck'),R=null,S=null;if(!A||!st)return;"
+"function run(){st.textContent='Checking...';bt.style.display='none';sb.style.display='none';nt.textContent='';"
+"A.check(function(e,r,s){if(e){st.textContent='Could not check ('+e.message+'). Is this browser online?';return;}"
+"R=r;S=s;var cur=A.parse(A.ver),sl=s.image&&A.parse(s.latest);"
+/* Go back to stable: this board runs a beta, or anything newer than the stable release. */
+"if(sl&&cur&&s.latest!==A.ver&&!(r===s&&r.newer)&&(cur[3]<1e9||A.newer(cur,sl))){sb.textContent='Go back to stable '+s.latest;sb.style.display='';}"
+"if(!r.image){st.textContent='Latest is '+r.latest+', but it has no build for this board ('+A.id+').';return;}"
+"if(r.newer){st.textContent=r.latest+(r.beta?' (beta)':'')+' is available'+(r.dev?' (this is a development build)':'');"
 "bt.textContent='Install '+r.latest;bt.style.display='';nt.textContent=r.manifest.notes||'';}"
-"else st.textContent='Up to date ('+r.current+')';});}"
-"ck.onclick=run;"
-"bt.onclick=function(){if(!confirm('Install '+R.latest+' and restart the board? It goes back to this version "
-"by itself if the new one fails to start.'))return;bt.disabled=true;ck.disabled=true;var old=A.ver;"
-"A.install(R,function(f){st.textContent='Uploading... '+Math.round(f*100)+' percent';},function(e){"
-"if(e){st.textContent='Failed: '+e.message;bt.disabled=false;ck.disabled=false;return;}"
+"else st.textContent='Up to date ('+r.current+(A.beta?', beta channel':'')+')';});}"
+"function go(res,first){bt.disabled=sb.disabled=ck.disabled=true;var old=A.ver;"
+"var p=first?fetch('/autoupdate_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
+"body:'chonly=1&ch=stable'}):Promise.resolve();"
+"p.then(function(){A.install(res,function(f){st.textContent='Uploading... '+Math.round(f*100)+' percent';},function(e){"
+"if(e){st.textContent='Failed: '+e.message;bt.disabled=sb.disabled=ck.disabled=false;return;}"
 "st.textContent='Restarting...';A.waitBack(old,function(changed,v){"
 "if(changed){st.textContent='Updated to '+v+'. Reloading...';setTimeout(function(){location.reload();},1500);}"
 "else st.textContent=v?'The board came back on '+v+' (it rolled back, or the same version was installed).':"
-"'The board did not come back within 2 minutes. Check it.';bt.disabled=false;ck.disabled=false;});});};"
+"'The board did not come back within 2 minutes. Check it.';bt.disabled=sb.disabled=ck.disabled=false;});});},"
+"function(){st.textContent='Could not switch the board to the stable channel.';bt.disabled=sb.disabled=ck.disabled=false;});}"
+"ck.onclick=run;"
+"bt.onclick=function(){if(!confirm('Install '+R.latest+' and restart the board? It goes back to this version "
+"by itself if the new one fails to start.'))return;go(R,false);};"
+"sb.onclick=function(){if(!confirm('Install the stable release '+S.latest+' in place of '+A.ver+' and restart? "
+"The board also switches to the stable channel, so it stays there. Settings are kept.'))return;go(S,true);};"
 "run();})();</script>";
 
 /* Firmware version + OTA upload -- pushes a .bin (the exact same file
@@ -5733,7 +5752,11 @@ static int append_autoupdate_form(char *buf, size_t cap, int off)
         "<hr class=\"sep\"><h3 id=\"autoupdate\">Keep this board up to date</h3>"
         "<form method=\"POST\" action=\"/autoupdate_set\" class=\"settings-form\">"
         "<label><input type=\"checkbox\" name=\"on\" value=\"1\"%s> Install new releases automatically</label>"
-        "<label>Check and update at <select name=\"hour\">", cfg.enabled ? " checked" : "");
+        "<label>Update channel <select name=\"ch\">"
+        "<option value=\"stable\"%s>Stable (recommended)</option>"
+        "<option value=\"beta\"%s>Beta: test releases first, may have bugs</option></select></label>"
+        "<label>Check and update at <select name=\"hour\">", cfg.enabled ? " checked" : "",
+        cfg.beta ? "" : " selected", cfg.beta ? " selected" : "");
     for (int h = 0; h < 24; h++) {
         int h12 = h % 12 ? h % 12 : 12;
         off = appendf(buf, cap, off, "<option value=\"%d\"%s>%d:00 %s</option>", h,
@@ -5761,17 +5784,28 @@ static int append_autoupdate_form(char *buf, size_t cap, int off)
         "Installs new releases overnight, at the hour you pick.",
         "It waits while a phone is in use, checks the download, and goes back to the old version "
         "if the new one doesn't start. A development build isn't replaced: install a release once "
-        "with Check for updates and nightly updates start from there.");
+        "with Check for updates and nightly updates start from there. The channel applies to Check "
+        "for updates too. Beta gets test releases before they become stable, to help find bugs; "
+        "when the stable release comes out the board moves onto it. If a beta misbehaves, "
+        "Go back to stable (above) reinstalls the stable release and switches the channel back.");
 }
 
-/* POST /autoupdate_set -- on=1 (checkbox) hour=N [now=1]. */
+/* POST /autoupdate_set -- on=1 (checkbox) hour=N ch=stable|beta [now=1].
+ * chonly=1 ch=...: just the channel (Go back to stable), answered with 204. */
 static esp_err_t autoupdate_set_handler(httpd_req_t *req)
 {
-    char body[96], on[4] = {0}, hour[6] = {0}, now[4] = {0};
+    char body[96], on[4] = {0}, hour[6] = {0}, now[4] = {0}, ch[8] = {0}, chonly[4] = {0};
     READ_FORM_OR_RETURN(req, body);
     form_field(body, "on", on, sizeof(on));
     form_field(body, "hour", hour, sizeof(hour));
     form_field(body, "now", now, sizeof(now));
+    form_field(body, "ch", ch, sizeof(ch));
+    form_field(body, "chonly", chonly, sizeof(chonly));
+    if (ch[0]) autoupdate_set_beta(strcmp(ch, "beta") == 0);
+    if (chonly[0] == '1') {
+        httpd_resp_set_status(req, "204 No Content");
+        return httpd_resp_send(req, NULL, 0);
+    }
     autoupdate_set(on[0] == '1', hour[0] ? atoi(hour) : 2);
     if (now[0] == '1') autoupdate_check_now();
     return redirect_to(req, "/settings?tab=hardware#autoupdate");
@@ -5821,7 +5855,9 @@ static int append_firmware_card(char *buf, size_t cap, int off)
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span id=\"fwstat\">%s</span></div>"
         "<div class=\"toolbar sub\"><button type=\"button\" id=\"fwcheck\"%s>%s</button> "
-        "<button type=\"button\" class=\"primary\" id=\"fwinstall\" style=\"display:none\"></button></div>"
+        "<button type=\"button\" class=\"primary\" id=\"fwinstall\" style=\"display:none\"></button> "
+        "<button type=\"button\" id=\"fwstable\" style=\"display:none\" "
+        "title=\"Reinstall the current stable release in place of this beta or test build\"></button></div>"
         "<div id=\"fwnotes\" class=\"hint\"></div>%s"
         "<form method=\"POST\" action=\"/ota_upload\" enctype=\"multipart/form-data\" "
         "class=\"settings-form\" onsubmit=\"return confirm('%s')\">"

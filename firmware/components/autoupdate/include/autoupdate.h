@@ -8,6 +8,13 @@
  * Off by default. Only releases are installed: a development build (a version
  * with a suffix such as -dirty or -2-gabc123) is never replaced. Nothing runs
  * while a phone is in use; it tries again a few minutes later within the hour.
+ *
+ * Two channels. Stable (the default) reads latest.json, as every board always
+ * has. Beta also reads beta.json, published next to it, and installs whichever
+ * is newer: test releases (vX.Y.Z-beta.N) until the stable vX.Y.Z is out, which
+ * is newer than its betas, so a beta board rejoins stable on its own. Nothing is
+ * ever installed over a newer version: going back from a beta to stable is the
+ * web page's "Go back to stable" button.
  */
 #pragma once
 
@@ -22,15 +29,19 @@ extern "C" {
 
 #define AUTOUPDATE_MANIFEST_URL \
     "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/latest.json"
+#define AUTOUPDATE_BETA_URL \
+    "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/beta.json"
 
 typedef struct {
     bool enabled;   /* default false */
     int  hour;      /* 0-23, local time, default 2 */
+    bool beta;      /* beta channel: test releases too; default false (stable) */
 } autoupdate_cfg_t;
 
 void             autoupdate_init(void);
 autoupdate_cfg_t autoupdate_get(void);
 esp_err_t        autoupdate_set(bool enabled, int hour);
+esp_err_t        autoupdate_set_beta(bool beta);
 
 /* What the last automatic check did, for the Hardware tab ("" if none yet). */
 const char *autoupdate_status(void);

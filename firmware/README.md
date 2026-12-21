@@ -382,10 +382,12 @@ name are cleared.
 
 ## Releasing a firmware update
 
-The web UI's "Check for updates" reads `latest.json` from the repo's `firmware`
-branch. To cut a release: tag the commit (`git tag -a v1.2.3 -m v1.2.3`), run
+The web UI's "Check for updates" and automatic updates read `latest.json`
+(stable) and, on boards set to the beta channel, `beta.json` from the repo's
+`firmware` branch. To cut a release: tag the commit (`git tag -a v1.2.3 -m v1.2.3`,
+or `v1.2.3-beta.1` for a beta), run
 `firmware/release/release.py --version v1.2.3 --notes "..."` from an ESP-IDF
 shell (builds every board type in `build.release/`, writes
 `release/out/v1.2.3/`), then `--publish --no-build` to force-push the branch.
-Details in the script's header. The manifest is readable from a browser only
-once the repository is public.
+The procedure, and when a beta is ready to become stable:
+[release/RELEASING.md](release/RELEASING.md).
