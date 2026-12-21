@@ -493,6 +493,10 @@ class ProvisionerTest(unittest.TestCase):
         ext = open(os.path.join(self.tmp.name, "extensions_redial.conf")).read()
         block = ext.split(f"[redial-b-{BOARD_A}]")[1].split("\n\n")[0]
         self.assertTrue(block.rstrip().endswith("include => redial-noservice"), block)
+        nos = ext.split("[redial-noservice]")[1].split("\n\n")[0]
+        self.assertNotIn("Answer()", nos)            # a wrong number is never answered
+        self.assertIn("Playback(ss-noservice,noanswer)", nos)
+        self.assertIn("Hangup(1)", nos)
 
         status, c = self.as_board(BOARD_A, ta, "/api/v1/circle/create", {"name": "Phone club!"})
         self.assertEqual((status, c["name"]), (200, "Phone club"))
