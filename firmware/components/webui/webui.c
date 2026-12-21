@@ -2034,32 +2034,27 @@ static esp_err_t recordings_page_handler(httpd_req_t *req)
  * socket table (see webui_start()'s lru_purge_enable comment). Keeping it
  * a separate tab means visiting Hardware doesn't pay Storage's I/O cost,
  * and vice versa. */
-/* The menu: every Settings page, in two groupings. The sidebar (the default)
- * has four headed groups; the other style is two rows of tabs, three groups
- * on top and that group's pages below. Settings -> General -> Menu, or the
- * link at the bottom of either menu, switches between them (NVS feature
- * "menu_tabs"). Pages are still one server-rendered ?tab= each. */
+/* The menu: every Settings page, in the sidebar's four headed groups. Pages
+ * are still one server-rendered ?tab= each. */
 typedef struct {
     const char *id; const char *label; const char *i18n_key;
     uint8_t side;   /* group in the sidebar: SIDE_GROUPS */
-    uint8_t row;    /* group in the tab rows: ROW_GROUPS */
 } settings_tab_t;
 static const char *const SIDE_GROUPS[] = { "Phone", "Features", "Connect", "System" };
-static const char *const ROW_GROUPS[]  = { "Phone", "Connect", "System" };
 static const settings_tab_t SETTINGS_TABS[] = {
-    { "phone",      "Lines",                  "settings.tab.lines",     0, 0 },
-    { "dialcodes",  "Dial codes",             "settings.tab.dialcodes", 0, 0 },
-    { "clock",      "Timer, alarm & weather", "settings.tab.clock",     1, 0 },
-    { "games",      "Phrase lists",           "settings.tab.games",     1, 0 },
-    { "hunt",       "Scavenger hunt (beta)",  "settings.tab.hunt",      1, 0 },
-    { "payphone",   "Payphone",               "settings.tab.payphone",  1, 0 },
-    { "voip",       "VoIP",                   "settings.tab.voip",      2, 1 },
-    { "bluetooth",  "Bluetooth",              "settings.tab.bluetooth", 2, 1 },
-    { "home",       "Home Assistant",         "settings.tab.home",      2, 1 },
-    { "general",    "General & Wi-Fi",        "settings.tab.general",   3, 2 },
-    { "hardware",   "Hardware & firmware",    "settings.tab.hardware",  3, 2 },
-    { "storage",    "Storage",                "settings.tab.storage",   3, 2 },
-    { "diag",       "Diagnostics",            "settings.tab.diag",      3, 2 },
+    { "phone",      "Lines",                  "settings.tab.lines",     0 },
+    { "dialcodes",  "Dial codes",             "settings.tab.dialcodes", 0 },
+    { "clock",      "Timer, alarm & weather", "settings.tab.clock",     1 },
+    { "games",      "Phrase lists",           "settings.tab.games",     1 },
+    { "hunt",       "Scavenger hunt (beta)",  "settings.tab.hunt",      1 },
+    { "payphone",   "Payphone",               "settings.tab.payphone",  1 },
+    { "voip",       "VoIP",                   "settings.tab.voip",      2 },
+    { "bluetooth",  "Bluetooth",              "settings.tab.bluetooth", 2 },
+    { "home",       "Home Assistant",         "settings.tab.home",      2 },
+    { "general",    "General & Wi-Fi",        "settings.tab.general",   3 },
+    { "hardware",   "Hardware & firmware",    "settings.tab.hardware",  3 },
+    { "storage",    "Storage",                "settings.tab.storage",   3 },
+    { "diag",       "Diagnostics",            "settings.tab.diag",      3 },
 };
 #define SETTINGS_TABS_N (sizeof(SETTINGS_TABS) / sizeof(SETTINGS_TABS[0]))
 
@@ -2095,8 +2090,6 @@ static int append_feature_bar(char *buf, size_t cap, int off, const char *name, 
     return appendf(buf, cap, off, "<p class=\"hint\">%s</p></div>", note_html);
 }
 
-static bool menu_is_tabs(void) { return board_feature_get("menu_tabs") == 1; }
-
 static const char *tab_label(size_t i)
 {
     return i18n_str(SETTINGS_TABS[i].i18n_key, SETTINGS_TABS[i].label);
@@ -2108,25 +2101,6 @@ static int append_settings_tabs(char *buf, size_t cap, int off, const char *acti
 {
     size_t act = 0;
     for (size_t i = 0; i < SETTINGS_TABS_N; i++) if (strcmp(SETTINGS_TABS[i].id, active) == 0) act = i;
-    if (menu_is_tabs()) {
-        off = appendf(buf, cap, off, "<nav class=\"settings-tabs\">");
-        for (size_t g = 0; g < sizeof(ROW_GROUPS) / sizeof(ROW_GROUPS[0]); g++) {
-            size_t first = 0;
-            while (first < SETTINGS_TABS_N && SETTINGS_TABS[first].row != g) first++;
-            off = appendf(buf, cap, off, "<a class=\"tab-btn%s\" href=\"/settings?tab=%s\">%s</a>",
-                          SETTINGS_TABS[act].row == g ? " active" : "", SETTINGS_TABS[first].id, ROW_GROUPS[g]);
-        }
-        off = appendf(buf, cap, off, "</nav><nav class=\"settings-tabs sub-tabs\">");
-        for (size_t i = 0; i < SETTINGS_TABS_N; i++) {
-            if (SETTINGS_TABS[i].row != SETTINGS_TABS[act].row) continue;
-            off = appendf(buf, cap, off, "<a class=\"tab-btn%s\" href=\"/settings?tab=%s\">%s</a>",
-                          i == act ? " active" : "", SETTINGS_TABS[i].id, tab_label(i));
-        }
-        return appendf(buf, cap, off,
-            "<form method=\"POST\" action=\"/menu_style\" class=\"menu-switch\">"
-            "<input type=\"hidden\" name=\"style\" value=\"side\"><input type=\"hidden\" name=\"tab\" value=\"%s\">"
-            "<button type=\"submit\" class=\"linkbtn\">Sidebar menu</button></form></nav>", SETTINGS_TABS[act].id);
-    }
     off = appendf(buf, cap, off,
         "<div class=\"settings-layout\"><aside class=\"settings-side\">"
         "<details class=\"side-menu\" id=\"sidemenu\" open><summary>Menu: <b>%s</b></summary>", tab_label(act));
@@ -2140,29 +2114,14 @@ static int append_settings_tabs(char *buf, size_t cap, int off, const char *acti
         off = appendf(buf, cap, off, "</div>");
     }
     return appendf(buf, cap, off,
-        "<form method=\"POST\" action=\"/menu_style\" class=\"menu-switch\">"
-        "<input type=\"hidden\" name=\"style\" value=\"tabs\"><input type=\"hidden\" name=\"tab\" value=\"%s\">"
-        "<button type=\"submit\" class=\"linkbtn\">Use tabs instead</button></form></details>"
+        "</details>"
         "<script>if(matchMedia('(max-width:820px)').matches)document.getElementById('sidemenu').removeAttribute('open')</script>"
-        "</aside><div class=\"settings-body\">", SETTINGS_TABS[act].id);
+        "</aside><div class=\"settings-body\">");
 }
 
 static int append_settings_end(char *buf, size_t cap, int off)
 {
-    return menu_is_tabs() ? off : appendf(buf, cap, off, "</div></div>");
-}
-
-/* POST /menu_style -- style=side|tabs, tab = the page to go back to. */
-static esp_err_t menu_style_handler(httpd_req_t *req)
-{
-    char body[96], style[8] = {0}, tab[16] = {0}, loc[48];
-    READ_FORM_OR_RETURN(req, body);
-    form_field(body, "style", style, sizeof(style));
-    form_field(body, "tab", tab, sizeof(tab));
-    board_feature_set("menu_tabs", strcmp(style, "tabs") == 0);
-    for (char *p = tab; *p; p++) if (!isalnum((unsigned char)*p)) { *p = '\0'; break; }
-    snprintf(loc, sizeof(loc), "/settings?tab=%s", tab[0] ? tab : "general");
-    return redirect_to(req, loc);
+    return appendf(buf, cap, off, "</div></div>");
 }
 
 static void mode_set_url(char *out, size_t out_len, const char *code, int line)
@@ -8544,7 +8503,7 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
     int off = 0;
     off = append_page_head(buf, cap, 0, i18n_str("nav.settings", "Settings"), "/settings", false);
     off = appendf(buf, cap, off,
-        "</header><main class=\"settings-main%s\">", menu_is_tabs() ? "" : " with-side");
+        "</header><main class=\"settings-main with-side\">");
     off = append_settings_tabs(buf, cap, off, tab);
     if (!s_viewer_signed_in) {
         off = appendf(buf, cap, off,
@@ -14906,7 +14865,6 @@ esp_err_t webui_start(void)
         { .uri = "/voice_fx_tune",    .method = HTTP_POST, .handler = voice_fx_tune_handler },
         { .uri = "/fx_key_set",       .method = HTTP_POST, .handler = fx_key_set_handler },
         { .uri = "/alarm_quiet",      .method = HTTP_POST, .handler = alarm_quiet_handler },
-        { .uri = "/menu_style",       .method = HTTP_POST, .handler = menu_style_handler },
         { .uri = "/ring_pattern",     .method = HTTP_POST, .handler = ring_pattern_handler },        { .uri = "/board_name",      .method = HTTP_POST, .handler = board_name_handler },
         { .uri = "/language_set",    .method = HTTP_POST, .handler = language_set_handler },
         { .uri = "/icon_set",        .method = HTTP_POST, .handler = icon_set_handler },

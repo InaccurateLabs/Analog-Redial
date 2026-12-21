@@ -640,8 +640,6 @@ details.card.dg > :last-child { margin-bottom: 16px; }
 .side-link { display: block; padding: 6px 10px; border-radius: 8px; text-decoration: none; color: var(--text); font-size: 14px; border: 1px solid transparent; }
 .side-link:hover { background: var(--panel2); }
 .side-link.active { background: var(--accent-bg); border-color: var(--border); color: var(--accent); font-weight: 600; }
-.menu-switch { margin: 6px 0 0 10px; }
-.settings-tabs .menu-switch { margin: 0 0 0 auto; align-self: center; }
 button.linkbtn { background: none; border: none; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
 button.linkbtn:hover { color: var(--accent); }
 @media (min-width: 1100px) { .with-side .cards { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } }
