@@ -115,6 +115,13 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_PEER_CERT=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 
+# AES in software, not the AES peripheral (2026-12-21). The peripheral's DMA path allocates its
+# descriptors for every TLS record; with the heap nearly empty mid-download that allocation failed
+# ("esp-aes: Failed to allocate memory"), the record was rejected, and seconds later the heap was
+# corrupt (TLSF assert in the Wi-Fi task). Software AES allocates nothing per record and is fast
+# enough for the board's downloads. SHA, MPI and ECC stay in hardware.
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
+
 # Wi-Fi memory (2026-12-13): every board ran within a few KB of out-of-memory, and an audio upload's
 # incoming data grew the Wi-Fi driver's buffers by ~10 KB (to a 2.8 KB low on a bench board). Fewer
 # always-allocated RX buffers (10 -> 6: 6.4 KB back), a cap on the dynamic ones during a transfer

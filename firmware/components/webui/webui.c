@@ -2616,7 +2616,13 @@ static bool regen_tag_matches(const char *name, const char *want)
     if (storage_read_open(name, &r) != ESP_OK) return false;
     char head[384];
     size_t n = storage_read_chunk(&r, head, sizeof(head));
+    size_t size = storage_read_size(&r);
     storage_read_close(&r);
+    /* A download cut short by a restart leaves the start of the file, tag and all: the RIFF
+     * header still gives the full size, so a shorter file isn't current. */
+    if (n < 8 || memcmp(head, "RIFF", 4) != 0 ||
+        size != ((size_t)(uint8_t)head[4] | (size_t)(uint8_t)head[5] << 8 |
+                 (size_t)(uint8_t)head[6] << 16 | (size_t)(uint8_t)head[7] << 24) + 8) return false;
     size_t wl = strlen(want);
     for (size_t i = 0; i + wl < n; i++) {
         if (memcmp(head + i, want, wl) == 0 && head[i + wl] == '\0') return true;
