@@ -7486,10 +7486,12 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
         "Use a jitter buffer on network calls</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
         "</form>"
-        "<p class=\"hint\">Turn this on if calls skip every second or two (many gaps over 60 ms "
-        "above). Incoming audio is held briefly and played at an even pace, and a missing "
-        "packet is filled in instead of going silent. It adds 60 to 160 ms of delay and uses "
-        "about 2 KB of memory per line, only during a call. Applies from the next call.</p>",
+        "<p class=\"hint\">On by default. Incoming audio is held briefly and played at an even "
+        "pace, packets that arrive out of order are put back in place, and a missing one is "
+        "filled in instead of going silent. It adds 40 to 150 ms of delay, depending on how "
+        "uneven the network is, and uses about 3 KB of memory per call. It only affects calls "
+        "over the network (VoIP and board-to-board), not calls between this board's two lines. "
+        "Turning it off plays each packet the moment it arrives. Applies from the next call.</p>",
         rtp_jitter_buffer_get() ? " checked" : "");
     {
         /* Board-wide: both lines share one audio engine. */

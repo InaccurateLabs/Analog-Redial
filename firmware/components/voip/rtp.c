@@ -213,7 +213,8 @@ static bool event_tick(rtp_line_t *r, uint8_t *payload, uint8_t *evpkt)
 #define JB_HINT_OFF_KEY "jitbuf_nohint"
 static volatile bool s_jb_suggest;
 
-bool rtp_jitter_buffer_get(void) { return board_feature_get(JB_KEY) == 1; }
+/* On unless it was turned off (a board that never saved the setting gets it). */
+bool rtp_jitter_buffer_get(void) { return board_feature_get(JB_KEY) != 0; }
 
 esp_err_t rtp_jitter_buffer_set(bool on)
 {

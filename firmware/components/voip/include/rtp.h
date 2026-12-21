@@ -60,7 +60,7 @@ typedef struct {
 } rtp_stats_t;
 void rtp_stats_get(int line, rtp_stats_t *out);
 
-/* The jitter buffer setting (saved; off by default; applies from the next
+/* The jitter buffer setting (saved; on by default; applies from the next
  * call). See rtp.c. */
 bool      rtp_jitter_buffer_get(void);
 esp_err_t rtp_jitter_buffer_set(bool on);
