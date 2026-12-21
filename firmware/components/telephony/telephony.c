@@ -2893,6 +2893,23 @@ static void process_digit(int line, char ch)
         dialplan_collector_reset(&s_line[line].coll);
         st = TEL_DIALTONE;
     }
+    if (st == TEL_PLAYING && (s_line[line].coin_playing ||
+                              esp_timer_get_time() < s_line[line].coin_tail_until_us)) {
+        /* A coin's message, or the quiet after it before dial tone, is playing: a
+         * key stops it and is dialled. Someone who starts dialling as soon as the
+         * coin drops lost the first digit here (6587 went out as 587). Coins still
+         * waiting to be announced, and a number held for the coins, give way to it. */
+        player_stop_and_wait(line, 150);
+        s_line[line].coin_playing = false;
+        s_line[line].coin_q_n = 0;
+        s_line[line].coin_tail_until_us = 0;
+        s_line[line].coin_held = false;
+        s_line[line].tone_return_us = 0;
+        audio_tx_silence(line);
+        s_line[line].state = TEL_DIALTONE;
+        dialplan_collector_reset(&s_line[line].coll);
+        st = TEL_DIALTONE;
+    }
     if (st != TEL_DIALTONE && st != TEL_DIALING && st != TEL_COIN_WAIT) {
         return; /* ignore digits unless we're expecting them */
     }
