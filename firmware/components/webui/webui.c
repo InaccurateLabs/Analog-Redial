@@ -14962,6 +14962,9 @@ static bool page_too_big_now(const char *uri)
 {
     if (strncmp(uri, "/api/", 5) == 0 || strncmp(uri, "/static/", 8) == 0 ||
         strcmp(uri, "/favicon.ico") == 0) return false;
+    /* "Load anyway" on the waiting page (debugging a call): the user's choice. */
+    const char *q = strchr(uri, '?');
+    if (q && (strstr(q, "?force=1") || strstr(q, "&force=1"))) return false;
     return network_call_up() || esp_get_free_heap_size() < PAGE_MIN_FREE ||
            heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < PAGE_MIN_BLOCK;
 }
@@ -14969,15 +14972,22 @@ static bool page_too_big_now(const char *uri)
 static esp_err_t send_busy_notice(httpd_req_t *req)
 {
     bool call = network_call_up();
-    char html[760];
+    /* The same page with force=1: loads it now, for debugging a call. */
+    char uri_esc[300];
+    html_escape(req->uri, uri_esc, sizeof(uri_esc));
+    char html[1200];
     int n = snprintf(html, sizeof(html),
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         "<meta http-equiv=\"refresh\" content=\"10\"><title>Busy</title>"
         "<style>body{font:16px system-ui,sans-serif;max-width:34em;margin:3em auto;padding:0 1em}</style>"
         "<h1>One moment</h1><p>%s</p>"
         "<p>This page waits so the board keeps the memory it needs, and loads by itself as soon as "
-        "there's room. It checks again every 10 seconds.</p>",
-        call ? "A phone on this board is on a call. The page loads when it hangs up." : "This board is busy right now.");
+        "there's room. It checks again every 10 seconds. A page that was already open keeps "
+        "updating.</p>"
+        "<p><a href=\"%s%sforce=1\">Load it anyway</a> (for debugging: drawing a page during a call "
+        "can break up the call's audio)</p>",
+        call ? "A phone on this board is on a call. The page loads when it hangs up." : "This board is busy right now.",
+        uri_esc, strchr(req->uri, '?') ? "&amp;" : "?");
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
