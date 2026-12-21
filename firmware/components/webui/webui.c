@@ -15017,7 +15017,7 @@ static esp_err_t send_busy_notice(httpd_req_t *req)
         "there's room. It checks again every 10 seconds. A page that was already open keeps "
         "updating.</p>"
         "<p><a href=\"%s%sforce=1\">Load it anyway</a> (for debugging: drawing a page during a call "
-        "can break up the call's audio)</p>",
+        "can break up the call's audio, and on a busy board use up its memory and restart it)</p>",
         call ? "A phone on this board is on a call. The page loads when it hangs up." : "This board is busy right now.",
         uri_esc, strchr(req->uri, '?') ? "&amp;" : "?");
     httpd_resp_set_status(req, "503 Service Unavailable");
