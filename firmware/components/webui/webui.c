@@ -10196,7 +10196,36 @@ static esp_err_t voip_prov_line_handler(httpd_req_t *req)
         *ok = err == ESP_OK;
         s_prov_line_override[line] = false;
         if (*ok) {
+            /* A page that waits for the restart, rather than a redirect to the
+             * VoIP tab: that looked normal for the second before the board
+             * went down, and a click on it (Save name, say) was lost. */
+            char emsg[VOIP_PROV_MSG_LEN * 6];
+            html_escape(msg, emsg, sizeof(emsg));
             strlcat(msg, ". Restarting to connect...", VOIP_PROV_MSG_LEN);
+            activity_log("VoIP provisioner: %s", msg);
+            size_t cap = sizeof(emsg) + 1200;     /* the message plus the fixed text and script */
+            char *page = malloc(cap);
+            if (page) {
+                snprintf(page, cap,
+                    "<!doctype html><meta charset=\"utf-8\">"
+                    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                    "<link rel=\"stylesheet\" href=\"/static/style.css\">"
+                    "<main class=\"auth-page\"><div class=\"auth-card\"><h1>Restarting to connect</h1>"
+                    "<p>%s.</p><p class=\"hint\" id=\"w\">The board restarts with its new number. This page "
+                    "goes back to the VoIP tab when it's up again, in about 30 seconds.</p></div></main>"
+                    "<script>setTimeout(function(){var n=0,t=setInterval(function(){n++;"
+                    "fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json();})"
+                    ".then(function(s){if(s.uptime_s<300){clearInterval(t);"
+                    "location.replace('/settings?tab=voip#provline%d');}}).catch(function(){});"
+                    "if(n>60){clearInterval(t);document.getElementById('w').textContent="
+                    "'It is taking longer than usual: reload this page in a minute.';}},2000);},5000);</script>",
+                    emsg, line);
+                httpd_resp_set_type(req, "text/html");
+                httpd_resp_sendstr(req, page);
+                free(page);
+                xTaskCreate(reboot_task, "reboot", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
+                return ESP_OK;
+            }
             xTaskCreate(reboot_task, "reboot", 2048, NULL, tskIDLE_PRIORITY + 1, NULL);
         }
     } else if (strcmp(action, "release") == 0) {
