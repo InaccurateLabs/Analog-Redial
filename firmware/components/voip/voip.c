@@ -1376,6 +1376,7 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
                 rtp_set_event_pt(line, sdp_event_pt(msg));
                 if (rtp_start(line, ip, port) == ESP_OK) {
                     rtp_set_direction(line, false, true);   /* listen only until answered */
+                    rtp_set_quiet(line, true);              /* but send silence, so NAT lets the audio in */
                     L->early_media = true;
                     ESP_LOGI(TAG, "line %d: early media (%d) from %s:%u", line, code, ip, port);
                     emit(line, VOIP_EV_EARLY_MEDIA, NULL);

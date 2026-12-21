@@ -53,6 +53,10 @@ typedef struct {
     /* Hold (rtp_set_direction()): with send off the tx task keeps its pace
      * and reads the mic but sends nothing; with recv off rx drops packets. */
     volatile bool send_on, recv_on;
+    /* While not sending (early media): send silence instead of nothing, so a
+     * server behind our NAT (symmetric RTP, Asterisk's strict-RTP learning)
+     * finds where to send its announcement or ringback. */
+    volatile bool quiet;
     /* Bumped by rtp_set_remote(), so rx_task re-latches its source. */
     volatile uint32_t remote_gen;
     /* RTCP (RFC 3550 6) on the next port up, both ways: the tx task polls
@@ -119,6 +123,12 @@ void rtp_set_remote(int line, const char *remote_ip, uint16_t remote_port)
     r->rtcp_remote.sin_port = htons(remote_port + 1);
     r->remote_gen++;
     ESP_LOGI(TAG, "line %d: media now goes to %s:%u", line, remote_ip, remote_port);
+}
+
+void rtp_set_quiet(int line, bool on)
+{
+    if (line < 0 || line >= AUDIO_NUM_LINES) return;
+    s_rtp[line].quiet = on;
 }
 
 void rtp_set_direction(int line, bool send, bool recv)
@@ -410,8 +420,13 @@ static void tx_task(void *arg)
 
         /* On hold the sequence and clock still advance, as RFC 3550 expects
          * of a paused sender. */
-        if (!r->send_on) {
+        if (!r->send_on && !(r->quiet && !is_event)) {
             /* nothing sent */
+        } else if (!r->send_on) {
+            /* Early media: silence (µ-law 0), never the microphone. */
+            memset(pkt + RTP_HDR_LEN, ulaw_encode(0), SAMPLES_8K);
+            if (sendto(r->sock, pkt, RTP_HDR_LEN + SAMPLES_8K, 0,
+                       (struct sockaddr *)&r->remote, sizeof(r->remote)) >= 0) r->st.tx_pkts++;
         } else if (sendto(r->sock, out, out_len, 0,
                    (struct sockaddr *)&r->remote, sizeof(r->remote)) < 0) {
             r->st.tx_send_fail++;
@@ -669,6 +684,7 @@ esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
 
     r->sock = sock;
     r->send_on = r->recv_on = true;
+    r->quiet = false;
     /* RTCP: the next port up. A call works without it. */
     r->rtcp_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (r->rtcp_sock >= 0) {

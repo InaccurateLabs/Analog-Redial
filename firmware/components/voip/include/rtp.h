@@ -76,6 +76,10 @@ void rtp_set_remote(int line, const char *remote_ip, uint16_t remote_port);
  * or neither. rtp_start() turns both on; set it after. */
 void rtp_set_direction(int line, bool send, bool recv);
 
+/* While the direction says not to send: send silent packets anyway (early
+ * media, so a server behind NAT can find us). Cleared by rtp_start(). */
+void rtp_set_quiet(int line, bool on);
+
 /* Tear down the session on `line` (call ended). Safe if not running. */
 void rtp_stop(int line);
 
