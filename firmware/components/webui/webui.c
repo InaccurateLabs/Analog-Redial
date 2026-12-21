@@ -2673,6 +2673,24 @@ static int regen_build(regen_item_t *it, int max)
     return n;
 }
 
+/* Last resort for a clip that failed twice for lack of memory (a long clip needs one free block
+ * as big as the server's largest TLS record, ~16.6 KB): stop the web server for the one download,
+ * which frees its 16 KB stack (as the firmware update does), then start it again. The echo
+ * cancellers are already handed back for every download. Pages don't answer meanwhile; the card
+ * says so and picks up again. Not for a server error (a refused or over-long text). */
+static esp_err_t regen_try_paused(const char *text, const char *name, char *msg, size_t msg_len)
+{
+    if (!strstr(msg, "memory") && !strstr(msg, "Can't reach")) return ESP_FAIL;
+    ESP_LOGI(TAG, "spoken audio: %s: pausing the web server for more memory", name);
+    bool paused = webui_pause();
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_err_t e = voip_prov_tts(text, name, msg, msg_len);
+    if (paused) webui_resume();
+    activity_log("Spoken audio: %s %s with the web page paused for memory", name,
+                 e == ESP_OK ? "made" : "still failed");
+    return e;
+}
+
 /* The pass's list, packed while it runs: per item a 'T' (tracked) or 'F', the name and the
  * text, each NUL-terminated; a NUL ends it. About 2-3 KB, against 12 KB for the build array,
  * which is freed before the first download. */
@@ -2721,7 +2739,8 @@ static void regen_task(void *arg)
             s_regen_skipped++;
         } else if ((e = voip_prov_tts(text, name, msg, sizeof(msg))) == ESP_OK ||
                    /* A download cut short is nearly always memory for a moment: once more. */
-                   (vTaskDelay(pdMS_TO_TICKS(2000)), (e = voip_prov_tts(text, name, msg, sizeof(msg)))) == ESP_OK) {
+                   (vTaskDelay(pdMS_TO_TICKS(2000)), (e = voip_prov_tts(text, name, msg, sizeof(msg)))) == ESP_OK ||
+                   regen_try_paused(text, name, msg, sizeof(msg)) == ESP_OK) {
             s_regen_made++;
             in_a_row = 0;
             if (tracked) prompts_mark_generated(name);
@@ -2817,10 +2836,11 @@ static int append_regen_card(char *buf, size_t cap, int off)
          * this whole page every few seconds, which flashed and took memory from the download. */
         off = appendf(buf, cap, off,
             "<div class=\"statusrow\"><span class=\"label\">Working</span><span id=\"regennow\">%d of %d: %s</span></div>"
-            "<script>(function(){var e=document.getElementById('regennow');function t(){fetch('/api/tts_regen',"
+            "<script>(function(){var e=document.getElementById('regennow'),l=e.textContent;function t(){fetch('/api/tts_regen',"
             "{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){if(!j.running){"
             "location.reload();return;}"
-            "e.textContent=j.at+' of '+j.total+': '+j.now;setTimeout(t,4000);}).catch(function(){setTimeout(t,6000);});}"
+            "l=j.at+' of '+j.total+': '+j.now;e.textContent=l;setTimeout(t,4000);}).catch(function(){e.textContent=l+' (the board "
+            "paused this page to free memory for a long clip; it comes back by itself)';setTimeout(t,6000);});}"
             "setTimeout(t,4000);})();</script>",
             s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now);
     } else if (s_regen_ran) {
@@ -14973,6 +14993,13 @@ static void wd_alive_work(void *arg)
     s_wd_alive_us = esp_timer_get_time();
 }
 
+static bool wd_lines_idle(void)
+{
+    int n = board_hw_config_get().num_lines;
+    for (int l = 0; l < n; l++) if (telephony_state(l) != TEL_IDLE) return false;
+    return true;
+}
+
 static void webui_watchdog_task(void *arg)
 {
     (void)arg;
@@ -14980,7 +15007,22 @@ static void webui_watchdog_task(void *arg)
     int misses = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(WD_PERIOD_MS));
-        if (s_paused || !s_server) { misses = 0; continue; }
+        if (s_paused) { misses = 0; continue; }
+        if (!s_server) {
+            /* Not paused, yet not running: a restart after webui_pause() failed, nearly always for
+             * want of one free 16 KB block for its stack (memory fragmented by the job that paused
+             * it). Try again each period; if it still can't, restart the board once no phone is in
+             * use, which gives the memory back. */
+            if (webui_start() == ESP_OK) {
+                esp_rom_printf("webui watchdog: web server started again\n");
+                misses = 0;
+            } else if (++misses >= WD_MISSES && wd_lines_idle()) {
+                esp_rom_printf("webui watchdog: web server can't start again (memory) -- restarting\n");
+                s_wd_mark = WD_MARK;
+                esp_restart();
+            }
+            continue;
+        }
         int64_t asked = esp_timer_get_time();
         httpd_queue_work(s_server, wd_alive_work, NULL);
         vTaskDelay(pdMS_TO_TICKS(WD_WAIT_MS));
@@ -15032,6 +15074,14 @@ bool webui_pause(void)
 bool webui_resume(void)
 {
     esp_err_t err = s_server ? ESP_OK : webui_start();
+    /* Memory freed by the job may still be on its way back (a task's stack goes at the idle
+     * task's next pass): a few quick tries, then the watchdog keeps trying (see above). */
+    for (int i = 0; err != ESP_OK && i < 5; i++) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        err = webui_start();
+    }
+    if (err != ESP_OK) ESP_LOGW(TAG, "resume: the web server didn't start (%s); the watchdog will retry",
+                                esp_err_to_name(err));
     s_paused = false;
     return err == ESP_OK;
 }
