@@ -34,7 +34,7 @@ static const char *TAG = "rtp";
 
 /* Temporary diagnostic: log why RTP sends fail (errno, free memory, Wi-Fi
  * signal) and a summary at the end of each call. Set to 0 to remove it. */
-#define RTP_SEND_DIAG  1
+#define RTP_SEND_DIAG  0
 /* RFC 4733 digits (see rtp_send_event()): each one is EV_ACTIVE_TICKS event
  * packets (100 ms), EV_END_TICKS end packets, then EV_GAP_TICKS of plain
  * audio so back-to-back digits stay distinct. One tick = one 20 ms packet. */
