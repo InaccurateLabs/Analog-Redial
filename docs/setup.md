@@ -285,6 +285,9 @@ has the board check GitHub itself once a night, at the hour you pick (2:00 am
 unless changed), and install a newer release for its board type the same way,
 while the phones are idle. **Check and update now** does it at once; the page
 may not answer for a minute while it checks. It's off unless you turn it on.
+While the board downloads an update itself, its pages show an "Updating the
+firmware" notice with how far it has got, and reload by themselves; the board
+needs its memory for the download.
 
 **Stable or beta.** **Update channel** in the same card is **Stable** unless you
 change it. **Beta** also gets test releases (versions like `v1.6.0-beta.2`)
