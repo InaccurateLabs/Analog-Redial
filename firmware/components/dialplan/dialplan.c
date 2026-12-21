@@ -118,6 +118,10 @@ static const entry_t TABLE[] = {
      * Wi-Fi network for setup. Saved networks are kept. */
     { "888", ACT_WIFI_SETUP, 0, 0,
       "Wi-Fi setup: restart as the setup network (like holding BOOT)", true },
+    /* 744 spells SIG. Beeps twice a second, higher for a stronger Wi-Fi
+     * signal: move or turn the board and listen for the best spot. */
+    { "744", ACT_WIFI_METER, 0, 0,
+      "Wi-Fi signal meter: beeps rise in pitch as the signal gets stronger; hang up to stop", true },
 };
 #define TABLE_N (sizeof(TABLE) / sizeof(TABLE[0]))
 
@@ -901,7 +905,8 @@ static dialplan_group_t group_for(dialplan_action_kind_t k)
     case ACT_WEATHER:
     case ACT_CALLBACK:        return DIALPLAN_GROUP_CLIPS;
     case ACT_SET_MODE:
-    case ACT_WIFI_SETUP:      return DIALPLAN_GROUP_SETTINGS;
+    case ACT_WIFI_SETUP:
+    case ACT_WIFI_METER:      return DIALPLAN_GROUP_SETTINGS;
     default:                  return DIALPLAN_GROUP_MESSAGES;   /* operator, record, greeting */
     }
 }

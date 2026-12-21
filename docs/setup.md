@@ -79,6 +79,7 @@ defaults:
 | **899** | Record this line's answering-machine greeting |
 | **811** | Ring back: hang up, and two seconds later the phone rings (up to four times). For testing the bell, or calling someone to the phone |
 | **888** | Wi-Fi setup: the board restarts as its own Wi-Fi network, the same as holding BOOT for 3 seconds ([§8](#8-the-boot-button-rescue-and-reset)). Refused while the other line is in use |
+| **744** | Wi-Fi signal meter (SIG): short beeps twice a second, higher in pitch for a stronger signal. Move or turn the board and listen for the highest beep; give it a second or two after each move. A low buzz means it isn't on Wi-Fi. Hang up, or dial any key, to stop |
 | A phrase list's code | The list's next phrase (Settings → Phrase lists): in order, or at random |
 | The scavenger hunt's numbers | While a hunt is on, 0 and each clue's number play its clues (Settings → Scavenger hunt, [Scavenger hunt](scavenger-hunt.md)) |
 

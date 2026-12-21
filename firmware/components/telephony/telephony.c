@@ -259,6 +259,9 @@ typedef struct {
     int64_t              rep_until_us;
     char                 rep_clip[STORAGE_MAX_NAME];
     bool                 wifi_setup;       /* 888 was dialled: restart into Wi-Fi setup when its message ends */
+    bool                 sig_meter;        /* 744: beeping the Wi-Fi signal (TEL_PLAYING) */
+    int64_t              sig_next_us;      /* its next beep */
+    int64_t              sig_end_us;       /* when it gives up and returns to dial tone */
 } line_t;
 
 static line_t        s_line[NLINES];
@@ -449,6 +452,7 @@ static void enter_idle(int line)
     s_line[line].call_fx = FX_NORMAL;
     s_line[line].bt_music_pass = false;
     s_line[line].seq = NULL;
+    s_line[line].sig_meter = false;
     s_line[line].timer_n = 0;
     s_line[line].msg_active = false;
     s_line[line].timer_announce = false;
@@ -2145,6 +2149,29 @@ static void wifi_setup_go(int line)
     esp_restart();
 }
 
+/* ---- 744: Wi-Fi signal meter ----
+ * A short beep twice a second whose pitch follows the signal: 300 Hz at
+ * -90 dBm up to 1500 Hz at -40 dBm and above (24 Hz per dB, so a 3 dB
+ * change is easy to hear). Not connected: a low double buzz. The radio's
+ * own reading is averaged, so it settles a second or two after a move.
+ * Costs no RAM beyond three fields per line; the beep reuses the DTMF burst. */
+#define SIG_METER_PERIOD_US 500000
+#define SIG_METER_BEEP_MS   120
+#define SIG_METER_MAX_US    (10LL * 60 * 1000000)   /* back to dial tone after 10 minutes */
+
+static void sig_meter_beep(int line)
+{
+    int rssi = wifi_rssi();
+    if (rssi >= 0) {   /* not connected */
+        audio_tx_burst(line, 150.0f, 160.0f, 0.5f, 300);
+        return;
+    }
+    if (rssi < -90) rssi = -90;
+    if (rssi > -40) rssi = -40;
+    float hz = 300.0f + (float)(rssi + 90) * 24.0f;
+    audio_tx_burst(line, hz, 0.0f, 0.5f, SIG_METER_BEEP_MS);
+}
+
 static void handle_action(int line, const dialplan_action_t *a)
 {
     /* Every code, before it runs: Home Assistant automations key on the
@@ -2401,6 +2428,15 @@ static void handle_action(int line, const dialplan_action_t *a)
             break;
         }
 
+        case ACT_WIFI_METER:
+            audio_tx_silence(line);
+            s_line[line].sig_meter = true;
+            s_line[line].sig_next_us = esp_timer_get_time() + 500000;   /* a moment of quiet first */
+            s_line[line].sig_end_us = esp_timer_get_time() + SIG_METER_MAX_US;
+            s_line[line].state = TEL_PLAYING;
+            activity_log("Line %d: Wi-Fi signal meter (%d dBm)", line, wifi_rssi());
+            break;
+
         case ACT_PHRASE: {
             char clip[STORAGE_MAX_NAME];
             if (phrases_next(a->arg, clip, sizeof(clip)) && play_clip_any_ext(line, clip) == ESP_OK) {
@@ -2466,6 +2502,14 @@ static void process_digit(int line, char ch)
         return;
     }
     if (st == TEL_PLAYING && (s_line[line].hq_next || s_line[line].hq_stage == 4)) return;   /* the hunt goes on in this call */
+    if (st == TEL_PLAYING && s_line[line].sig_meter) {
+        /* Any key stops the signal meter and is dialled as usual. */
+        s_line[line].sig_meter = false;
+        audio_tx_silence(line);
+        s_line[line].state = TEL_DIALTONE;
+        dialplan_collector_reset(&s_line[line].coll);
+        st = TEL_DIALTONE;
+    }
     if (st == TEL_PLAYING && s_line[line].rep_stage) {
         /* A hunt clue is playing or just ended: 2 plays it again; anything
          * else stops it and is dialled as usual. */
@@ -3022,6 +3066,18 @@ static void fsm_task(void *arg)
                            now - s_line[line].bt_music_seen_us > 5000000) {
                     activity_log("Line %d: the music stopped: dial tone", line);
                     enter_dialtone(line);
+                }
+            }
+            /* 744: the next Wi-Fi signal beep. */
+            if (s_line[line].sig_meter) {
+                if (s_line[line].state != TEL_PLAYING) {
+                    s_line[line].sig_meter = false;
+                } else if (now >= s_line[line].sig_end_us) {
+                    s_line[line].sig_meter = false;
+                    enter_dialtone(line);
+                } else if (now >= s_line[line].sig_next_us) {
+                    sig_meter_beep(line);
+                    s_line[line].sig_next_us = now + SIG_METER_PERIOD_US;
                 }
             }
             /* Reading digits aloud: start the next clip when its pause is up. */

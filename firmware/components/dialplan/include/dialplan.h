@@ -41,6 +41,7 @@ typedef enum {
     ACT_WIFI_SETUP,     /* dial 888: restart into the Wi-Fi setup network, like holding BOOT */
     ACT_PHRASE,         /* arg = phrase list (phrases.h): plays its next phrase */
     ACT_HUNT,           /* arg = scavenger-hunt clue index (hunt.h) */
+    ACT_WIFI_METER,     /* dial 744 (SIG): beeps whose pitch follows the Wi-Fi signal, until hang-up */
 } dialplan_action_kind_t;
 
 typedef enum {
