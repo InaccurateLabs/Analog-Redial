@@ -14940,25 +14940,35 @@ static esp_err_t send_update_notice(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* Too little memory to build a page (a call on a busy board leaves 15-25 KB; a full Settings page
- * needs about that much on its own, and drawing one during a call took a board to 12 bytes free):
- * a small page built on the stack that reloads itself, until there's room. JSON, static files and
- * the favicon still answer; they're small. */
+/* A full page waits, as a small page built on the stack that reloads itself, while a network call
+ * is up or memory is short. A call on a busy board leaves 15-25 KB, and a Settings page costs more
+ * than that while it's drawn: one drawn during a call took a payphone to 1.6 KB free, lost 10 % of
+ * the call's audio and took 15 s to arrive. Free memory checked when the request comes in can't
+ * see that coming, so a call alone is enough. JSON, static files and the favicon still answer. */
 #define PAGE_MIN_FREE   (28 * 1024)
 #define PAGE_MIN_BLOCK  (12 * 1024)
+
+static bool network_call_up(void)
+{
+    for (int l = 0; l < AUDIO_NUM_LINES; l++) {
+        rtp_stats_t rs;
+        rtp_stats_get(l, &rs);
+        if (rs.active) return true;
+    }
+    return false;
+}
 
 static bool page_too_big_now(const char *uri)
 {
     if (strncmp(uri, "/api/", 5) == 0 || strncmp(uri, "/static/", 8) == 0 ||
         strcmp(uri, "/favicon.ico") == 0) return false;
-    return esp_get_free_heap_size() < PAGE_MIN_FREE ||
+    return network_call_up() || esp_get_free_heap_size() < PAGE_MIN_FREE ||
            heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < PAGE_MIN_BLOCK;
 }
 
 static esp_err_t send_busy_notice(httpd_req_t *req)
 {
-    bool call = false;
-    for (int l = 0; l < AUDIO_NUM_LINES; l++) if (telephony_state(l) != TEL_IDLE) call = true;
+    bool call = network_call_up();
     char html[760];
     int n = snprintf(html, sizeof(html),
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -14967,7 +14977,7 @@ static esp_err_t send_busy_notice(httpd_req_t *req)
         "<h1>One moment</h1><p>%s</p>"
         "<p>This page waits so the board keeps the memory it needs, and loads by itself as soon as "
         "there's room. It checks again every 10 seconds.</p>",
-        call ? "A phone on this board is in use." : "This board is busy right now.");
+        call ? "A phone on this board is on a call. The page loads when it hangs up." : "This board is busy right now.");
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
