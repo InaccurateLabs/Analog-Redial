@@ -48,6 +48,15 @@ const char *autoupdate_status(void);
 /* True while a check or install is running. */
 bool        autoupdate_busy(void);
 
+/* True while the board itself is reading the release list or downloading an
+ * image from GitHub (not a web upload). The web page then serves a small
+ * "updating" notice instead of pages, so the download keeps the memory its
+ * secure connection needs: each reconnect makes a new TLS handshake, and a
+ * page build in the middle starved it. Fills the version being installed
+ * ("" while reading the release list) and how far the download is, 0-100.
+ * Either pointer may be NULL. */
+bool        autoupdate_downloading(char *version, size_t version_len, int *percent);
+
 /* The update boot. A secure download needs one ~17 KB block of memory, which a
  * board running everything usually can't spare. Then the check first hands back
  * the echo cancellers' buffers, then pauses the web server (its 16 KB task stack

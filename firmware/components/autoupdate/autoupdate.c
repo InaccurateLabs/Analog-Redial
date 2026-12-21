@@ -50,6 +50,9 @@ volatile uint32_t g_autoupdate_progress;
 static autoupdate_cfg_t s_cfg = { .enabled = false, .hour = 2 };
 static char             s_status[360];
 static volatile bool    s_busy;
+static volatile bool    s_dl;                 /* autoupdate_downloading() */
+static char             s_dl_ver[24];
+static volatile uint32_t s_dl_got, s_dl_size;
 static volatile bool    s_now;
 static volatile bool    s_slot_taken;
 static TaskHandle_t     s_task;
@@ -90,6 +93,14 @@ void autoupdate_release_slot(void) { s_slot_taken = false; }
 autoupdate_cfg_t autoupdate_get(void) { return s_cfg; }
 const char *autoupdate_status(void) { return s_status; }
 bool autoupdate_busy(void) { return s_busy; }
+
+bool autoupdate_downloading(char *version, size_t version_len, int *percent)
+{
+    if (!s_dl) return false;
+    if (version && version_len) snprintf(version, version_len, "%s", s_dl_ver);
+    if (percent) *percent = s_dl_size ? (int)((uint64_t)s_dl_got * 100 / s_dl_size) : 0;
+    return true;
+}
 
 static void set_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void set_status(const char *fmt, ...)
@@ -408,6 +419,7 @@ static const char *install(const release_t *rel)
                     id_scan(&scan, chunk, (size_t)n);
                     if (esp_ota_write(oh, chunk, (size_t)n) != ESP_OK) { err = "writing to flash failed"; break; }
                     total += (uint32_t)n;
+                    s_dl_got = total;
                     g_autoupdate_progress++;
                 } else if (esp_http_client_is_complete_data_received(c) || ++quiet > 6) {
                     break;   /* a timed-out read (n < 0) gets a few more tries before the piece is redone */
@@ -553,6 +565,9 @@ static bool run_once(bool manual)
 
     bool finished = true;
     release_t rel;
+    s_dl_ver[0] = '\0';
+    s_dl_got = s_dl_size = 0;
+    s_dl = true;   /* pages wait while the board talks to GitHub */
     int rc = fetch_manifest(AUTOUPDATE_MANIFEST_URL, &rel, false);
     /* Beta channel: a newer test release replaces it. No beta.json, or a
      * failed read, leaves the stable one: a beta board never stops updating. */
@@ -573,7 +588,10 @@ static bool run_once(bool manual)
         set_status("%s is out, but not for this board (%s)", rel.version, BOARD_IMAGE_ID);
     } else {
         set_status("installing %s over %s...", rel.version, app->version);
+        snprintf(s_dl_ver, sizeof(s_dl_ver), "%s", rel.version);
+        s_dl_size = rel.size;
         const char *err = install(&rel);
+        s_dl = false;
         if (err) {
             set_status("%s failed: %s", rel.version, err);
             finished = false;
@@ -585,6 +603,7 @@ static bool run_once(bool manual)
             esp_restart();
         }
     }
+    s_dl = false;
     autoupdate_release_slot();
     if (web_paused) web_resume_or_restart();
     if (aec_freed) aec_restore_buffers();

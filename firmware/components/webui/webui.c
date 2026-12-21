@@ -681,6 +681,19 @@ static cJSON *build_status_json(void)
 
 static esp_err_t status_json_handler(httpd_req_t *req)
 {
+    /* During the board's own update download, one status every 10 s at most:
+     * the JSON is built from many small allocations. */
+    if (autoupdate_downloading(NULL, 0, NULL)) {
+        static int64_t last_us;
+        int64_t now = esp_timer_get_time();
+        if (last_us && now - last_us < 10LL * 1000000) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            httpd_resp_set_type(req, "text/plain");
+            httpd_resp_set_hdr(req, "Retry-After", "10");
+            return httpd_resp_sendstr(req, "updating");
+        }
+        last_us = now;
+    }
     cJSON *root = build_status_json();
     char *text = cJSON_PrintUnformatted(root);
     httpd_resp_set_type(req, "application/json");
@@ -14526,8 +14539,39 @@ static esp_err_t send_stream_notice(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* While the board downloads an update itself (autoupdate_downloading()), pages
+ * wait: building one takes a large buffer, and a TLS reconnect in the middle of
+ * the download then can't get the memory for its handshake (seen 2026-12-20:
+ * a page reloaded every 10 s failed a download at 98 percent). This notice is
+ * built on the stack and reloads itself every 30 s. */
+static esp_err_t send_update_notice(httpd_req_t *req)
+{
+    char ver[24] = "";
+    int pct = 0;
+    autoupdate_downloading(ver, sizeof(ver), &pct);
+    char what[64];
+    if (ver[0]) snprintf(what, sizeof(what), "Downloading %s: %d percent.", ver, pct);
+    else snprintf(what, sizeof(what), "Checking GitHub for a new release.");
+    char html[900];
+    int n = snprintf(html, sizeof(html),
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<meta http-equiv=\"refresh\" content=\"30\"><title>Updating</title>"
+        "<style>body{font:16px system-ui,sans-serif;max-width:34em;margin:3em auto;padding:0 1em}</style>"
+        "<h1>Updating the firmware</h1><p>%s</p>"
+        "<p>The web page waits while the board downloads, so the download has the memory it needs. "
+        "This page checks again every 30 seconds. When the download is done the board restarts into "
+        "the new version, which takes about a minute.</p>", what);
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Retry-After", "30");
+    httpd_resp_send(req, html, n < (int)sizeof(html) ? n : (int)sizeof(html) - 1);
+    return ESP_OK;
+}
+
 static esp_err_t get_guard(httpd_req_t *req)
 {
+    if (autoupdate_downloading(NULL, 0, NULL)) return send_update_notice(req);
     if (livestream_busy()) return send_stream_notice(req);
     esp_err_t (*real)(httpd_req_t *) = (esp_err_t (*)(httpd_req_t *))req->user_ctx;
     return real(req);
@@ -14542,6 +14586,7 @@ static bool get_ok_while_streaming(const char *uri)
 
 static esp_err_t post_guard(httpd_req_t *req)
 {
+    if (autoupdate_downloading(NULL, 0, NULL)) return send_update_notice(req);
     if (strcmp(req->uri, "/livestream") != 0 && livestream_busy()) return send_stream_notice(req);
     if (!same_origin(req)) {
         char origin[64] = "";
