@@ -10845,10 +10845,10 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
 {
     coinboard_cfg_t b = coinboard_cfg();
     off = appendf(buf, cap, off,
-        "<div class=\"card wide\" id=\"cbbring\"><h2>Coin board bring-up</h2>" LIVE_BOX("cb", "Update automatically")
-        "<p class=\"hint\">For a newly built coin board: work down the steps in order and fix each "
+        "<div class=\"card wide\" id=\"cbbring\"><h2>Coin Return board bring-up</h2>" LIVE_BOX("cb", "Update automatically")
+        "<p class=\"hint\">For a newly built Coin Return board: work down the steps in order and fix each "
         "one before going on. Start with <b>J14 off</b> and <b>no coin relay</b> connected. "
-        "Step 1 works without ticking \"A coin board is connected\"; the rest need it. "
+        "Step 1 works without ticking \"A Coin Return board is connected\"; the rest need it. "
         "<span class=\"warn-text\">From step 4 on the board makes high voltage: read the "
         "<a href=\"https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md"
         "#safety-first-high-voltage\" target=\"_blank\" rel=\"noopener\">safety notes</a> first.</span></p>"
@@ -10863,13 +10863,13 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "(the cause of most odd behaviour)</summary>"
         "<p class=\"hint\">U1 and U4 run from <b>VIO</b>, the 3.3 V on pin 4 of the cable, and share its "
         "ground. A marginal VIO or GND wire still lets them answer on I2C, so a good Check in step 1 "
-        "proves nothing. Measure <b>VIO to GND at the coin board's J6 (or J1) pins 4 and 1</b> while the HV "
+        "proves nothing. Measure <b>VIO to GND at the Coin Return board's J6 (or J1) pins 4 and 1</b> while the HV "
         "test runs: it should stay above 3.0 V and within 0.1 V of the main board's J11 pins 4 and 1. "
         "With the board unpowered, each of the five wires should read under 1 &Omega; end to end.</p>"
         "<table class=\"table\"><tr><th>What you see</th><th>Likely cause</th></tr>"
-        "<tr><td>The log keeps saying \"coin board stopped answering\" then \"answering\"; the I2C error "
+        "<tr><td>The log keeps saying \"Coin Return board stopped answering\" then \"answering\"; the I2C error "
         "count climbs</td><td>VIO or GND open or intermittent at a crimp or the JST</td></tr>"
-        "<tr><td>\"The coin board lost power\" or \"lost its settings\" when K1 clicks (Return) or when "
+        "<tr><td>\"The Coin Return board lost power\" or \"lost its settings\" when K1 clicks (Return) or when "
         "stage 1 starts</td><td>The supply sags under load: a thin or poorly crimped VIO, GND or 5 V wire, "
         "or a weak 3.3 V source on the main board</td></tr>"
         "<tr><td>The EN_HV LED blinks and goes out, and the HV test ends early</td><td>U1 reset, "
@@ -10885,7 +10885,7 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "<tr><td>0. 3.3 V and ground</td><td>Nothing to do: the card watches the I2C error count while it "
         "is open. Run the other steps with it open, and measure VIO as above during step 4.</td>"
         "<td id=\"cbr0\">-</td></tr>"
-        "<tr><td>1. On the bus</td><td>Connect the cable (J11 to the coin board's J6 or J1). "
+        "<tr><td>1. On the bus</td><td>Connect the cable (J11 to the Coin Return board's J6 or J1). "
         "<button type=\"button\" id=\"cbprobe\">Check</button></td><td id=\"cbr1\">"
         "<span class=\"chip\">not checked</span></td></tr>"
         "<tr><td>2. Stage 1 output, off</td><td>Nothing to do. U4's AIN0 reads stage 1's output (the "
@@ -10918,13 +10918,13 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "<tr><td>7. The coin relay</td><td>Connect the relay to J2 and fit J14 + J9 (60 V) to start. "
         "Collect and Return with the buttons in step 5 and watch the coin flap; the plot below shows the "
         "coil current. If it moves the wrong way, tick \"Collect and return are the wrong way round\" on the "
-        "Settings pane's Coin board card. If it doesn't move all the way, go up a voltage before making the "
+        "Settings pane's Coin Return board card. If it doesn't move all the way, go up a voltage before making the "
         "pulse longer: the first phone's relay needed 87 V (J14 + J7) with its levers attached, at 100 ms. "
         "A relay that switches itself off leaves its flap down after a fire and draws no current until a coin "
         "pushes it back up, so drop a coin (or lift the flap) between tests.</td><td>you judge it</td></tr>"
         "</table><div id=\"cbft\"></div></div>",
-        b.enabled ? "" : "<p class=\"hint warn-text\">\"A coin board is connected\" isn't ticked "
-        "on the Settings tab's Coin board card: only step 1 runs until it is.</p>",
+        b.enabled ? "" : "<p class=\"hint warn-text\">\"A Coin Return board is connected\" isn't ticked "
+        "on the Settings tab's Coin Return board card: only step 1 runs until it is.</p>",
         b.auto_relay ? "" : " checked", CF_HVTEST_MS / 1000, (unsigned)b.pulse_ms);
     return appendf(buf, cap, off,
         "<script>(function(){var $=function(i){return document.getElementById(i);};"
@@ -10984,7 +10984,7 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "var lastHv=-1,fall=0,e0=null;"
         "function tick(f){if(!f&&(document.hidden||!cbOn()))return;fetch('/api/payphone').then(function(r){return r.json();})"
         ".then(function(j){var d=j.board;if(!d)return;"
-        "var bus=function(){return !d.sda||!d.scl?'<br>I2C lines at the main board: SDA '+(d.sda?'high':'LOW')+', SCL '+(d.scl?'high':'LOW')+'. A line held LOW means something on the coin board or its cable is pulling it down: unplug the cable at J11 and see if it goes high.':'<br>Both I2C lines are idle (high), so nothing is answering: check VIO, GND, SDA and SCL at the JST.';};"
+        "var bus=function(){return !d.sda||!d.scl?'<br>I2C lines at the main board: SDA '+(d.sda?'high':'LOW')+', SCL '+(d.scl?'high':'LOW')+'. A line held LOW means something on the Coin Return board or its cable is pulling it down: unplug the cable at J11 and see if it goes high.':'<br>Both I2C lines are idle (high), so nothing is answering: check VIO, GND, SDA and SCL at the JST.';};"
         "if(!d.enabled)$('cbr0').innerHTML=chip('','not enabled');else if(!d.io_ok)$('cbr0').innerHTML=chip('fail','not answering')+bus();"
         "if(!d.enabled||!d.io_ok){['cbr2','cbr3','cbr4','cbr5','cbr6'].forEach(function(i){"
         "$(i).innerHTML=chip('',d.enabled?'board not answering':'not enabled');});return;}"
@@ -11042,7 +11042,7 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
         "only a case); what's inside does. <a href=\"https://telesfor.org/payphones/doku.php?id=smart\" "
         "target=\"_blank\" rel=\"noopener\">telesfor.org's payphone wiki</a> helps identify a phone.</p>"
         "<form method=\"POST\" action=\"/payphone_type\" class=\"settings-form\" onsubmit=\"var e=this.elements.cb;"
-        "if(e&&e.checked&&!%s&&!confirm('The coin board makes up to 119 V DC and can injure or kill. Only enable it "
+        "if(e&&e.checked&&!%s&&!confirm('The Coin Return board makes up to 119 V DC and can injure or kill. Only enable it "
         "if you have experience with high-voltage electronics and have read the safety documentation. Enable it?'))"
         "return false;return true\">"
         "<label>1. Housing <select name=\"housing\" id=\"pph\"><option value=\"0\">choose&hellip;</option>",
@@ -11056,9 +11056,9 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
         "</select></label><p class=\"hint\" id=\"pphab\"></p>"
         "<label>2. What handles the coins <select name=\"inside\" id=\"ppi\"></select></label>"
         "<p class=\"hint\" id=\"ppiab\"></p>"
-        "<label id=\"ppcb\"><input type=\"checkbox\" name=\"cb\" value=\"1\"%s> A coin board is installed "
+        "<label id=\"ppcb\"><input type=\"checkbox\" name=\"cb\" value=\"1\"%s> A Coin Return board (coins and relay) is installed "
         "(<a href=\"https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md\" "
-        "target=\"_blank\" rel=\"noopener\">the coin board</a>)</label>"
+        "target=\"_blank\" rel=\"noopener\">the Coin Return board</a>)</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Use these settings</button></div></form>",
         b.enabled ? " checked" : "");
 
@@ -11073,7 +11073,7 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
         html_escape(in->relay, e2, sizeof(e2));
         off = appendf(buf, cap, off, "<tr><td>Coins</td><td>%s</td></tr><tr><td>Coin relay</td><td>%s</td></tr>", e1, e2);
         if (in->coinboard || in->board_optional)
-            off = appendf(buf, cap, off, "<tr><td>Coin board</td><td>%s: %s</td></tr>",
+            off = appendf(buf, cap, off, "<tr><td>Coin Return board</td><td>%s: %s</td></tr>",
                           in->coinboard ? "needed" : "optional",
                           b.enabled ? "<span class=\"chip pass\">installed</span> (live readings and tests on the "
                                       "<a href=\"/settings?tab=payphone&amp;sub=bringup\">Bring-up</a> pane)"
@@ -11091,7 +11091,7 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
         if (in->tone_detect >= 0)
             off = appendf(buf, cap, off, "<tr><td>Set by this choice</td><td>coin tones %s, coin required %s%s</td></tr>",
                           in->tone_detect ? "on" : "off", in->coin_required ? "on" : "off",
-                          k ? (k->swap >= 0 ? ", and the coin board's pulse and swap as measured" : ", and the coin board's pulse as measured") : "");
+                          k ? (k->swap >= 0 ? ", and the Coin Return board's pulse and swap as measured" : ", and the Coin Return board's pulse as measured") : "");
         if (in->tested)
             off = appendf(buf, cap, off, "<tr><td>Status</td><td><span class=\"chip pass\">tested</span> on one "
                           "phone (the GTE / Quadrum style set); other phones haven't been tried</td></tr>");
@@ -11145,7 +11145,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
     off = append_feature_bar(buf, cap, off, "Payphone", c.enabled, "/payphone_enable",
         "<b>Experimental.</b> For a phone in a payphone: asks for a coin before a call, plays a "
         "message after each coin, keeps a coin count, and can hear the coin tones an older payphone "
-        "sends. With the coin board it reads the phone's coin switches and collects or returns the "
+        "sends. With the Coin Return board it reads the phone's coin switches and collects or returns the "
         "coins; that has been tested on one payphone so far. Turning it off keeps the settings below.");
     if (!c.enabled) return off;
 
@@ -11173,12 +11173,17 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         bool manual = !pp_inside_info(c.inside) || c.inside == PP_INSIDE_MANUAL;
         if (!all && !manual && !coinboard_cfg().enabled) show &= (uint8_t)~PP_CARD_BOARD;
         static const char *const CARD_NAMES[] = { "Coin required", "Message after a coin", "Coin tones",
-                                                  "Coin sounds", "What happens to the coins", "Coin board" };
+                                                  "Coin sounds", "What happens to the coins", "Coin Return board" };
+        /* One line across the whole grid: as a grid item of its own it took a card's
+         * place and left a gap beside the cards. */
         if (show != PP_CARD_ALL) {
-            off = appendf(buf, cap, off, "<p class=\"hint\">Hidden for this phone type: ");
+            off = appendf(buf, cap, off, "<p class=\"hint\" style=\"grid-column:1/-1;margin:0\">Hidden for this phone type: ");
             for (int i = 0, n = 0; i < 6; i++)
                 if (!(show & (1u << i))) off = appendf(buf, cap, off, "%s%s", n++ ? ", " : "", CARD_NAMES[i]);
             off = appendf(buf, cap, off, ". <a href=\"/settings?tab=payphone&amp;sub=all\">Show all settings</a></p>");
+        } else if (all) {
+            off = appendf(buf, cap, off, "<p class=\"hint\" style=\"grid-column:1/-1;margin:0\">Showing every "
+                          "setting. <a href=\"/settings?tab=payphone\">Show only this phone's</a></p>");
         }
     }
     if (show & PP_CARD_REQUIRED) {
@@ -11318,7 +11323,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "goes down, held coins are collected if a call was answered, and otherwise returned or collected "
         "as chosen above: a wrong number, no answer or a busy line is not an answered call, and nor are the "
         "board's own codes, like 314 (the middle choice charges for those, unless the code is ticked Free). A coin dropped "
-        "with the handset down is always returned at once. Whether the coin board really fires its relay "
+        "with the handset down is always returned at once. Whether the Coin Return board really fires its relay "
         "is Bench test mode on the Bring-up pane: with that on, this only "
         "decides what the log says.</p></div>",
         c.coin_mode == PAYPHONE_COINS_ON_ANSWER ? " selected" : "",
@@ -11338,7 +11343,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "<label>Method <select name=\"relay_method\">"
         "<option value=\"0\"%s>None</option>"
         "<option value=\"1\"%s>Green box tones</option>"
-        "<option value=\"2\"%s>Coin board</option>"
+        "<option value=\"2\"%s>Coin Return board</option>"
         "<option value=\"3\"%s>Both (tones + board)</option>"
         "</select></label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
@@ -11348,12 +11353,12 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "<b>Green box tones:</b> sends 2200+2600 Hz tone bursts down the phone line. "
         "Works with older phones (~1950s&ndash;1980s) whose totalizer has an intact tone decoder. "
         "No extra hardware &mdash; just tip and ring. One burst = collect, two = return.<br>"
-        "<b>Coin board:</b> fires the coin relay electrically over I2C. Works with any phone. "
-        "Requires the coin board connected to J11.<br>"
-        "<b>Both:</b> sends green box tones and fires the coin board.</p>"
+        "<b>Coin Return board:</b> fires the coin relay electrically over I2C. Works with any phone. "
+        "Requires the Coin Return board connected to J11.<br>"
+        "<b>Both:</b> sends green box tones and fires the Coin Return board.</p>"
         "<p class=\"hint\"><b>Which phones use which method?</b> "
         "Three-slot phones (WE 233G) and early single-slot phones respond to green box tones. "
-        "ACTS-era single-slot phones (WE 1D, 1D2) need the coin board for DC voltage control; "
+        "ACTS-era single-slot phones (WE 1D, 1D2) need the Coin Return board for DC voltage control; "
         "try &ldquo;Both&rdquo; to see if the phone also responds to tones. "
         "COCOT phones (Protel, Elcotel) need their controller bypassed. "
         "A phone with no coin mechanism needs &ldquo;None.&rdquo;</p>"
@@ -11367,8 +11372,8 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
     if (show & PP_CARD_BOARD) {
         coinboard_cfg_t b = coinboard_cfg();
         off = appendf(buf, cap, off,
-            "<div class=\"card\"><h2>Coin board</h2>"
-            "<p class=\"warn-text\"><b>Danger, high voltage:</b> the coin board makes up to 119 V DC "
+            "<div class=\"card\"><h2>Coin Return board</h2>"
+            "<p class=\"warn-text\"><b>Danger, high voltage:</b> the Coin Return board makes up to 119 V DC "
             "and can injure or kill. Only use it if you have experience with high-voltage "
             "electronics, and read the <a href=\"https://github.com/InaccurateLabs/Coin-Return/blob/main/"
             "docs/hardware-coin-board.md#safety-first-high-voltage\" target=\"_blank\" "
@@ -11378,11 +11383,11 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
             "through a new board, and a phone it hasn't met, step by step.</p>"
             "<form method=\"POST\" action=\"/coinboard_set\" class=\"settings-form\" "
             "onsubmit=\"var e=this.elements.enabled;if(e&&e.checked&&!%s)return confirm("
-            "'The coin board makes up to 119 V DC and can injure or kill. Only enable it if you "
+            "'The Coin Return board makes up to 119 V DC and can injure or kill. Only enable it if you "
             "have experience with high-voltage electronics and have read the safety "
             "documentation. Enable it?');return true\">"
             "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s> "
-            "A coin board is connected</label>",
+            "A Coin Return board is connected</label>",
             b.enabled ? "true" : "false", b.enabled ? " checked" : "");
         if (nlines > 1) {
             off = appendf(buf, cap, off,
@@ -11607,7 +11612,7 @@ static esp_err_t payphone_type_handler(httpd_req_t *req)
             b.pulse_ms = k->pulse_ms;
         }
         coinboard_cfg_set(&b);
-        if (b.enabled != was) activity_log("Coin board %s", b.enabled ? "enabled" : "disabled");
+        if (b.enabled != was) activity_log("Coin Return board %s", b.enabled ? "enabled" : "disabled");
     }
     const pp_housing_info_t *h = pp_housing_info(housing);
     activity_log("Payphone type: %s, %s", h ? h->name : "not chosen", in ? in->name : "-");
@@ -11646,7 +11651,7 @@ static esp_err_t coinboard_set_handler(httpd_req_t *req)
     if (CB_FIELD("coin4")[0]) c.coin4_cents = (uint8_t)atoi(v);
 #undef CB_FIELD
     coinboard_cfg_set(&c);
-    activity_log("Coin board %s", c.enabled ? "enabled" : "disabled");
+    activity_log("Coin Return board %s", c.enabled ? "enabled" : "disabled");
     return redirect_to(req, "/settings?tab=payphone");
 }
 
@@ -11661,7 +11666,7 @@ static esp_err_t coinboard_bench_handler(httpd_req_t *req)
     coinboard_cfg_t c = coinboard_cfg();
     c.auto_relay = v[0] != '1';
     coinboard_cfg_set(&c);
-    activity_log("Coin board bench test mode %s", c.auto_relay ? "off: the relay fires as the coin settings say"
+    activity_log("Coin Return board bench test mode %s", c.auto_relay ? "off: the relay fires as the coin settings say"
                                                                 : "on: the relay never fires by itself");
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{}");
@@ -11682,10 +11687,10 @@ static esp_err_t coinboard_test_handler(httpd_req_t *req)
                                                                           : coinboard_test(what);
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-            err == ESP_ERR_INVALID_STATE ? "the coin board isn't answering" : "unknown test");
+            err == ESP_ERR_INVALID_STATE ? "the Coin Return board isn't answering" : "unknown test");
         return ESP_OK;
     }
-    activity_log("Coin board test: %s", coin_fire_what_name(what));
+    activity_log("Coin Return board test: %s", coin_fire_what_name(what));
     return redirect_to(req, "/settings?tab=payphone");
 }
 
@@ -11724,7 +11729,7 @@ static esp_err_t coin_capture_post_handler(httpd_req_t *req)
     if (!strcmp(a, "start")) {
         if (coinboard_capture_start() != ESP_OK) {
             ok = false;
-            msg = "Cannot start: the coin board is not answering (tick A coin board is connected on the Settings tab), "
+            msg = "Cannot start: the Coin Return board is not answering (tick A Coin Return board is connected on the Settings tab), "
                   "or a relay sequence or another capture is running.";
         }
     } else if (!strcmp(a, "mark")) {

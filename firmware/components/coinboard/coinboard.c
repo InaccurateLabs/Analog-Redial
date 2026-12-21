@@ -335,12 +335,12 @@ static cf_meas_t measurements(void)
 static void go_offline(const char *why, int64_t now_ms)
 {
     lock();
-    coin_fire_abort(&s_fire, "the coin board stopped answering", now_ms);
+    coin_fire_abort(&s_fire, "the Coin Return board stopped answering", now_ms);
     unlock();
     atomic_store(&s_io_ok, false);
     atomic_store(&s_input, 0xFF);
-    ESP_LOGE(TAG, "coin board at 0x%02X %s", COINBOARD_IO_ADDR, why);
-    payphone_logf(s_cfg.line, "coin board %s", why);
+    ESP_LOGE(TAG, "Coin Return board at 0x%02X %s", COINBOARD_IO_ADDR, why);
+    payphone_logf(s_cfg.line, "Coin Return board %s", why);
     /* A device stuck mid-byte holding SDA low would take the codec's bus down too. */
     i2c_master_bus_reset(board_i2c_bus());
 }
@@ -349,14 +349,14 @@ static void on_coins(uint8_t coins, uint8_t stuck, int line, uint8_t coin4)
 {
     for (int b = 0; b < COIN_IN_N; b++) {
         if (stuck & (1u << b))
-            payphone_logf(line, "coin board: %s input stuck closed (a jammed coin or a shorted wire?)",
+            payphone_logf(line, "Coin Return board: %s input stuck closed (a jammed coin or a shorted wire?)",
                           coinboard_input_name(b));
         if (!(coins & (1u << b))) continue;
         atomic_fetch_add(&s_coins, 1);
         int cents = b == COINBOARD_BIT_QUARTER ? 25 : b == COINBOARD_BIT_DIME ? 10 :
                     b == COINBOARD_BIT_NICKEL ? 5 : coin4;
         if (cents == 0) {
-            payphone_logf(line, "coin board: coin 4 input (no value set)");
+            payphone_logf(line, "Coin Return board: coin 4 input (no value set)");
             continue;
         }
         esp_err_t err = telephony_coin_inject(line, cents, PAYPHONE_SRC_BOARD);
@@ -382,12 +382,12 @@ static void service_once(int64_t now_us)
             lock();
             cf_state_t fs = s_fire.state;
             if (fs == CF_POL || fs == CF_CHARGE || fs == CF_FIRE)
-                coin_fire_abort(&s_fire, "the coin board was switched off", now_ms);
+                coin_fire_abort(&s_fire, "the Coin Return board was switched off", now_ms);
             unlock();
         } else {
             io_write(REG_OUTPUT, 0x00);
             atomic_store(&s_io_ok, false);
-            ESP_LOGI(TAG, "coin board switched off");
+            ESP_LOGI(TAG, "Coin Return board switched off");
             return;
         }
     }
@@ -406,8 +406,8 @@ static void service_once(int64_t now_us)
         unlock();
         atomic_store(&s_io_ok, true);
         s_last_verify_ms = now_ms;
-        ESP_LOGI(TAG, "coin board at 0x%02X answering", COINBOARD_IO_ADDR);
-        payphone_logf(cfg.line, "coin board answering");
+        ESP_LOGI(TAG, "Coin Return board at 0x%02X answering", COINBOARD_IO_ADDR);
+        payphone_logf(cfg.line, "Coin Return board answering");
         return;
     }
 
@@ -523,14 +523,14 @@ static void service_once(int64_t now_us)
                                          bad & (1u << COINBOARD_BIT_POL) ? "POL doesn't follow (P5 held?)" :
                                          "P7 doesn't follow", now_ms);
             unlock();
-            ESP_LOGW(TAG, "coin board outputs read 0x%02X, wrote 0x%02X", in & 0xF0,
+            ESP_LOGW(TAG, "Coin Return board outputs read 0x%02X, wrote 0x%02X", in & 0xF0,
                      atomic_load(&s_sent_output));
         } else if (got != COINBOARD_CONFIG) {
             s_mismatch = 0;
-            ESP_LOGW(TAG, "coin board lost its settings (config 0x%02X): restoring", got);
+            ESP_LOGW(TAG, "Coin Return board lost its settings (config 0x%02X): restoring", got);
             atomic_fetch_add(&s_chip_resets, 1);
             lock();
-            coin_fire_abort(&s_fire, "the coin board lost power", now_ms);
+            coin_fire_abort(&s_fire, "the Coin Return board lost power", now_ms);
             coin_fire_step(&s_fire, &fc, &m, now_ms);
             uint8_t safe = out_bits(&s_fire.out);
             coin_in_init(&s_cin);
@@ -565,11 +565,11 @@ static void relay_cb(int line, payphone_relay_t what)
         return;
     }
     if (!c.auto_relay) {
-        payphone_logf(line, "coin board: automatic collect and return are off");
+        payphone_logf(line, "Coin Return board: automatic collect and return are off");
         return;
     }
     if (!atomic_load(&s_io_ok)) {
-        payphone_logf(line, "coin board not answering: coins not %s",
+        payphone_logf(line, "Coin Return board not answering: coins not %s",
                       what == PAYPHONE_COLLECT ? "collected" : "returned");
         return;
     }
@@ -586,7 +586,7 @@ esp_err_t coinboard_test(cf_what_t what)
     bool ok = coin_fire_request(&s_fire, what);
     unlock();
     if (!ok) return ESP_ERR_INVALID_ARG;
-    payphone_logf(s_cfg.line, "coin board: %s test", coin_fire_what_name(what));
+    payphone_logf(s_cfg.line, "Coin Return board: %s test", coin_fire_what_name(what));
     wake_task();
     return ESP_OK;
 }
@@ -907,9 +907,9 @@ void coinboard_init(void)
     if (s_cfg.enabled && add_devices() == ESP_OK &&
         i2c_master_probe(board_i2c_bus(), COINBOARD_IO_ADDR, CB_I2C_TIMEOUT) == ESP_OK) {
         /* A crash mid-pulse leaves the chip's outputs as they were. */
-        if (io_setup(0x00) == ESP_OK) ESP_LOGI(TAG, "coin board at 0x%02X: outputs off", COINBOARD_IO_ADDR);
+        if (io_setup(0x00) == ESP_OK) ESP_LOGI(TAG, "Coin Return board at 0x%02X: outputs off", COINBOARD_IO_ADDR);
     }
-    ESP_LOGI(TAG, "coin board %s", s_cfg.enabled ? "enabled" : "not enabled");
+    ESP_LOGI(TAG, "Coin Return board %s", s_cfg.enabled ? "enabled" : "not enabled");
 
     if (s_cfg.enabled) start_task();
 }

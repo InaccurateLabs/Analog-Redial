@@ -186,7 +186,7 @@ const char *payphone_src_name(payphone_src_t src)
     switch (src) {
         case PAYPHONE_SRC_TONE:  return "coin tones";
         case PAYPHONE_SRC_SIM:   return "simulated";
-        case PAYPHONE_SRC_BOARD: return "coin board";
+        case PAYPHONE_SRC_BOARD: return "Coin Return board";
         default:                 return "?";
     }
 }
@@ -285,7 +285,7 @@ void payphone_relay(int line, payphone_relay_t what, int cents, const char *why)
 
     const char *how = use_tones && use_board ? " (tones + board)" :
                       use_tones ? " (green box tones)" :
-                      use_board ? " (coin board)" : " (no relay method set)";
+                      use_board ? " (Coin Return board)" : " (no relay method set)";
     payphone_logf(line, "%d c %s: %s%s", cents, what == PAYPHONE_COLLECT ? "collected" : "returned",
                   why, how);
 

@@ -46,6 +46,8 @@ PAGES = {
     "settings-hardware": "/settings?tab=hardware",
     "settings-storage": "/settings?tab=storage",
     "settings-diag": "/settings?tab=diag",
+    "settings-payphone": "/settings?tab=payphone",
+    "settings-payphone-all": "/settings?tab=payphone&sub=all",
 }
 
 STATIC_FILES = ["static/style.css", "static/favicon.svg"]

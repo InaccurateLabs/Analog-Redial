@@ -60,20 +60,20 @@ static const pp_housing_info_t HOUSINGS[PP_HOUSING_N] = {
 
 static const pp_inside_info_t INSIDES[PP_INSIDE_N] = {
     [PP_INSIDE_COINBOARD] = {
-        .name  = "Coin switches and coin relay wired to the coin board",
-        .about = "The phone's own board is removed or bypassed. Its coin switches go to the coin board's J3 and "
+        .name  = "Coin switches and coin relay wired to the Coin Return board",
+        .about = "The phone's own board is removed or bypassed. Its coin switches go to the Coin Return board's J3 and "
                  "its coin relay to J2: Analog Redial counts the coins, asks for them before a call, and collects "
                  "or returns them.",
-        .coins = "the phone's coin switches, read by the coin board",
-        .relay = "fired by the coin board, at 19-119 V set by its shunts",
+        .coins = "the phone's coin switches, read by the Coin Return board",
+        .relay = "fired by the Coin Return board, at 19-119 V set by its shunts",
         .coinboard = true,
         .tested = true,   /* on the GTE / Quadrum phone */
         .tone_detect = 0, .coin_required = 1,
         .cards = CARDS_COINBOARD,
     },
     [PP_INSIDE_PHONEONLY] = {
-        .name  = "No coin board: use it as a phone",
-        .about = "No coin board: the phone's own coin mechanism is left as it is, and Analog Redial can't collect or "
+        .name  = "No Coin Return board: use it as a phone",
+        .about = "No Coin Return board: the phone's own coin mechanism is left as it is, and Analog Redial can't collect or "
                  "return coins. It works as a phone. Some phones send coin tones when a coin drops: with them it "
                  "can ask for a coin before a call and play a message after each. Listening is on, and harmless "
                  "if the phone sends none: drop a coin and watch the Log pane. Coin required stays off until "
@@ -89,8 +89,8 @@ static const pp_inside_info_t INSIDES[PP_INSIDE_N] = {
                  "counts the coins, works the relay and dials out by itself: Analog Redial only gives it a phone "
                  "line, and nothing on this tab applies. Most need programming with their own software and a "
                  "modem, and some need a battery as well as the line. A board that says each coin's value as it "
-                 "drops (\"5 cents\"), such as a Protel 7000, keeps the coins to itself: the coin board can't "
-                 "be used with it. Remove or bypass it to use the coin board.",
+                 "drops (\"5 cents\"), such as a Protel 7000, keeps the coins to itself: the Coin Return board can't "
+                 "be used with it. Remove or bypass it to use the Coin Return board.",
         .coins = "counted by the phone's own board; Analog Redial doesn't see them",
         .relay = "worked by the phone's own board",
         .tone_detect = 0, .coin_required = 0,
@@ -101,10 +101,10 @@ static const pp_inside_info_t INSIDES[PP_INSIDE_N] = {
         .about = "The original telephone-company board: a totalizer adds up the coins and sends coin tones "
                  "(1700 and 2200 Hz) down the line, which Analog Redial hears. On a real coin line the exchange "
                  "collected or returned the coins with a high voltage on the line; Analog Redial can't, but the "
-                 "coin relay's own wires could go to the coin board's J2 instead (not yet tried). A coin-first "
+                 "coin relay's own wires could go to the Coin Return board's J2 instead (not yet tried). A coin-first "
                  "board also waits for a ground start before dial tone, which Analog Redial doesn't give yet.",
         .coins = "coin tones on the line",
-        .relay = "the coin board, if the relay's wires are moved to it; otherwise coins stay in the hopper",
+        .relay = "the Coin Return board, if the relay's wires are moved to it; otherwise coins stay in the hopper",
         .board_optional = true,
         .tone_detect = 1, .coin_required = 1,
         .cards = PP_CARD_ALL,
