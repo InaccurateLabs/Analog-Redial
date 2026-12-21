@@ -4033,7 +4033,12 @@ static const char DC_JS[] =
     "var name=dcBase(d.file)+'.mp3';m.textContent='Uploading '+Math.round(r.size/1024)+' KB...';"
     "return dcUp(r,name,d.where=='sd'?'sd':'flash').then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
     ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
-    "function ppFree(c){fetch('/payphone_free_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c.dataset.code)+'&free='+(c.checked?1:0)}).then(function(r){if(!r.ok){c.checked=!c.checked;}}).catch(function(){c.checked=!c.checked;});}"
+    /* Saves on click, so say so beside the box: "Saved" for 2 s, or put it back and say why. */
+    "function ppFree(c){var m=c.nextSibling;if(!m||!m.className||m.className!=='ppfm'){m=document.createElement('span');m.className='ppfm';"
+    "m.style.cssText='font-size:.8em;margin-left:4px;opacity:.75';c.parentNode.insertBefore(m,c.nextSibling);}"
+    "function done(ok){m.textContent=ok?'Saved':'Not saved';clearTimeout(m.t);m.t=setTimeout(function(){m.textContent='';},ok?2000:5000);}"
+    "m.textContent='...';fetch('/payphone_free_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c.dataset.code)+'&free='+(c.checked?1:0)})"
+    ".then(function(r){if(!r.ok){c.checked=!c.checked;}done(r.ok);}).catch(function(){c.checked=!c.checked;done(false);});}"
     "function dcAdd(fm){var f=fm.elements.file.files[0],m=dcG('dcaddmsg');if(!f)return false;"
     "dcPrep(f,dcBase(f.name),m).then(function(u){var fd=new FormData();"
     "fd.append('new_code',fm.elements.new_code.value);fd.append('desc',fm.elements.desc.value);fd.append('file',u.blob,u.name);"
@@ -4115,7 +4120,7 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         "<table class=\"dctable\"><thead><tr><th>Code</th><th>What it does</th><th>Audio</th>"
         "<th class=\"size\">Size</th>%s<th></th></tr></thead><tbody>"
         "<tr class=\"grp\"><td colspan=\"%d\">%s (%u)</td></tr>",
-        ppfree ? "<th title=\"Needs no coin on a payphone\">Free</th>" : "", ncol,
+        ppfree ? "<th title=\"Needs no coin on a payphone. Saves as soon as you tick it.\">Free</th>" : "", ncol,
         i18n_str("dialcodes.group_clips", "Audio clips"), (unsigned)nclips);
 
     uint64_t used_int = 0, used_sd = 0;
