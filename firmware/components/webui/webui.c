@@ -4551,6 +4551,16 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
                 char rid[16];
                 snprintf(rid, sizeof(rid), "provline%d", line);
                 off = append_prov_result(buf, cap, off, rid, s_prov_line_ok[line], s_prov_line_msg[line]);
+            } else if (has_num && !voip_prov_enrolled()) {
+                /* Works with the SIP server, but this board never registered the number with the
+                 * provisioner (typed in by hand, or copied from the board it replaced). */
+                off = appendf(buf, cap, off,
+                    "<div class=\"statusrow\" style=\"justify-content:flex-start;gap:.6em\">"
+                    "<span class=\"pill amber\">!</span><span>%s works with the SIP server, but this board "
+                    "hasn't registered it with the provisioner, so Circles and Release aren't available. "
+                    "Press <b>Register</b> to keep it. If the server says it's taken, it still belongs to "
+                    "another board (one this replaced?): remove that board on the provisioner's admin "
+                    "page first.</span></div>", cur);
             }
             off = appendf(buf, cap, off, "</form>");
         }
@@ -10124,6 +10134,37 @@ static esp_err_t voip_circle_handler(httpd_req_t *req)
 }
 
 /* POST /voip_prov_config -- url=..&key=.. (blank key keeps the saved one). */
+/* After Save: a line can already register with the SIP server (its account typed in by hand
+ * or copied from another board) while this board has never registered it with the
+ * provisioner, so it has no board token: no Circles, no Release. Ask the server about each
+ * such number and say under the line what to do. One extra request per numbered line, only
+ * while not signed up; the message reuses the line's existing result buffer (no new RAM). */
+static void prov_check_unclaimed_lines(void)
+{
+    if (voip_prov_enrolled()) return;
+    int lines = board_hw_config_get().num_lines > 1 ? 2 : 1;
+    for (int line = 0; line < lines; line++) {
+        const char *cur = voip_user(line);
+        if (!all_digits(cur)) continue;
+        bool avail = false;
+        char msg[VOIP_PROV_MSG_LEN];
+        s_prov_line_override[line] = false;
+        if (voip_prov_check(cur, &avail, msg, sizeof(msg)) != ESP_OK) {
+            continue;   /* the connection message above already says what went wrong */
+        } else if (avail) {
+            s_prov_line_ok[line] = false;
+            snprintf(s_prov_line_msg[line], VOIP_PROV_MSG_LEN,
+                     "%s isn't registered with the provisioner from this board yet: press Register "
+                     "to keep it (needed for Circles)", cur);
+        } else {
+            s_prov_line_ok[line] = false;
+            snprintf(s_prov_line_msg[line], VOIP_PROV_MSG_LEN,
+                     "%s belongs to another board on the server (one this replaced?). Remove that "
+                     "board on the admin page, then press Register", cur);
+        }
+    }
+}
+
 static esp_err_t voip_prov_config_handler(httpd_req_t *req)
 {
     char body[VOIP_FORM_MAX_BODY];
@@ -10139,6 +10180,7 @@ static esp_err_t voip_prov_config_handler(httpd_req_t *req)
     } else if (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled())) {
         /* Confirms the address and key work, and fetches the number range. */
         s_prov_cfg_ok = voip_prov_refresh(s_prov_cfg_msg, sizeof(s_prov_cfg_msg)) == ESP_OK;
+        if (s_prov_cfg_ok) prov_check_unclaimed_lines();
     } else {
         s_prov_cfg_ok = true;
         snprintf(s_prov_cfg_msg, sizeof(s_prov_cfg_msg), "Saved");
