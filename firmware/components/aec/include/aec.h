@@ -114,6 +114,16 @@ bool aec_is_enabled(int line);
 bool aec_release_buffers(void);
 void aec_restore_buffers(void);
 
+/* Memory-heavy jobs (a TLS download: speech, weather, provisioner): they dip free memory far
+ * below normal by design. mem_job_begin()/mem_job_end() bracket one (nestable, any task), so
+ * the low-memory warning can leave those dips out: mem_low_point() is the lowest free memory
+ * since boot outside them, as far as it can tell (a dip outside a job that stays above an
+ * earlier job's dip can't be seen; the since-boot minimum is all the heap keeps). */
+void     mem_job_begin(void);
+void     mem_job_end(void);
+bool     mem_job_active(void);
+uint32_t mem_low_point(void);
+
 /* audio.c says when the canceller is actually running (a call is reading its
  * output). The CPU is held at full speed only then, so a line left enabled
  * doesn't keep an idle board out of its low-power mode. */

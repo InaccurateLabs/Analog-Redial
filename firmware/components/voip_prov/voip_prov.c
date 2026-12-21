@@ -375,16 +375,17 @@ static void tls_enter(void)
 {
     if (!s_tls_mu) s_tls_mu = xSemaphoreCreateMutex();
     xSemaphoreTake(s_tls_mu, portMAX_DELAY);
-    if (s_tls_users++ == 0) s_tls_aec_freed = aec_release_buffers();
+    if (s_tls_users++ == 0) { mem_job_begin(); s_tls_aec_freed = aec_release_buffers(); }
     xSemaphoreGive(s_tls_mu);
 }
 
 static void tls_exit(void)
 {
     xSemaphoreTake(s_tls_mu, portMAX_DELAY);
-    if (--s_tls_users == 0 && s_tls_aec_freed) {
-        aec_restore_buffers();
+    if (--s_tls_users == 0) {
+        if (s_tls_aec_freed) aec_restore_buffers();
         s_tls_aec_freed = false;
+        mem_job_end();
     }
     xSemaphoreGive(s_tls_mu);
 }
@@ -1018,10 +1019,11 @@ static int tts_post(const char *body, bool use_token, long offset, const char *n
             char *chunk = malloc(1024);
             bool ok = chunk && len > 44 && len <= TTS_MAX_BYTES &&
                       storage_write_begin_local(name, (size_t)len, &w) == ESP_OK;
+            bool began = ok, write_fail = false;
             if (ok) {
                 int n;
                 while ((n = esp_http_client_read(c, chunk, 1024)) > 0) {
-                    if (storage_write_chunk(&w, chunk, (size_t)n) != ESP_OK) { ok = false; break; }
+                    if (storage_write_chunk(&w, chunk, (size_t)n) != ESP_OK) { ok = false; write_fail = true; break; }
                     *saved += (size_t)n;
                 }
                 if (ok && *saved == (size_t)len) storage_write_end(&w);
@@ -1029,8 +1031,17 @@ static int tts_post(const char *body, bool use_token, long offset, const char *n
             }
             free(chunk);
             if (!ok) {
-                snprintf(resp, resp_len, "{\"message\":\"Couldn't save the audio on this board "
-                                         "(%u of %lld bytes)\"}", (unsigned)*saved, (long long)len);
+                /* Say which: storage full (or failing), or the download cut short, which on a
+                 * board is nearly always TLS running out of memory mid-file. */
+                if (!chunk)
+                    snprintf(resp, resp_len, "{\"message\":\"Not enough memory to start the download\"}");
+                else if (!began || write_fail)
+                    snprintf(resp, resp_len, "{\"message\":\"Couldn't write the audio to storage "
+                             "(%u of %lld bytes): it may be full. A microSD card adds room\"}",
+                             (unsigned)*saved, (long long)len);
+                else
+                    snprintf(resp, resp_len, "{\"message\":\"The download stopped partway (%u of %lld "
+                             "bytes): the board ran short of memory\"}", (unsigned)*saved, (long long)len);
                 status = -3;
             }
         } else {

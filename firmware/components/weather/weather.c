@@ -478,6 +478,7 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
     bool freed = false;
+    mem_job_begin();
     if (!heap_ok()) {
         freed = aec_release_buffers();
         if (freed)
@@ -493,6 +494,7 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
         err = m;
     }
     if (freed) aec_restore_buffers();
+    mem_job_end();
     return err;
 }
 

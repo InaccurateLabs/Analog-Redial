@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "sdkconfig.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #if CONFIG_PM_ENABLE
 #include "esp_pm.h"
 #endif
@@ -497,4 +498,35 @@ void aec_get_status(int line, aec_status_t *st)
     a->blocks = a->blocks_frozen = 0;
     a->t_sum_us = 0;
     a->t_calls = a->t_max_us = 0;
+}
+
+/* ---- memory-heavy jobs (see aec.h) ---- */
+static portMUX_TYPE s_job_mux = portMUX_INITIALIZER_UNLOCKED;
+static int      s_jobs;
+static uint32_t s_low_outside = UINT32_MAX;   /* lowest point known to be outside a job */
+static uint32_t s_low_excused;                /* the since-boot minimum a job set, 0 = none */
+
+void mem_job_begin(void)
+{
+    uint32_t m = esp_get_minimum_free_heap_size();
+    portENTER_CRITICAL(&s_job_mux);
+    if (s_jobs++ == 0 && m != s_low_excused) s_low_outside = m;   /* fell further since the last job: real */
+    portEXIT_CRITICAL(&s_job_mux);
+}
+
+void mem_job_end(void)
+{
+    uint32_t m = esp_get_minimum_free_heap_size();
+    portENTER_CRITICAL(&s_job_mux);
+    if (s_jobs > 0 && --s_jobs == 0 && m < s_low_outside) s_low_excused = m;
+    portEXIT_CRITICAL(&s_job_mux);
+}
+
+bool mem_job_active(void) { return s_jobs > 0; }
+
+uint32_t mem_low_point(void)
+{
+    uint32_t m = esp_get_minimum_free_heap_size();
+    if (s_jobs > 0 || (s_low_excused && m == s_low_excused)) return s_low_outside;
+    return m;
 }

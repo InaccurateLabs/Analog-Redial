@@ -1192,7 +1192,8 @@ static bool s_mem_warn_dismissed;
 
 bool webui_memory_low(void)
 {
-    return esp_get_minimum_free_heap_size() < MEM_LOW_MIN || esp_get_free_heap_size() < MEM_LOW_NOW;
+    /* Downloads (speech, weather, provisioner) dip far lower by design and are left out. */
+    return mem_low_point() < MEM_LOW_MIN || (!mem_job_active() && esp_get_free_heap_size() < MEM_LOW_NOW);
 }
 
 static int append_memory_banner(char *buf, size_t cap, int off)
@@ -2662,10 +2663,29 @@ static int regen_build(regen_item_t *it, int max)
     return n;
 }
 
+/* The pass's list, packed while it runs: per item a 'T' (tracked) or 'F', the name and the
+ * text, each NUL-terminated; a NUL ends it. About 2-3 KB, against 12 KB for the build array,
+ * which is freed before the first download. */
+static char *regen_pack(const regen_item_t *it, int n)
+{
+    size_t len = 1;
+    for (int i = 0; i < n; i++) len += 1 + strlen(it[i].name) + 1 + strlen(it[i].text) + 1;
+    char *p = malloc(len), *o = p;
+    if (!p) return NULL;
+    for (int i = 0; i < n; i++) {
+        *o++ = it[i].tracked ? 'T' : 'F';
+        o += sprintf(o, "%s", it[i].name) + 1;
+        o += sprintf(o, "%s", it[i].text) + 1;
+    }
+    *o = '\0';
+    return p;
+}
+
 static void regen_task(void *arg)
 {
-    regen_item_t *it = arg;
+    char *pack = arg;
     char msg[VOIP_PROV_MSG_LEN];
+    mem_job_begin();   /* the whole pass: its dips aren't a low-memory warning */
     /* Learns the server's voice (and that it offers TTS at all). */
     if (voip_prov_refresh(msg, sizeof(msg)) != ESP_OK || voip_prov_tts_state() != 1 ||
         !voip_prov_tts_voice()[0]) {
@@ -2678,19 +2698,26 @@ static void regen_task(void *arg)
         s_regen_done = s_regen_total;
     }
     int in_a_row = 0;
-    for (int i = 0; s_regen_done < s_regen_total && i < s_regen_total; i++) {
-        snprintf(s_regen_now, sizeof(s_regen_now), "%s", it[i].name);
+    const char *p = pack;
+    for (int i = 0; s_regen_done < s_regen_total && i < s_regen_total && *p; i++) {
+        bool tracked = *p++ == 'T';
+        const char *name = p;  p += strlen(p) + 1;
+        const char *text = p;  p += strlen(p) + 1;
+        snprintf(s_regen_now, sizeof(s_regen_now), "%s", name);
         char tag[96];
-        voip_prov_tts_tag(voip_prov_tts_voice(), it[i].text, tag, sizeof(tag));
-        if (regen_tag_matches(it[i].name, tag)) {
+        voip_prov_tts_tag(voip_prov_tts_voice(), text, tag, sizeof(tag));
+        esp_err_t e = ESP_OK;
+        if (regen_tag_matches(name, tag)) {
             s_regen_skipped++;
-        } else if (voip_prov_tts(it[i].text, it[i].name, msg, sizeof(msg)) == ESP_OK) {
+        } else if ((e = voip_prov_tts(text, name, msg, sizeof(msg))) == ESP_OK ||
+                   /* A download cut short is nearly always memory for a moment: once more. */
+                   (vTaskDelay(pdMS_TO_TICKS(2000)), (e = voip_prov_tts(text, name, msg, sizeof(msg)))) == ESP_OK) {
             s_regen_made++;
             in_a_row = 0;
-            if (it[i].tracked) prompts_mark_generated(it[i].name);
+            if (tracked) prompts_mark_generated(name);
         } else {
             s_regen_failed++;
-            snprintf(s_regen_err, sizeof(s_regen_err), "%s: %s", it[i].name, msg);
+            snprintf(s_regen_err, sizeof(s_regen_err), "%s: %s", name, msg);
             if (++in_a_row >= 3) {   /* the server is down or over quota: stop */
                 s_regen_failed += s_regen_total - s_regen_done - 1;
                 s_regen_done = s_regen_total;
@@ -2705,9 +2732,22 @@ static void regen_task(void *arg)
                  s_regen_made, s_regen_skipped, s_regen_failed);
     regen_last_set((int64_t)time(NULL));
     s_regen_now[0] = '\0';
-    free(it);
+    free(pack);
+    mem_job_end();
     s_regen_running = false;
     vTaskDelete(NULL);
+}
+
+/* GET /api/tts_regen -- the pass's progress, for the card's in-place updates. */
+static esp_err_t tts_regen_status_handler(httpd_req_t *req)
+{
+    char out[96];
+    snprintf(out, sizeof(out), "{\"running\":%s,\"at\":%d,\"total\":%d,\"now\":\"%s\"}",
+             s_regen_running ? "true" : "false",
+             s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, out);
 }
 
 /* POST /tts_regen -- starts the pass (or does nothing while one is running). */
@@ -2716,13 +2756,16 @@ static esp_err_t tts_regen_handler(httpd_req_t *req)
     if (!s_regen_running) {
         regen_item_t *it = calloc(40, sizeof(regen_item_t));
         int n = it ? regen_build(it, 40) : 0;
+        char *pack = n ? regen_pack(it, n) : NULL;
+        free(it);
+        if (!pack) n = 0;
         s_regen_total = n;
         s_regen_done = s_regen_made = s_regen_skipped = s_regen_failed = 0;
         s_regen_err[0] = '\0';
         s_regen_ran = true;
         s_regen_running = true;
-        if (!n || xTaskCreate(regen_task, "tts_regen", 8192, it, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
-            free(it);
+        if (!n || xTaskCreate(regen_task, "tts_regen", 8192, pack, tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
+            free(pack);
             s_regen_running = false;
             snprintf(s_regen_err, sizeof(s_regen_err), "%s", n ? "Out of memory" : "Nothing to update");
         }
@@ -2760,9 +2803,15 @@ static int append_regen_card(char *buf, size_t cap, int off)
         off = appendf(buf, cap, off, "<p class=\"hint\">Last run: %s</p>", when);
     }
     if (s_regen_running) {
+        /* Updates in place from a small status reply (GET /api/tts_regen) instead of reloading
+         * this whole page every few seconds, which flashed and took memory from the download. */
         off = appendf(buf, cap, off,
-            "<div class=\"statusrow\"><span class=\"label\">Working</span><span>%d of %d: %s</span></div>"
-            "<script>setTimeout(function(){location.reload();},3000);</script>",
+            "<div class=\"statusrow\"><span class=\"label\">Working</span><span id=\"regennow\">%d of %d: %s</span></div>"
+            "<script>(function(){var e=document.getElementById('regennow');function t(){fetch('/api/tts_regen',"
+            "{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){if(!j.running){"
+            "location.reload();return;}"
+            "e.textContent=j.at+' of '+j.total+': '+j.now;setTimeout(t,4000);}).catch(function(){setTimeout(t,6000);});}"
+            "setTimeout(t,4000);})();</script>",
             s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now);
     } else if (s_regen_ran) {
         char line[96];
@@ -14959,6 +15008,7 @@ esp_err_t webui_start(void)
         { .uri = "/hunt_steps",             .method = HTTP_POST, .handler = hunt_steps_handler },
         { .uri = "/wifi_ap_lock",           .method = HTTP_POST, .handler = wifi_ap_lock_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
+        { .uri = "/api/tts_regen",          .method = HTTP_GET,  .handler = tts_regen_status_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },
