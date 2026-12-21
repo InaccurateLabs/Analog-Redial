@@ -247,6 +247,7 @@ static esp_timer_handle_t s_retry_timer;
 
 static void restore_retry_cb(void *arg)
 {
+    (void)arg;
     aec_restore_buffers();
 }
 
