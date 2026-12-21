@@ -46,4 +46,10 @@ if(NOT IDF_ACTUAL_VERSION VERSION_EQUAL IDF_PINNED_VERSION)
         "that. See firmware/README.md to switch versions.")
 endif()
 
+# snprintf() into a buffer that might be too small for the longest possible
+# string is a warning, not an error: the code relies on snprintf trimming
+# safely. Only the size-optimized (-Os) 8 MB builds run this analysis deeply
+# enough to report it, so with it an error those images wouldn't build.
+idf_build_set_property(COMPILE_OPTIONS "-Wno-error=format-truncation" APPEND)
+
 project(rotary_phone_gateway)
