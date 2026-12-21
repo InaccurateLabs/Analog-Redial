@@ -1159,7 +1159,7 @@ static const char FW_UPDATE_JS[] =
  * the handshake; that's expected, so the line is drawn below it. (Phrase lists aren't a tip: a
  * list keeps only 2 bytes per phrase in memory; text and audio stay on flash.) */
 #define MEM_LOW_MIN (4 * 1024)
-#define MEM_LOW_NOW (30 * 1024)
+#define MEM_LOW_NOW (20 * 1024) /* a slow Wi-Fi link holds page buffers longer and dips into the 20s */
 static bool s_mem_warn_dismissed;
 
 bool webui_memory_low(void)
