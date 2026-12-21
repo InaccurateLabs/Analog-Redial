@@ -991,6 +991,10 @@ void voip_prov_start(void)
  * records after ~90 KB, and the board rarely has a free block that large. */
 #define TTS_PART_BYTES  (24 * 1024)
 
+static volatile size_t s_dl_saved, s_dl_total;   /* the clip downloading now, for a progress bar */
+
+void voip_prov_tts_progress(size_t *saved, size_t *total) { *saved = s_dl_saved; *total = s_dl_total; }
+
 typedef struct {
     storage_writer_t w;
     bool began, write_fail;
@@ -1062,6 +1066,8 @@ static int tts_post(const char *body, bool use_token, long offset, const char *n
                     if (storage_write_chunk(&dl->w, chunk, (size_t)n) != ESP_OK) { ok = false; dl->write_fail = true; break; }
                     got += (size_t)n;
                     dl->saved += (size_t)n;
+                    s_dl_saved = dl->saved;
+                    s_dl_total = dl->total;
                 }
                 if (got != (size_t)len) ok = false;
             }
@@ -1102,6 +1108,16 @@ static char *tts_body(const char *text, size_t start)
     return body;
 }
 
+esp_err_t voip_prov_tts_probe(char *msg, size_t msg_len)
+{
+    s_offset_at_us = 0;   /* ask /api/v1/info again: the server's voice may have changed */
+    long offset;
+    char *resp = begin(&offset, msg, msg_len);
+    if (!resp) return ESP_FAIL;
+    finish(resp);
+    return ESP_OK;
+}
+
 esp_err_t voip_prov_tts(const char *text, const char *name, char *msg, size_t msg_len)
 {
     if (!text || !text[0]) { snprintf(msg, msg_len, "Type the text to speak first"); return ESP_ERR_INVALID_ARG; }
@@ -1115,6 +1131,7 @@ esp_err_t voip_prov_tts(const char *text, const char *name, char *msg, size_t ms
     }
 
     tts_dl_t dl = { 0 };
+    s_dl_saved = s_dl_total = 0;
     bool use_token = true;
     int st = 200, parts = 0;
     while (st == 200 && (!dl.began || dl.saved < dl.total)) {

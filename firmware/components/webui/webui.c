@@ -2578,6 +2578,7 @@ typedef struct {
 } regen_item_t;
 
 static volatile bool s_regen_running;
+static volatile bool s_regen_cancel;   /* Cancel pressed: stop after the clip in hand */
 static bool s_regen_ran;
 static int  s_regen_total, s_regen_done, s_regen_made, s_regen_skipped, s_regen_failed;
 static char s_regen_now[PROMPT_NAME_MAX];
@@ -2697,7 +2698,7 @@ static void regen_task(void *arg)
     char msg[VOIP_PROV_MSG_LEN];
     mem_job_begin();   /* the whole pass: its dips aren't a low-memory warning */
     /* Learns the server's voice (and that it offers TTS at all). */
-    if (voip_prov_refresh(msg, sizeof(msg)) != ESP_OK || voip_prov_tts_state() != 1 ||
+    if (voip_prov_tts_probe(msg, sizeof(msg)) != ESP_OK || voip_prov_tts_state() != 1 ||
         !voip_prov_tts_voice()[0]) {
         snprintf(s_regen_err, sizeof(s_regen_err), "%s",
                  voip_prov_tts_state() == 0 ? "This provisioner doesn't offer text-to-speech"
@@ -2717,7 +2718,8 @@ static void regen_task(void *arg)
         char tag[96];
         voip_prov_tts_tag(voip_prov_tts_voice(), text, tag, sizeof(tag));
         esp_err_t e = ESP_OK;
-        if (regen_tag_matches(name, tag)) {
+        bool regen_tag_matches_last = regen_tag_matches(name, tag);
+        if (regen_tag_matches_last) {
             s_regen_skipped++;
         } else if ((e = voip_prov_tts(text, name, msg, sizeof(msg))) == ESP_OK ||
                    /* A download cut short is nearly always memory for a moment: once more. */
@@ -2736,7 +2738,11 @@ static void regen_task(void *arg)
         }
         s_regen_done++;
         g_webui_progress++;
-        vTaskDelay(pdMS_TO_TICKS(100));
+        if (s_regen_cancel) {
+            snprintf(s_regen_err, sizeof(s_regen_err), "Cancelled after %d of %d", s_regen_done, s_regen_total);
+            break;
+        }
+        if (e != ESP_OK || !regen_tag_matches_last) vTaskDelay(pdMS_TO_TICKS(100));
     }
     activity_log("Spoken audio: %d updated, %d already current, %d failed",
                  s_regen_made, s_regen_skipped, s_regen_failed);
@@ -2751,13 +2757,24 @@ static void regen_task(void *arg)
 /* GET /api/tts_regen -- the pass's progress, for the card's in-place updates. */
 static esp_err_t tts_regen_status_handler(httpd_req_t *req)
 {
-    char out[96];
-    snprintf(out, sizeof(out), "{\"running\":%s,\"at\":%d,\"total\":%d,\"now\":\"%s\"}",
+    char out[192];
+    size_t got, size;
+    voip_prov_tts_progress(&got, &size);
+    snprintf(out, sizeof(out), "{\"running\":%s,\"at\":%d,\"total\":%d,\"now\":\"%s\",\"done\":%d,"
+             "\"made\":%d,\"failed\":%d,\"bytes\":%u,\"size\":%u}",
              s_regen_running ? "true" : "false",
-             s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now);
+             s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now,
+             s_regen_done, s_regen_made, s_regen_failed, (unsigned)got, (unsigned)size);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, out);
+}
+
+/* POST /tts_regen_cancel -- stops the pass after the clip it's on. */
+static esp_err_t tts_regen_cancel_handler(httpd_req_t *req)
+{
+    if (s_regen_running) s_regen_cancel = true;
+    return redirect_to(req, "/settings?tab=phone#regen");
 }
 
 /* POST /tts_regen -- starts the pass (or does nothing while one is running). */
@@ -2771,6 +2788,7 @@ static esp_err_t tts_regen_handler(httpd_req_t *req)
         if (!pack) n = 0;
         s_regen_total = n;
         s_regen_done = s_regen_made = s_regen_skipped = s_regen_failed = 0;
+        s_regen_cancel = false;
         s_regen_err[0] = '\0';
         s_regen_ran = true;
         s_regen_running = true;
@@ -2814,16 +2832,25 @@ static int append_regen_card(char *buf, size_t cap, int off)
     }
     if (s_regen_running) {
         /* Updates in place from a small status reply (GET /api/tts_regen) instead of reloading
-         * this whole page every few seconds, which flashed and took memory from the download. */
+         * this whole page, which flashed and took memory from the download. The bar counts the
+         * clips done plus the share of the one downloading now. */
         off = appendf(buf, cap, off,
             "<div class=\"statusrow\"><span class=\"label\">Working</span><span id=\"regennow\">%d of %d: %s</span></div>"
-            "<script>(function(){var e=document.getElementById('regennow'),l=e.textContent;function t(){fetch('/api/tts_regen',"
-            "{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){if(!j.running){"
-            "location.reload();return;}"
-            "l=j.at+' of '+j.total+': '+j.now;e.textContent=l;setTimeout(t,4000);}).catch(function(){e.textContent=l+' (the board "
-            "isn't answering; trying again)';setTimeout(t,6000);});}"
-            "setTimeout(t,4000);})();</script>",
-            s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now);
+            "<p class=\"hint\">This runs on the board by itself: you can leave this page, and it says here when it's done.</p>"
+            "<progress id=\"regenbar\" max=\"1000\" value=\"%d\" style=\"width:100%%\"></progress>"
+            "<form method=\"POST\" action=\"/tts_regen_cancel\" class=\"settings-form\">"
+            "<div class=\"toolbar sub\"><button type=\"submit\" id=\"regencancel\">Cancel</button></div></form>"
+            "<script>(function(){var e=document.getElementById('regennow'),b=document.getElementById('regenbar'),l=e.textContent;"
+            "function t(){fetch('/api/tts_regen',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){"
+            "if(!j.running){location.reload();return;}"
+            "var f=j.size?Math.min(j.bytes/j.size,1):0;l=j.at+' of '+j.total+': '+j.now+"
+            "(j.size&&j.bytes<j.size&&j.bytes?' ('+Math.round(j.bytes/1024)+' of '+Math.round(j.size/1024)+' KB)':'')+"
+            "(j.made||j.failed?' \\u00b7 '+j.made+' made'+(j.failed?', '+j.failed+' failed':''):'');"
+            "e.textContent=l;if(j.total)b.value=Math.round(1000*(j.done+f)/j.total);setTimeout(t,1500);})"
+            ".catch(function(){e.textContent=l+' (the board isn\\'t answering; trying again)';setTimeout(t,4000);});}"
+            "setTimeout(t,1000);})();</script>",
+            s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1, s_regen_total, s_regen_now,
+            s_regen_total ? 1000 * s_regen_done / s_regen_total : 0);
     } else if (s_regen_ran) {
         char line[96];
         snprintf(line, sizeof(line), "%d updated, %d already current, %d failed",
@@ -15262,6 +15289,7 @@ esp_err_t webui_start(void)
         { .uri = "/wifi_ap_lock",           .method = HTTP_POST, .handler = wifi_ap_lock_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
         { .uri = "/api/tts_regen",          .method = HTTP_GET,  .handler = tts_regen_status_handler },
+        { .uri = "/tts_regen_cancel",       .method = HTTP_POST, .handler = tts_regen_cancel_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },

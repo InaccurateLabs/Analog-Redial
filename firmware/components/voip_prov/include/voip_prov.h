@@ -97,6 +97,11 @@ int         voip_prov_tts_state(void);
  * the WAV it returns into local storage as `name`, streamed in small chunks.
  * msg says what happened, for people. */
 esp_err_t   voip_prov_tts(const char *text, const char *name, char *msg, size_t msg_len);
+/* One unsigned GET /api/v1/info: whether the server offers TTS and in which voice
+ * (voip_prov_tts_state/_voice). Lighter than voip_prov_refresh(): one TLS handshake. */
+esp_err_t   voip_prov_tts_probe(char *msg, size_t msg_len);
+/* Bytes of the clip voip_prov_tts() is downloading now, and its size (0 until known). */
+void        voip_prov_tts_progress(size_t *saved, size_t *total);
 /* The voice the server last reported ("" if not known yet or no TTS). */
 const char *voip_prov_tts_voice(void);
 /* The tag the server writes into a WAV it renders (a LIST/INFO ICMT chunk):
