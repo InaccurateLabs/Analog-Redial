@@ -7593,8 +7593,8 @@ static int append_diag_tab(char *buf, size_t cap, int off)
     {
         int o = 0;
         for (int l = 0; l < diag_num_lines; l++) {
-            o += snprintf(diag_line_opts + o, sizeof(diag_line_opts) - o,
-                           "<option value=\"%d\">Line %d</option>", l, l);
+            o = appendf(diag_line_opts, sizeof(diag_line_opts), o,
+                        "<option value=\"%d\">Line %d</option>", l, l);
         }
     }
 
@@ -8977,29 +8977,29 @@ static esp_err_t wifi_history_get_handler(httpd_req_t *req)
         for (size_t i = 0; i < n; i++) {
             const wifi_hist_entry_t *e = &b[i];
             if (csv) {
-                char tm[32];
+                char tm[32] = "";
                 if (epoch) {
                     time_t t = (time_t)(epoch - (long)now_up + (long)e->t_s);
                     struct tm lt;
-                    localtime_r(&t, &lt);
-                    strftime(tm, sizeof(tm), "%Y-%m-%d %H:%M:%S", &lt);
+                    if (!localtime_r(&t, &lt) || strftime(tm, sizeof(tm), "%Y-%m-%d %H:%M:%S", &lt) == 0)
+                        snprintf(tm, sizeof(tm), "up %us", (unsigned)e->t_s);
                 } else {
                     snprintf(tm, sizeof(tm), "up %us", (unsigned)e->t_s);
                 }
                 const char *ev = e->ch == WIFI_HIST_CH_DISCONNECT ? "disconnect" : e->ch == WIFI_HIST_CH_CONNECT ? "connect"
                                : e->ch == WIFI_HIST_CH_DOWN ? "down" : "sample";
                 int v = e->ch == WIFI_HIST_CH_DISCONNECT ? (int)(uint8_t)e->a : (int)e->a;
-                o += snprintf(out + o, sizeof(out) - o, "%s,%s,%d,%u,%04x\n", tm, ev, v,
-                              (e->ch == WIFI_HIST_CH_DISCONNECT || e->ch == WIFI_HIST_CH_CONNECT || e->ch == WIFI_HIST_CH_DOWN) ? 0u : e->ch,
-                              e->bssid);
+                o = appendf(out, sizeof(out), o, "%s,%s,%d,%u,%04x\n", tm, ev, v,
+                            (e->ch == WIFI_HIST_CH_DISCONNECT || e->ch == WIFI_HIST_CH_CONNECT || e->ch == WIFI_HIST_CH_DOWN) ? 0u : e->ch,
+                            e->bssid);
             } else {
                 int v = e->ch == WIFI_HIST_CH_DISCONNECT ? (int)(uint8_t)e->a : (int)e->a;
-                o += snprintf(out + o, sizeof(out) - o, "%s[%u,%u,%d,%u]", first ? "" : ",",
-                              (unsigned)e->t_s, e->ch, v, e->bssid);
+                o = appendf(out, sizeof(out), o, "%s[%u,%u,%d,%u]", first ? "" : ",",
+                            (unsigned)e->t_s, e->ch, v, e->bssid);
                 first = false;
             }
         }
-        httpd_resp_send_chunk(req, out, o);
+        httpd_resp_send_chunk(req, out, clamp_send_len(o, sizeof(out)));
         start += n;
     }
     if (!csv) httpd_resp_sendstr_chunk(req, "]}");
@@ -11793,13 +11793,13 @@ static esp_err_t coin_capture_json_handler(httpd_req_t *req)
         in.running ? "true" : "false", in.overflow ? "true" : "false", (unsigned)in.samples, (unsigned)in.errors,
         (unsigned)in.t_ms, (unsigned)in.gap_min_us, (unsigned)in.gap_avg_us, (unsigned)in.gap_max_us,
         in.bus_khz, n);
-    httpd_resp_send_chunk(req, b, o);
+    httpd_resp_send_chunk(req, b, clamp_send_len(o, sizeof(b)));
     char c[16 * 28];
     for (int k = 0; k < n;) {
         o = 0;
         for (int j = 0; j < 16 && k < n; j++, k++)
-            o += snprintf(c + o, sizeof(c) - o, "%s[%u,%u,%u]", k ? "," : "", (unsigned)ev[k].t_us, ev[k].bits, ev[k].mark);
-        httpd_resp_send_chunk(req, c, o);
+            o = appendf(c, sizeof(c), o, "%s[%u,%u,%u]", k ? "," : "", (unsigned)ev[k].t_us, ev[k].bits, ev[k].mark);
+        httpd_resp_send_chunk(req, c, clamp_send_len(o, sizeof(c)));
     }
     free(ev);
     httpd_resp_send_chunk(req, "]}", 2);
@@ -12366,14 +12366,14 @@ static esp_err_t speaker_volume_apply(int line, uint8_t vol)
 static esp_err_t voice_fx_json_handler(httpd_req_t *req)
 {
     char out[900];
-    int o = snprintf(out, sizeof(out), "[");
+    int o = appendf(out, sizeof(out), 0, "[");
     int lines = board_hw_config_get().num_lines;
     for (int l = 0; l < lines && l < AUDIO_NUM_LINES; l++) {
         voice_fx_stats_t d, u;
         audio_voice_fx_stats(l, true, &d);
         audio_voice_fx_stats(l, false, &u);
         #define DB(v) ((v) > 0 ? 20.0f * log10f((float)(v) / 32768.0f) : -99.0f)
-        o += snprintf(out + o, sizeof(out) - o,
+        o = appendf(out, sizeof(out), o,
             "%s{\"line\":%d,\"fx\":%d,\"name\":\"%s\","
             "\"down\":{\"n\":%lu,\"in_pk\":%.1f,\"in_rms\":%.1f,\"out_pk\":%.1f,\"out_rms\":%.1f,\"lim\":%lu},"
             "\"up\":{\"n\":%lu,\"in_pk\":%.1f,\"in_rms\":%.1f,\"out_pk\":%.1f,\"out_rms\":%.1f,\"lim\":%lu}}",
@@ -12384,7 +12384,7 @@ static esp_err_t voice_fx_json_handler(httpd_req_t *req)
             DB((int32_t)u.out_rms), (unsigned long)u.limited);
         #undef DB
     }
-    snprintf(out + o, sizeof(out) - o, "]");
+    (void)appendf(out, sizeof(out), o, "]");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, out);
     return ESP_OK;
@@ -12799,7 +12799,7 @@ static esp_err_t voip_instructions_txt_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Content-Disposition",
         "attachment; filename=\"voip_setup_instructions.txt\"");
     httpd_resp_set_type(req, "text/plain");
-    httpd_resp_send(req, body, off);
+    httpd_resp_send(req, body, clamp_send_len(off, sizeof(body)));
     return ESP_OK;
 }
 
@@ -14652,16 +14652,18 @@ static bool request_signed_in(httpd_req_t *req)
 }
 
 /* `then` must be a path on this board: not empty, starting with one '/'. */
-static void sanitize_then(char *then)
+static void sanitize_then(char *then, size_t cap)
 {
+    if (!then || cap == 0) return;
     bool ok = then[0] == '/' && then[1] != '/' && then[1] != '\\';
     for (const char *p = then; ok && *p; p++) ok = (unsigned char)*p > ' ' && *p != '"' && *p != '<';
-    if (!ok) strcpy(then, "/settings");
+    if (!ok) strlcpy(then, "/settings", cap);
 }
 
 /* The page a refused form came from (Referer), as a path. */
 static void referer_path(httpd_req_t *req, char *out, size_t len)
 {
+    if (!out || len == 0) return;
     char ref[200];
     out[0] = '\0';
     if (httpd_req_get_hdr_value_str(req, "Referer", ref, sizeof(ref)) == ESP_OK) {
@@ -14669,7 +14671,7 @@ static void referer_path(httpd_req_t *req, char *out, size_t len)
         p = p ? strchr(p + 3, '/') : NULL;
         if (p) snprintf(out, len, "%s", p);
     }
-    sanitize_then(out);
+    sanitize_then(out, len);
 }
 
 /* Answers a request that needs a sign-in: a browser navigation (a form
@@ -14683,7 +14685,7 @@ static esp_err_t send_sign_in_needed(httpd_req_t *req)
         char then[160], enc[480], loc[512];
         if (req->method == HTTP_GET) {
             snprintf(then, sizeof(then), "%.159s", req->uri);
-            sanitize_then(then);
+            sanitize_then(then, sizeof(then));
         } else {
             referer_path(req, then, sizeof(then));
         }
@@ -14730,7 +14732,7 @@ static esp_err_t login_page_handler(httpd_req_t *req)
         httpd_query_key_value(query, "err", err, sizeof(err));
         httpd_query_key_value(query, "wait", wait, sizeof(wait));
     }
-    sanitize_then(then);
+    sanitize_then(then, sizeof(then));
     char ethen[160 * 6];
     html_escape(then, ethen, sizeof(ethen));
 
@@ -14795,7 +14797,7 @@ static esp_err_t login_handler(httpd_req_t *req)
     char password[WEBAUTH_PASSWORD_MAX + 1] = "", then[160] = "";
     form_field(body, "password", password, sizeof(password));
     form_field(body, "then", then, sizeof(then));
-    sanitize_then(then);
+    sanitize_then(then, sizeof(then));
     char enc[480], loc[560];
     url_encode_path(then, enc, sizeof(enc));
 
@@ -14945,7 +14947,7 @@ static esp_err_t send_stream_notice(httpd_req_t *req)
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_send(req, html, n);
+    httpd_resp_send(req, html, clamp_send_len(n, sizeof(html)));
     return ESP_OK;
 }
 
