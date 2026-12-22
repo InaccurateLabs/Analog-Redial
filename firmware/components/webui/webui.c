@@ -11983,12 +11983,19 @@ static esp_err_t payphone_json_handler(httpd_req_t *req)
         {   /* The last fire's coil current: "t_100us:mA:hv_dv,..." (a string: 200 points don't fit a cJSON tree) */
             coinboard_ft_pt_t ft[COINBOARD_FT_MAX];
             int fp = 0, fw = -1, fn = coinboard_fire_trace(ft, COINBOARD_FT_MAX, &fp, &fw);
-            char *fs = malloc(fn * 18 + 2);
+            if (fn < 0) fn = 0;
+            size_t fs_cap = (size_t)fn * 20 + 2;
+            char *fs = malloc(fs_cap);
             if (fs) {
-                int o = 0;
+                size_t o = 0;
                 fs[0] = '\0';
-                for (int k = 0; k < fn; k++)
-                    o += snprintf(fs + o, 20, "%s%u:%d:%d", k ? "," : "", (unsigned)ft[k].t_100us, ft[k].i_ma, ft[k].hv_dv);
+                for (int k = 0; k < fn && o < fs_cap - 1; k++) {
+                    int r = snprintf(fs + o, fs_cap - o, "%s%u:%d:%d", k ? "," : "",
+                                     (unsigned)ft[k].t_100us, ft[k].i_ma, ft[k].hv_dv);
+                    if (r < 0) break;
+                    if ((size_t)r >= fs_cap - o) { o = fs_cap - 1; break; }
+                    o += (size_t)r;
+                }
                 cJSON_AddStringToObject(b, "ft", fs);
                 free(fs);
             }
