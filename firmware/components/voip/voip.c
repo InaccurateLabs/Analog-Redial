@@ -1772,14 +1772,17 @@ static void handle_request(const char *msg, const struct sockaddr_in *src)
  * VoIP is even configured, or against a different host entirely). */
 static bool resolve_host(const char *host, char *ip_out, size_t ip_out_len, bool log_failure)
 {
+    if (!host || !ip_out || ip_out_len == 0) return false;
     struct in_addr a;
     if (inet_aton(host, &a)) { strncpy(ip_out, host, ip_out_len - 1); ip_out[ip_out_len - 1] = 0; return true; }
 
     size_t hl = strlen(host);
     if (hl > 6 && strcasecmp(host + hl - 6, ".local") == 0) {
         char base[64];
-        strncpy(base, host, sizeof(base) - 1); base[sizeof(base) - 1] = 0;
-        base[hl - 6] = '\0';
+        size_t bl = hl - 6;
+        if (bl >= sizeof(base)) bl = sizeof(base) - 1;
+        memcpy(base, host, bl);
+        base[bl] = '\0';
         esp_ip4_addr_t ip;
         if (mdns_query_a(base, 2000, &ip) == ESP_OK) {
             snprintf(ip_out, ip_out_len, IPSTR, IP2STR(&ip));
