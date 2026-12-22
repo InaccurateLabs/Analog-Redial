@@ -2125,69 +2125,6 @@ static int cmd_sd_test(int argc, char **argv)
     return sdcard_selftest(NULL, NULL) == ESP_OK ? 0 : 1;
 }
 
-#ifdef BOARD_BT_MFB_PIN   /* SMD4/SMD5 pin maps only */
-/* bm64_diagpins [rst p20]: show or set which spare pins the carrier's RST_N and
- * P2_0 leads are on (kept in NVS; the documented wiring is RST_N = GPIO19,
- * P2_0 = GPIO20). */
-static int cmd_bm64_diagpins(int argc, char **argv)
-{
-    if (argc >= 3) {
-        esp_err_t err = bt_companion_diag_pins_set(atoi(argv[1]), atoi(argv[2]));
-        if (err != ESP_OK) { printf("bm64_diagpins: want two different pins: 18-21 (GPIO), or on v6 100-103 (J10 P4-P7)\n"); return 1; }
-        printf("saved; reboot (the EEPROM check runs at start-up)\n");
-    }
-    int r, p;
-    bt_companion_diag_pins_get(&r, &p);
-    if (r >= 100) printf("RST_N lead on J10 P%d, P2_0 lead on J10 P%d\n", r - 100 + 4, p - 100 + 4);
-    else printf("RST_N lead on GPIO%d, P2_0 lead on GPIO%d\n", r, p);
-    return 0;
-}
-#endif
-
-/* ---------- bm64_config ----------
- * A thin wrapper: the IBDK entry sequence, HCI init and the ACL-based
- * EEPROM read/write all live in bt_companion so the web UI can run the
- * config check too (see bt_companion.h's "IBDK mode + EEPROM access"). */
-
-/* Checks (and with 'apply', repairs) the handful of EEPROM bytes this board
- * needs for analog audio out of the BM64. Handles the whole disruptive
- * sequence itself -- parks the poll task, enters IBDK, restores normal mode
- * -- so it does NOT want bt_enable 0 first. */
-static int cmd_bm64_config(int argc, char **argv)
-{
-    bool apply = (argc > 1 && (strcmp(argv[1], "apply") == 0 || strcmp(argv[1], "fix") == 0));
-    printf("%s BM64 EEPROM config -- Bluetooth drops for ~15s...\n",
-           apply ? "Checking and repairing" : "Checking");
-
-    bm64_config_report_t rep;
-    esp_err_t err = bt_companion_config_check(apply, &rep);
-    if (err == ESP_ERR_NOT_SUPPORTED) {
-        printf("bm64_config: this board has no GPIO control of the BM64 mode pins\n");
-        return 1;
-    }
-
-    if (rep.bd_addr[0]) printf("module BD address: %s\n", rep.bd_addr);
-    for (int i = 0; i < rep.n_items; i++) {
-        const bm64_config_item_t *it = &rep.items[i];
-        printf("  0x%04X: got %02X want %02X  %-8s %s\n",
-               it->addr, it->found, it->expected,
-               it->written ? "WRITTEN" : (it->matched ? "ok" : "MISMATCH"),
-               it->what ? it->what : "");
-    }
-    if (rep.error[0]) {
-        printf("bm64_config: %s\n", rep.error);
-        return 1;
-    }
-    if (rep.ok) {
-        printf("bm64_config: all %d bytes correct%s\n", rep.n_items,
-               rep.n_written ? " (after writing)" : "");
-    } else {
-        printf("bm64_config: %d of %d byte(s) still wrong -- run 'bm64_config apply' to fix\n",
-               rep.n_mismatched, rep.n_items);
-    }
-    return 0;
-}
-
 static int cmd_device_name(int argc, char **argv)
 {
     if (argc < 2) {
@@ -2205,18 +2142,18 @@ static int cmd_device_name(int argc, char **argv)
     return 0;
 }
 
-static int cmd_bm64_pair(int argc, char **argv)
+static int cmd_bt_pair(int argc, char **argv)
 {
     (void)argc; (void)argv;
     esp_err_t err = bt_companion_start_pairing();
     if (err != ESP_OK) {
-        printf("bm64_pair: failed (%s) -- bt_companion must be enabled and link up\n",
+        printf("bt_pair: failed (%s) -- bt_companion must be enabled and link up\n",
                esp_err_to_name(err));
         return 1;
     }
     char name[32] = {0};
     board_name_get(name, sizeof(name));
-    printf("bm64_pair: pairing started as '%s' -- LED should blink blue, check your phone\n", name);
+    printf("bt_pair: pairing started as '%s' -- LED should blink blue, check your phone\n", name);
     return 0;
 }
 
@@ -2688,20 +2625,13 @@ void bringup_console_start(void)
     register_cmd("sip_hangup", "Hang up a SIP call: sip_hangup [line]", cmd_sip_hangup);
     register_cmd("sip_dtmf", "Send keys into an answered SIP call (RFC 4733): sip_dtmf <keys> [line]", cmd_sip_dtmf);
     register_cmd("sd_test", "microSD: mount (if needed), print card info, write/read/verify", cmd_sd_test);
-    /* Registered unconditionally now -- bt_companion returns
-     * ESP_ERR_NOT_SUPPORTED with a clear message on boards whose pin map has
-     * no BM64 mode pins, which beats the command silently not existing. */
-    register_cmd("bm64_config", "Check (or 'bm64_config apply' to repair) the BM64 EEPROM bytes needed for analog audio -- handles IBDK entry/exit itself, no bt_enable 0 needed", cmd_bm64_config);
     register_cmd("device_name", "Get/set device name (BT + mDNS): device_name [new_name] -- persists to NVS, takes effect on reboot", cmd_device_name);
     register_cmd("bt_enable", "Get/set bt_companion enabled: bt_enable [0|1]", cmd_bt_enable);
     register_cmd("bt_sleep", "BT401 sleep timer: bt_sleep [hours 0-24 | now]", cmd_bt_sleep);
-    register_cmd("bm64_pair", "Start BT pairing (discoverable mode): bm64_pair -- bt_companion must be enabled and link up", cmd_bm64_pair);
+    register_cmd("bt_pair", "Start Bluetooth pairing (discoverable mode): bt_pair -- Bluetooth must be on and the module up", cmd_bt_pair);
     register_cmd("gpiotest", "Is something driving this pin? gpiotest <gpio> (reads with pull-down, then pull-up)", cmd_gpiotest);
     register_cmd("pinshort", "Are two pins joined? pinshort <gpio a> <gpio b> (drives a, watches b)", cmd_pinshort);
     register_cmd("hwcfg", "Hardware config (like Settings -> General -> Board hardware): hwcfg [bt none|auto|bm64|bt401] [lines 1|2] [sd 0|1], then reboot", cmd_hwcfg);
-#ifdef BOARD_BT_MFB_PIN
-    register_cmd("bm64_diagpins", "Which pins the carrier's RST_N / P2_0 leads are on: bm64_diagpins [rst_gpio p20_gpio] (18-21)", cmd_bm64_diagpins);
-#endif
 
     /* esp_console_new_repl_*() above probes the terminal with a "device
      * status request" escape sequence (ESC[5n) and waits up to 500ms for the

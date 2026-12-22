@@ -218,7 +218,7 @@ static void load_config(void)
 /* The two EEPROM-programming leads (carrier J2 pin 1 = P2_0, pin 2 = RST_N)
  * are documented on GPIO20 / GPIO19 (header J5's odd pins 3 and 5), but a
  * wire can land on the wrong pin. The pins are runtime values kept in NVS
- * (`bm64_diagpins` sets them). If IBDK entry
+ * (the swapped pair that worked last time is remembered). If IBDK entry
  * fails the documented way it is tried once with the two swapped, and a swap
  * that works is remembered. */
 #ifdef BOARD_BT_MFB_PIN
@@ -292,15 +292,6 @@ static void diag_pins_save(void)
     nvs_set_u8(h, "bt_p20_pin", (uint8_t)s_p20_pin);
     nvs_commit(h);
     nvs_close(h);
-}
-esp_err_t bt_companion_diag_pins_set(int rst, int p20)
-{
-    if (!MP_VALID(rst) || !MP_VALID(p20) || rst == p20) return ESP_ERR_INVALID_ARG;
-    diag_pins_load();
-    s_rst_pin = rst;
-    s_p20_pin = p20;
-    diag_pins_save();
-    return ESP_OK;
 }
 void bt_companion_diag_pins_get(int *rst, int *p20)
 {
@@ -1560,7 +1551,7 @@ esp_err_t bt_companion_ibdk_enter(bool toggle_pins)
                 s_rst_pin = r0;
                 s_p20_pin = p0;
                 ESP_LOGE(TAG, "IBDK: neither way worked. Check the leads reach the carrier's J2 and the "
-                              "module has power. `bm64_diagpins <rst> <p20>` tells the firmware which of GPIO18-21 they are (now RST_N=GPIO%d, P2_0=GPIO%d)",
+                              "module has power (RST_N=GPIO%d, P2_0=GPIO%d)",
                          s_rst_pin, s_p20_pin);
             }
             return e;
@@ -1699,10 +1690,6 @@ esp_err_t bt_companion_ibdk_enter(bool toggle_pins)
     (void)toggle_pins; return ESP_ERR_NOT_SUPPORTED;
 }
 esp_err_t bt_companion_ibdk_exit(void) { return ESP_ERR_NOT_SUPPORTED; }
-esp_err_t bt_companion_diag_pins_set(int rst_gpio, int p20_gpio)
-{
-    (void)rst_gpio; (void)p20_gpio; return ESP_ERR_NOT_SUPPORTED;
-}
 void bt_companion_diag_pins_get(int *rst_gpio, int *p20_gpio)
 {
     if (rst_gpio) *rst_gpio = -1;

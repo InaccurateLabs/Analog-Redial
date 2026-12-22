@@ -147,6 +147,10 @@ Unlike J5 on v4 and v5, they work with two lines and a card fitted.
 
 ### BM64 one-time setup on v6: the two programming leads go to J10
 
+> The BM64 is the older Bluetooth option, kept working for boards already built with it. For a
+> new build use the [BT401 board](bt401.md), which needs none of this. The BM64's console
+> bring-up commands were removed in December 2026; the check below runs from the web page.
+
 A BM64 carrier needs its audio settings written to the module's EEPROM once. The firmware does
 it by putting the module into its programming mode, which takes two thin wires from the carrier's
 2-pin programming pads to the main board. On v5 those go to the J5 header and the board must be a
@@ -160,12 +164,11 @@ stay in use:**
 
 1. Wire the two leads (pin 1 to P4, pin 2 to P5) with the carrier plugged into J2 as usual, and
    choose **BM64** under Settings → General → Board hardware.
-2. Start the check: Settings → Bluetooth → **Check and repair module configuration**, or in the serial console
-   `bt_enable 0`, then `bm64_config apply`, then `bt_enable 1`. Bluetooth drops for about 15 s
-   (the console prints each step). It lists six EEPROM bytes and writes only the ones that are
+2. Start the check: Settings → Bluetooth → **Check and repair module configuration**.
+   Bluetooth drops for about 15 s. It lists six EEPROM bytes and writes only the ones that are
    wrong, so it is safe to run again and a module that is already set up reports "all 6 bytes correct".
 3. If the leads are on each other's pins, the firmware tries them the other way round once and
-   remembers a swap that works. To set them by hand: `bm64_diagpins 101 100` (RST_N pin, then P2_0 pin).
+   remembers a swap that works.
 4. **Take both wires off afterwards.** They sit on J10's P4 and P5, and those pins drive the
    module's reset and mode inputs if anything switches them: a dial code, Home Assistant or the
    J10 test buttons would reset the module.

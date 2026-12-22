@@ -195,8 +195,7 @@ capacitors and resistors that are already on the board.
   a carrier board (KiCad project `Bluetooth/BM64/BM64_Board_v1`) with an 8-pin female header, a male one on the
   main board. It costs more and needs a **one-time setup**: the BM64's audio settings are written to the module
   by the firmware the first time it runs. That needs two thin wires from the carrier's 2-pin programming pads to
-  the main board's J5 header (the firmware looks for them on GPIO19/20; `bm64_diagpins` in the console tells it
-  if they're elsewhere), and the board configured as one line with no microSD. After that the wires come off.
+  the main board's J5 header (the firmware looks for them on GPIO19/20, and tries them swapped once if the setup fails), and the board configured as one line with no microSD. After that the wires come off.
   **On a v6 board** the wires go to J10 (P4 and P5) instead, and line 2 and the microSD card can stay
   in use: see [BM64 one-time setup on v6](hardware-smd6.md#bm64-one-time-setup-on-v6-the-two-programming-leads-go-to-j10).
 
