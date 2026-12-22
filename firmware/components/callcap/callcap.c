@@ -75,6 +75,8 @@ static void dl_tap(int line, const int16_t *mono, size_t n, void *ctx)
     (void)line; (void)ctx;
     if (n > MAX_FRAME) n = MAX_FRAME;
     size_t m = n / s.decim;
+    size_t max_m = sizeof(s_dl) / sizeof(s_dl[0]);
+    if (m > max_m) m = max_m;
     for (size_t i = 0; i < m; i++) s_dl[i] = avg_decim(mono + i * s.decim, s.decim);
     s_dl_n = m;
 }
