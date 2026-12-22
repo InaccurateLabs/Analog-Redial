@@ -2152,6 +2152,17 @@
 				)
 			)
 		)
+		(property "LCSC" "C52923"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "239f6c34-0c89-4bd2-b373-55ddb7428fc2")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(path "/4c8bc60c-5db8-428e-9d15-c6641f03fc22")
 		(sheetname "/")
 		(sheetfile "DFR0781_BT401_board_v2.kicad_sch")
