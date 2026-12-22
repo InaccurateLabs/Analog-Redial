@@ -4,7 +4,7 @@
 
 A two-part case, a box and a lid, that you print yourself. The boards are
 different lengths, so **each board version has its own case**: a v4 case
-will not fit a v5 or v6. **v5 and v6 boards both use the v5+ cases.**
+will not fit a v5 or v6. **v5 and v6 boards both use the v5-6 cases.**
 
 <!-- TODO: photo of the finished board in its case (docs/pics/board_in_case.jpg) -->
 ![A v4 board in its 3D-printed case](pics/v4_case.jpg)
@@ -38,18 +38,18 @@ Each part comes as a **STEP** file (for editing in CAD) and an **STL** file
 
 ### v5 and v6
 
-In [`hardware/3d-printed-case/Analog Redial v5+/`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B),
+In [`hardware/3d-printed-case/Analog Redial v5-6/`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/3d-printed-case/Analog%20Redial%20v5-6),
 in `STEP/` and `STL/` folders. The outside is 130 × 70 × 35 mm. Pick the box for the number
 of phone lines you fitted and for the kind of ESP32 module on the board:
 
 | Part | STEP | STL |
 |---|---|---|
-| Box, one line, real ESP32-C6-DevKitC-1 | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STEP/AnalogRedial-v5%20-%20Box-1Line-32pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STL/AnalogRedial-v5%20-%20Box-1Line-32pinESP32.stl) |
-| Box, one line, 30-pin clone module | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STEP/AnalogRedial-v5%20-%20Box-1Line-30pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STL/AnalogRedial-v5%20-%20Box-1Line-30pinESP32.stl) |
-| Box, two lines, real ESP32-C6-DevKitC-1 | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STEP/AnalogRedial-v5%20-%20Box-2Lines-32pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STL/AnalogRedial-v5%20-%20Box-2Lines-32pinESP32.stl) |
-| Box, two lines, 30-pin clone module | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STEP/AnalogRedial-v5%20-%20Box-2Lines-30pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STL/AnalogRedial-v5%20-%20Box-2Lines-30pinESP32.stl) |
-| Lid, with logo | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STEP/AnalogRedial-v5%20-%20Lid-withLogo.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STL/AnalogRedial-v5%20-%20Lid-withLogo.stl) |
-| Lid, plain | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STEP/AnalogRedial-v5%20-%20Lid-noLogo.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5%2B/STL/AnalogRedial-v5%20-%20Lid-noLogo.stl) |
+| Box, one line, real ESP32-C6-DevKitC-1 | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Box-1Line-32pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Box-1Line-32pinESP32.stl) |
+| Box, one line, 30-pin clone module | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Box-1Line-30pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Box-1Line-30pinESP32.stl) |
+| Box, two lines, real ESP32-C6-DevKitC-1 | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Box-2Lines-32pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Box-2Lines-32pinESP32.stl) |
+| Box, two lines, 30-pin clone module | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Box-2Lines-30pinESP32.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Box-2Lines-30pinESP32.stl) |
+| Lid, with logo | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Lid-withLogo.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Lid-withLogo.stl) |
+| Lid, plain | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Lid-noLogo.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Lid-noLogo.stl) |
 
 **The USB hole.** The real ESP32-C6-DevKitC-1 has its USB-C connector at the edge of its
 board, and the box has a normal-sized hole for the plug. The 30-pin clone modules have the

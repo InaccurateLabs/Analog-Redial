@@ -21,7 +21,7 @@ The `.step` files are the same parts, for editing in CAD.
 
 ## v5 and v6 boards
 
-**v5 and v6 boards both use the v5+ cases.** They are in [`Analog Redial v5+/`](Analog%20Redial%20v5%2B/), with `STEP/` and `STL/` folders. v5 is 5 mm
+**v5 and v6 boards both use the v5-6 cases.** They are in [`Analog Redial v5-6/`](Analog%20Redial%20v5-6/), with `STEP/` and `STL/` folders. v5 is 5 mm
 longer than v4, so the v4 case won't fit it. v6 has the same outline and mounting holes as v5,
 so this case should fit it too (not tried yet). Print one box and one lid.
 
