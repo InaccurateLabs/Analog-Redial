@@ -1,0 +1,8 @@
+[Unit]
+Description=Allow the addresses behind the names in /etc/redial-allowlist/names (SIP/RTP and the admin page)
+After=redial-allowlist.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/redial-allowlist-names

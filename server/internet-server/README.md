@@ -30,7 +30,8 @@ firewall (ufw) does the rest. SIP is on 5160, not 5060, to avoid most scanners.
 | `asterisk/pjsip.conf`, `extensions.conf`, `rtp.conf`, `logger.conf` | `/etc/asterisk/` (owner `asterisk`, mode 640). The provisioner's installer adds its `#include` lines |
 | `asterisk/modules-noload.txt` | Lines for `/etc/asterisk/modules.conf`, above `[global]`: turns off every channel driver but PJSIP (Asterisk 20 still starts chan_sip on 5060 otherwise) |
 | `redial-allowlist` | `/usr/local/sbin/`: manages the `redial-sip` (timed) and `redial-static` (permanent) ipsets |
-| `systemd/*` | `/etc/systemd/system/`: creates the set before ufw starts, saves it hourly |
+| `redial-allowlist-names` | `/usr/local/sbin/`: lets in the addresses behind DNS names (a home's dynamic-DNS name), for SIP/RTP and the admin page |
+| `systemd/*` | `/etc/systemd/system/`: creates the set before ufw starts, saves it hourly, checks the names every 5 minutes |
 | `before.rules.snippet` | Added to `/etc/ufw/before.rules`: SIP and RTP only from the set |
 | `fail2ban-asterisk.local` | `/etc/fail2ban/jail.d/asterisk.local` |
 
@@ -46,6 +47,8 @@ sudo apt install asterisk ipset python3-venv fail2ban
 echo "203.0.113.7  # my home" | sudo tee /etc/redial-allowlist/static
 sudo systemctl daemon-reload
 sudo systemctl enable --now redial-allowlist.service redial-allowlist-save.timer
+sudo systemctl enable --now redial-allowlist-names.timer   # writes the Caddyfile's admin-ips.caddy
+sudo redial-allowlist-names
 sudo ufw allow 22/tcp && sudo ufw allow 443/tcp && sudo ufw enable && sudo ufw reload
 sudo systemctl restart asterisk caddy fail2ban
 cd ../voip-provisioner
@@ -74,8 +77,18 @@ sudo redial-allowlist add 198.51.100.4 0      # forever
 sudo redial-allowlist del 198.51.100.4
 ```
 
-Permanent entries go in `/etc/redial-allowlist/static`. Put your own address
-in fail2ban's `ignoreip` too: an Asterisk ban blocks every port, SSH included.
+Permanent entries go in `/etc/redial-allowlist/static`. A home whose address
+changes goes in `/etc/redial-allowlist/names` as its dynamic-DNS name, one per
+line; `redial-allowlist-names` looks them up every 5 minutes, lets the
+current address in and drops the old one:
+
+```bash
+echo "myhome.ddns.example" | sudo tee /etc/redial-allowlist/names
+sudo systemctl enable --now redial-allowlist-names.timer
+```
+
+Put your own addresses and names in fail2ban's `ignoreip` too (it takes DNS
+names): an Asterisk ban blocks every port, SSH included.
 
 ## The admin page
 
@@ -106,8 +119,10 @@ Then reach it either way:
   ```
 
   run `ssh voip-admin` and open http://localhost:8079/admin.
-- **From fixed addresses**: list them in the Caddyfile's `@admin_ok` block and
-  open `https://voip.example.com/admin`. Everyone else gets "not found".
+- **From your own addresses**: everything in `/etc/redial-allowlist/static`
+  and `/etc/redial-allowlist/names` may open `https://voip.example.com/admin`
+  (`redial-allowlist-names` keeps `/etc/caddy/admin-ips.caddy` up to date).
+  Everyone else gets "not found".
 
 It locks out an address for 15 minutes after 5 wrong passwords. Needs
 `qrencode` for the QR code (`sudo apt install qrencode`).

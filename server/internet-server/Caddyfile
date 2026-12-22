@@ -13,11 +13,12 @@ voip.example.com {
 			disable_http_challenge
 		}
 	}
-	# Admin page (redial_admin.py): only from the addresses listed here, e.g. a
-	# VPN's fixed address. It's also reachable by SSH tunnel to 127.0.0.1:8079.
+	# Admin page (redial_admin.py): only from the allowlist's static addresses
+	# and DNS names; redial-allowlist-names writes them to admin-ips.caddy.
+	# It's also reachable by SSH tunnel to 127.0.0.1:8079.
 	@admin_ok {
 		path /admin /admin/*
-		remote_ip 203.0.113.10
+		import /etc/caddy/admin-ips.caddy
 	}
 	handle @admin_ok {
 		reverse_proxy 127.0.0.1:8079

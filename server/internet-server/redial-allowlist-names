@@ -1,0 +1,54 @@
+#!/bin/sh
+# Lets in addresses that sit behind a changing DNS name, such as a home's
+# dynamic-DNS name: SIP and RTP (the redial-static ipset) and the admin page
+# (Caddy's @admin_ok). Run every few minutes by redial-allowlist-names.timer.
+#
+#   /etc/redial-allowlist/names    one DNS name per line (# comments allowed)
+#
+# Each run resolves the names (IPv4), adds what they point at, and drops what
+# they pointed at before. The admin page is allowed from these addresses and
+# from everything in /etc/redial-allowlist/static; Caddy is reloaded only when
+# that list changes (the file it imports: /etc/caddy/admin-ips.caddy).
+set -eu
+NAMES=/etc/redial-allowlist/names
+STATIC=/etc/redial-allowlist/static
+STATE=/var/lib/redial-allowlist/names-ips
+SNIPPET=/etc/caddy/admin-ips.caddy
+SET=redial-static
+IPSET=/usr/sbin/ipset
+
+is_ipv4() { echo "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
+
+now=""
+if [ -f "$NAMES" ]; then
+    for name in $(grep -vE '^\s*(#|$)' "$NAMES" | awk '{print $1}'); do
+        for ip in $(getent ahostsv4 "$name" | awk '{print $1}' | sort -u); do
+            is_ipv4 "$ip" && now="$now $ip"
+        done
+    done
+fi
+now=$(echo $now | tr ' ' '\n' | sort -u | tr '\n' ' ')
+
+# SIP/RTP: add the current addresses, drop old ones unless listed as static.
+mkdir -p "$(dirname "$STATE")"
+before=$(cat "$STATE" 2>/dev/null || true)
+static=$( [ -f "$STATIC" ] && grep -vE '^\s*(#|$)' "$STATIC" | awk '{print $1}' || true)
+for ip in $now; do $IPSET add -exist $SET "$ip"; done
+for ip in $before; do
+    case " $now " in *" $ip "*) continue ;; esac
+    echo "$static" | grep -qx "$ip" && continue
+    $IPSET del -exist $SET "$ip"
+    logger -t redial-allowlist-names "dropped $ip"
+done
+[ "$before" != "$(echo $now)" ] && [ -n "$now" ] && logger -t redial-allowlist-names "allowed $now"
+# A name that didn't resolve this time keeps its last addresses (DNS hiccup).
+[ -n "$now" ] && echo $now > "$STATE"
+
+# Admin page: static addresses plus the names' current ones.
+ips=$(echo $static $(cat "$STATE" 2>/dev/null || true) | tr ' ' '\n' | sort -u | tr '\n' ' ')
+want="remote_ip ${ips:-127.0.0.1}"
+if [ "$(cat "$SNIPPET" 2>/dev/null || true)" != "$want" ]; then
+    echo "$want" > "$SNIPPET.tmp"
+    mv "$SNIPPET.tmp" "$SNIPPET"
+    if systemctl is-active -q caddy; then systemctl reload caddy; fi
+fi
