@@ -284,9 +284,11 @@ Wi-Fi. Type `help` for the full list. A good first run on a new board:
 4. `ring 0 3`: rings the bell for 3 seconds
 
 | Command | What it does |
-|---------|--------------|
+|---|---|
 | `selftest` | Guided hardware check; start here |
 | `board_info` | Board type and pin map the firmware is using |
+| `version` | Firmware version, build date and the image it was built for |
+| `time` | Local and UTC date and time, once the board has set its clock from the network |
 | `codec_detect` | Checks the audio codec answers |
 | `status` | State of each phone line |
 | `hookmon [secs]` | Shows hook-switch changes as you lift and replace the handset |
@@ -300,6 +302,7 @@ Wi-Fi. Type `help` for the full list. A good first run on a new board:
 | `sd_test` | microSD card info plus a write/read check |
 | `wifi_status` / `wifi_set <ssid> <pass>` | Check or set Wi-Fi without the web interface. For a network name with an apostrophe, accent or emoji (an iPhone hotspot's "Name’s iPhone"), run `wifi_scan` and use `wifi_set #3 <pass>`; `wifi_set -u` takes `%XX` escapes for any bytes |
 | `reboot` | Restart, keeping the monitor attached |
+| `shutdown [hours] [nohook]` | Deep sleep: Wi-Fi, audio and line 2 off. Lifting line 1's handset wakes it (that line's SLIC stays on, so the phone still feels live), and so does a number of hours if you give one; `nohook` turns line 1 off too and needs the hours. RESET or unplugging the power always works. Waking is a full restart. The network can't wake it: the radio is off |
 
 ## 7. Preparing boards for someone else
 

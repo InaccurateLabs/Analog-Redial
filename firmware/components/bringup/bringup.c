@@ -40,6 +40,7 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
+#include "esp_sleep.h"
 #include "esp_ota_ops.h"
 #include "soc/lp_aon_reg.h"
 #include "soc/soc.h"
@@ -948,6 +949,75 @@ static int cmd_download(int argc, char **argv)
     vTaskDelay(pdMS_TO_TICKS(200));
     REG_SET_BIT(LP_AON_SYS_CFG_REG, LP_AON_FORCE_DOWNLOAD_BOOT);
     esp_restart();
+    return 0;
+}
+
+/* ---------- shutdown: deep sleep until the handset is lifted, a timer, or RESET ----------
+ * Everything is off except the ESP32's low-power core and line 1's SLIC,
+ * which stays powered so lifting the handset (SHK goes high on an LP GPIO:
+ * GPIO6, or GPIO1 on v2) wakes the board. Waking is a full restart, as after
+ * a power cut. The network can't wake it: the radio is off in deep sleep. */
+static int cmd_shutdown(int argc, char **argv)
+{
+    bool hook = true;
+    double hours = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "nohook")) hook = false;
+        else if ((hours = atof(argv[i])) <= 0 || hours > 24 * 365) {
+            printf("usage: shutdown [hours] [nohook]\n"
+                   "  Deep sleep. Wakes when line 1's handset is lifted (unless nohook), after\n"
+                   "  [hours] if given, or on RESET / a power cycle.\n");
+            return 1;
+        }
+    }
+    if (!hook && hours <= 0) {
+        printf("shutdown nohook needs a number of hours, or only RESET could wake the board\n");
+        return 1;
+    }
+    for (int l = 0; l < AUDIO_NUM_LINES; l++) {
+        if (telephony_state(l) != TEL_IDLE || ag1170_is_offhook(l)) {
+            printf("line %d is in use or off the hook: hang up first\n", l + 1);
+            return 1;
+        }
+    }
+    board_line_pins_t p0 = board_line_pins(0);
+    if (hook && !esp_sleep_is_valid_wakeup_gpio(p0.shk)) {
+        printf("line 1's hook pin (GPIO%d) can't wake this chip: use shutdown <hours> nohook\n", p0.shk);
+        return 1;
+    }
+
+    for (int l = 0; l < AUDIO_NUM_LINES; l++) {
+        audio_tx_silence(l);
+        ag1170_ring_stop(l);
+        if (l > 0 || !hook) ag1170_set_power(l, false);
+    }
+    es8388_set_dac_mute(true);
+    printf("shutting down: wakes %s%s%s, or on RESET\n",
+           hook ? "when line 1's handset is lifted" : "",
+           hook && hours > 0 ? ", " : "",
+           hours > 0 ? "after the timer" : "");
+    if (hours > 0) printf("timer: %.2f h\n", hours);
+    fflush(stdout);
+    esp_wifi_stop();
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    /* Keep the SLIC control pins where they are through the sleep: line 1
+     * running (or powered down with nohook), line 2 powered down. Unheld,
+     * they'd float and the SLIC could ring or reverse. */
+    for (int l = 0; l < 2; l++) {
+        board_line_pins_t p = board_line_pins(l);
+        if (l == 1 && (board_hw_config_get().num_lines < 2 || BOARD_LINE1_ON_EXPANDER)) break;
+        gpio_num_t outs[3] = { p.fr, p.rm, p.pd };
+        for (int k = 0; k < 3; k++) if (outs[k] != GPIO_NUM_NC && outs[k] >= 0) gpio_hold_en(outs[k]);
+    }
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+    gpio_deep_sleep_hold_en();   /* the C6 keeps each gpio_hold_en() pin through deep sleep by itself */
+#endif
+
+    if (hook) esp_sleep_enable_ext1_wakeup_io(1ULL << p0.shk,
+                  BOARD_SHK_OFFHOOK_LEVEL ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
+    if (hours > 0) esp_sleep_enable_timer_wakeup((uint64_t)(hours * 3600.0 * 1e6));
+    esp_deep_sleep_start();
     return 0;
 }
 
@@ -3430,6 +3500,7 @@ void bringup_console_start(void)
     register_cmd("silence", "Stop audio: silence [line]", cmd_silence);
     register_cmd("loopback", "Mic->speaker: loopback [line] [0|1]", cmd_loopback);
     register_cmd("capture", "RX level meter, both lines simultaneously: capture [ms]", cmd_capture);
+    register_cmd("shutdown", "Deep sleep until line 1's handset is lifted, a timer or RESET: shutdown [hours] [nohook]", cmd_shutdown);
     register_cmd("reboot", "Software restart of the ESP32 (keeps the monitor attached)", cmd_reboot);
     register_cmd("download", "Reboot into the ROM bootloader for flashing (quiets audio/SLIC first; power-cycle when done)", cmd_download);
     register_cmd("fx", "Voice effect for diagnostics: fx <line> <0-7> [both] (see usage)", cmd_fx);
