@@ -64,6 +64,7 @@
 #include "webauth.h"
 #include "webhook.h"
 #include "mqtt_ha.h"
+#include "osc.h"
 #include "payphone.h"
 #include "payphone_types.h"
 #include "coinboard.h"
@@ -2094,6 +2095,7 @@ static const settings_tab_t SETTINGS_TABS[] = {
     { "voip",       "VoIP",                   "settings.tab.voip",      2 },
     { "bluetooth",  "Bluetooth",              "settings.tab.bluetooth", 2 },
     { "home",       "Home Assistant",         "settings.tab.home",      2 },
+    { "osc",        "OSC (beta)",             "settings.tab.osc",       2 },
     { "general",    "General & Wi-Fi",        "settings.tab.general",   3 },
     { "hardware",   "Hardware & firmware",    "settings.tab.hardware",  3 },
     { "storage",    "Storage",                "settings.tab.storage",   3 },
@@ -2245,6 +2247,75 @@ static int append_webhook_card(char *buf, size_t cap, int off)
         "events are offhook, onhook, dial, wrong_number, ring, answering_machine, recording "
         "and test. Experimental: see docs/home-assistant.md.");
     return appendf(buf, cap, off, "</div>");
+}
+
+/* Settings -> OSC (osc.h): where events go, whether commands are taken,
+ * and what was sent and received. */
+static int append_osc_cards(char *buf, size_t cap, int off)
+{
+    osc_cfg_t c = osc_get();
+    osc_stats_t st = osc_stats();
+    if (!s_viewer_signed_in) {
+        return appendf(buf, cap, off,
+            "<div class=\"card\"><h2>OSC</h2><p class=\"muted\">%s. Sign in to see or change it.</p></div>",
+            c.enabled ? "On" : "Off");
+    }
+    char ehost[OSC_HOST_MAX * 6], esent[48 * 6], ercv[48 * 6], status[96];
+    html_escape(c.host, ehost, sizeof(ehost));
+    html_escape(st.last_sent, esent, sizeof(esent));
+    html_escape(st.last_received, ercv, sizeof(ercv));
+    if (!c.enabled) snprintf(status, sizeof(status), "off");
+    else if (!st.dest[0]) snprintf(status, sizeof(status), "can't find %.40s yet", c.host);
+    else snprintf(status, sizeof(status), "sending to %s port %u", st.dest, (unsigned)c.port);
+    off = appendf(buf, cap, off,
+        "<div class=\"card\"><h2>Where to send</h2>"
+        "<div class=\"statusrow\"><span class=\"label\">Now</span><span>%s</span></div>"
+        "<form method=\"POST\" action=\"/osc\" class=\"settings-form\">"
+        "<input type=\"hidden\" name=\"action\" value=\"save\">"
+        "<label>Computer (IP address or name) <input type=\"text\" name=\"host\" value=\"%s\" "
+        "maxlength=\"%d\" placeholder=\"192.168.1.50\"></label>"
+        "<label>Its OSC port <input type=\"number\" name=\"port\" min=\"1\" max=\"65535\" value=\"%u\"></label>"
+        "<label><input type=\"checkbox\" name=\"accept\" value=\"1\"%s> Accept commands from that "
+        "computer (ring a phone, run a pin code)</label>"
+        "<label>This board's port for commands <input type=\"number\" name=\"lport\" min=\"1\" "
+        "max=\"65535\" value=\"%u\"></label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button>"
+        "<button type=\"submit\" name=\"action\" value=\"test\"%s>Send a test message</button></div>"
+        "</form>",
+        status, ehost, OSC_HOST_MAX - 1, (unsigned)c.port, c.accept ? " checked" : "",
+        (unsigned)c.listen_port, c.enabled ? "" : " disabled");
+    off = appendf(buf, cap, off,
+        "<div class=\"statusrow\"><span class=\"label\">Sent</span><span>%u</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">Received</span><span>%u%s%s</span></div>",
+        (unsigned)st.sent, (unsigned)st.received, st.last_received[0] ? ", last " : "", ercv);
+    if (st.send_failed)
+        off = appendf(buf, cap, off, "<p class=\"hint\">%u messages couldn't be sent.</p>",
+                      (unsigned)st.send_failed);
+    if (st.last_sent[0])
+        off = appendf(buf, cap, off, "<p class=\"hint\">Last sent: %s</p>", esent);
+    if (st.refused)
+        off = appendf(buf, cap, off, "<p class=\"hint\">%u messages ignored (commands off, or from "
+                      "another computer).</p>", (unsigned)st.refused);
+    off = appendf(buf, cap, off, "</div>");
+
+    return appendf(buf, cap, off,
+        "<div class=\"card\"><h2>Messages</h2>"
+        "<p class=\"hint\">Lines are numbered as on this page (line1, line2).</p>"
+        "<p><b>Sent</b></p><ul class=\"hint\">"
+        "<li><code>/redial/line1/hook</code> 1 when the handset is lifted, 0 when it's hung up</li>"
+        "<li><code>/redial/line1/offhook</code>, <code>onhook</code>, <code>dial</code> (the code "
+        "dialed), <code>wrong_number</code>, <code>ring</code>, <code>answering_machine</code>, "
+        "<code>recording</code>, <code>timer</code>, <code>alarm</code>, <code>coin</code>: "
+        "one text argument with the detail</li>"
+        "<li><code>/redial/test</code>: the test button above</li></ul>"
+        "<p><b>Accepted</b> (with Accept commands ticked, from that computer only)</p><ul class=\"hint\">"
+        "<li><code>/redial/line1/ring</code> <i>seconds</i>: ring the bell (1 to 15; "
+        "only when the line is free, and not in quiet hours)</li>"
+        "<li><code>/redial/line1/ringclip</code> <i>clip name</i>: ring, and play the clip to "
+        "whoever answers</li>"
+        "<li><code>/redial/pin/</code><i>code</i>: run a pin action from Dial codes</li>"
+        "<li><code>/redial/ping</code>: answers <code>/redial/pong</code> with the board's name</li>"
+        "</ul></div>");
 }
 
 /* Settings -> General: optional MQTT client with Home Assistant discovery
@@ -8813,6 +8884,14 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
         off = append_ha_codes_card(buf, cap, off);
         off = append_ha_other_systems_card(buf, cap, off);
     }
+    else if (strcmp(tab, "osc") == 0) {
+        off = append_feature_bar(buf, cap, off, "OSC", osc_get().enabled, "/osc",
+            "Open Sound Control, for show and music software such as TouchDesigner, Max, QLab "
+            "or a lighting desk: the board sends pickups, hang-ups, dial codes and rings as OSC "
+            "messages over the network and, if you allow it, takes a few commands back. Off, it "
+            "uses no memory. Turning it off keeps the settings below.");
+        off = append_osc_cards(buf, cap, off);
+    }
     else if (strcmp(tab, "voip") == 0) off = append_voip_tab(buf, cap, off, checked, result, created, createresult);
     else if (strcmp(tab, "bluetooth") == 0) off = append_bluetooth_tab(buf, cap, off);
     else if (strcmp(tab, "payphone") == 0) off = append_payphone_tab(buf, cap, off, sub);
@@ -9861,6 +9940,35 @@ static esp_err_t ha_enable_handler(httpd_req_t *req)
         if (c.enabled) { c.enabled = false; mqtt_ha_set(&c); }
     }
     return redirect_to(req, "/settings?tab=home");
+}
+
+/* POST /osc -- the feature bar ([enabled=1], no action), action=save
+ * (host, port, lport, [accept=1]) or action=test. */
+static esp_err_t osc_handler(httpd_req_t *req)
+{
+    char body[WIFI_FORM_MAX_BODY];
+    READ_FORM_OR_RETURN(req, body);
+    char action[8] = {0}, v[OSC_HOST_MAX] = {0};
+    form_field(body, "action", action, sizeof(action));
+    osc_cfg_t c = osc_get();
+    if (!strcmp(action, "test")) {
+        osc_send_test();
+        return redirect_to(req, "/settings?tab=osc");
+    }
+    if (!strcmp(action, "save")) {
+        if (form_field(body, "host", v, sizeof(v))) strlcpy(c.host, v, sizeof(c.host));
+        if (form_field(body, "port", v, sizeof(v))) c.port = (uint16_t)atoi(v);
+        if (form_field(body, "lport", v, sizeof(v))) c.listen_port = (uint16_t)atoi(v);
+        c.accept = form_field(body, "accept", v, sizeof(v)) && v[0] == '1';
+    } else {
+        c.enabled = form_field(body, "enabled", v, sizeof(v)) && v[0] == '1';
+    }
+    if (osc_set(&c) == ESP_ERR_INVALID_ARG) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "Set the computer's address and both ports before turning OSC on");
+        return ESP_OK;
+    }
+    return redirect_to(req, "/settings?tab=osc");
 }
 
 /* POST /power_warning -- action=dismiss (acknowledge the brownout warning:
@@ -15376,6 +15484,7 @@ esp_err_t webui_start(void)
         { .uri = "/mqtt",            .method = HTTP_POST, .handler = mqtt_handler },
         { .uri = "/voip_enable",     .method = HTTP_POST, .handler = voip_enable_handler },
         { .uri = "/ha_enable",       .method = HTTP_POST, .handler = ha_enable_handler },
+        { .uri = "/osc",             .method = HTTP_POST, .handler = osc_handler },
         { .uri = "/power_warning",   .method = HTTP_POST, .handler = power_warning_handler },
         { .uri = "/memory_warning",  .method = HTTP_POST, .handler = memory_warning_handler },
         { .uri = "/idle_power",      .method = HTTP_POST, .handler = idle_power_settings_handler },

@@ -2,7 +2,7 @@ idf_component_register(
     SRCS "app_main.c"
     INCLUDE_DIRS "."
     EMBED_FILES "../assets/wrong_number.wav"
-    REQUIRES board es8388 audio aec prompts ag1170 dialplan telephony bringup wifi storage sdcard logbuf logctl activity webui idle_power app_update bt_companion webauth webhook mqtt_ha homecall voip_prov autoupdate payphone coinboard weather phrases hunt
+    REQUIRES board es8388 audio aec prompts ag1170 dialplan telephony bringup wifi storage sdcard logbuf logctl activity webui idle_power app_update bt_companion webauth webhook mqtt_ha osc homecall voip_prov autoupdate payphone coinboard weather phrases hunt
 )
 
 # Bakes the default audio into the "bundled" partition (partitions.csv) as a

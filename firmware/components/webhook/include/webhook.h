@@ -39,6 +39,9 @@ void webhook_eventf(const char *event, int line, const char *fmt, ...)
  * block. NULL removes it. */
 typedef void (*webhook_tap_t)(const char *event, int line, const char *detail);
 void webhook_set_tap(webhook_tap_t tap);
+/* Another add-in's listener (OSC): like the tap, but called whether or not
+ * Home Assistant is switched on, since the add-in has its own switch. */
+void webhook_set_listener(webhook_tap_t fn);
 
 void webhook_url_get(char *out, size_t len);
 /* "" turns webhooks off. ESP_ERR_INVALID_ARG unless it starts with http://. */

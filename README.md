@@ -189,6 +189,7 @@ few commands in a terminal, you can build one.
 Going further: [Troubleshooting](docs/troubleshooting.md) ·
 [VoIP setup](docs/voip-setup.md) ·
 [Home Assistant](docs/home-assistant.md) ·
+[OSC](docs/osc.md) ·
 [Board reference (v6)](docs/hardware-smd6.md) ·
 [Board reference (v5)](docs/hardware-smd5.md) ·
 [Board reference (v4)](docs/hardware-smd4.md) ·

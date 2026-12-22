@@ -106,6 +106,10 @@ the board appears in Home Assistant as a device. Home Assistant codes are dial
 codes whose only job is to tell Home Assistant they were dialed. All three are
 on the **Settings → HA** tab, with its on/off switch at the top. It is not tied to Home Assistant: the webhook and MQTT work with any system that speaks plain HTTP or MQTT (see the end of [Home Assistant](home-assistant.md)). Experimental: see [Home Assistant](home-assistant.md).
 
+**OSC (beta).** For show and music software such as TouchDesigner: the same events go out as
+OSC messages, and the program can ring a phone back. Off by default, on the **Settings → OSC**
+tab. See [OSC](osc.md).
+
 
 ## 4. The web interface
 
@@ -195,7 +199,7 @@ or by another phone ringing. Your VoIP provisioner speaks every phrase and
 clue ([VoIP setup](voip-setup.md)), or, without one, a script on your laptop
 makes the audio and uploads it (the page shows the command).
 
-Optional features (VoIP, Bluetooth, Home Assistant, Payphone) always have their tab, so
+Optional features (VoIP, Bluetooth, Home Assistant, OSC, Payphone) always have their tab, so
 you can read how they work first. A bar at the top says whether the feature
 is on: VoIP, Home Assistant and Payphone have their switch there, and Bluetooth turns on
 when you choose its module in Board hardware. Settings are kept while a

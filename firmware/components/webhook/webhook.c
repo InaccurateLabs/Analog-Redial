@@ -30,6 +30,7 @@ typedef struct {
 static char s_url[WEBHOOK_URL_MAX];
 static QueueHandle_t s_q;
 static volatile webhook_tap_t s_tap;
+static volatile webhook_tap_t s_listener;
 static volatile int s_last_status;
 static volatile unsigned s_sent, s_dropped;
 
@@ -108,9 +109,12 @@ void webhook_init(void)
 }
 
 void webhook_set_tap(webhook_tap_t tap) { s_tap = tap; }
+void webhook_set_listener(webhook_tap_t fn) { s_listener = fn; }
 
 void webhook_event(const char *event, int line, const char *detail)
 {
+    webhook_tap_t lst = s_listener;
+    if (lst) lst(event, line, detail ? detail : "");
     /* Settings -> General -> Features: Home Assistant unticked. */
     if (board_feature_get("feat_ha") == 0) return;
     webhook_tap_t tap = s_tap;
@@ -126,7 +130,7 @@ void webhook_event(const char *event, int line, const char *detail)
 
 void webhook_eventf(const char *event, int line, const char *fmt, ...)
 {
-    if (!s_tap && (!s_url[0] || !s_q)) return;
+    if (!s_tap && !s_listener && (!s_url[0] || !s_q)) return;
     char d[72];
     va_list ap;
     va_start(ap, fmt);

@@ -40,6 +40,7 @@
 #include "webauth.h"
 #include "webhook.h"
 #include "mqtt_ha.h"
+#include "osc.h"
 #include "bringup.h"
 #include "esp_log.h"
 #include "esp_err.h"
@@ -327,6 +328,7 @@ void app_main(void)
     webauth_init();
     webhook_init();
     mqtt_ha_init();
+    osc_init();   /* off unless Settings -> OSC turned it on */
     if (esp_reset_reason() == ESP_RST_BROWNOUT) {
         /* Tell Home Assistant & co. once the network has had time to come
          * up: the webhook doesn't retry, so an event queued now would be
