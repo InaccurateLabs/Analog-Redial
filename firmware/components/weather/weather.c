@@ -448,8 +448,10 @@ static const char *fetch(void)
     taskENTER_CRITICAL(&s_lock);
     s_fc = f;
     taskEXIT_CRITICAL(&s_lock);
-    ESP_LOGI(TAG, "forecast: now %d (code %d), today %d/%d %d%%, tomorrow %d/%d %d%%", f.cur_temp, f.cur_code,
-             f.day[0].hi, f.day[0].lo, f.day[0].pop, f.day[1].hi, f.day[1].lo, f.day[1].pop);
+    const char *u = f.celsius ? "C" : "F";
+    ESP_LOGI(TAG, "forecast: now %d %s (code %d), today %d/%d %s %d%% rain, tomorrow %d/%d %s %d%% rain",
+             f.cur_temp, u, f.cur_code, f.day[0].hi, f.day[0].lo, u, f.day[0].pop,
+             f.day[1].hi, f.day[1].lo, u, f.day[1].pop);
     return NULL;
 }
 

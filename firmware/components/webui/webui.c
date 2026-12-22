@@ -5800,7 +5800,10 @@ static const char WEATHER_JS[] =
     "var b=document.createElement('button');b.type='button';b.textContent=n;b.style.display='block';b.style.margin='4px 0';"
     "b.onclick=function(){document.getElementById('wxplace').value=n.slice(0,63);"
     "document.getElementById('wxlat').value=p.latitude;document.getElementById('wxlon').value=p.longitude;"
-    "document.getElementById('wxshow').textContent=n+' (save to keep it)';r.textContent='';};r.appendChild(b);});})"
+    "document.getElementById('wxshow').textContent=n+' (save to keep it)';r.textContent='';"
+    /* Fahrenheit where it's the everyday unit (US and its territories, Liberia, and a few
+     * Caribbean and Pacific countries), Celsius everywhere else; the select can still be changed. */
+    "document.getElementById('wxunits').value=/^(US|PR|GU|VI|AS|MP|UM|LR|BS|BZ|KY|PW|FM|MH)$/.test(p.country_code||'')?'f':'c';};r.appendChild(b);});})"
     ".catch(function(){r.textContent='The search runs in this browser: it needs internet access.';});}"
     "function wxPoll(){fetch('/api/weather').then(function(x){return x.json()}).then(function(j){"
     "var e=document.getElementById('wxprog');if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB';"
@@ -5879,8 +5882,10 @@ static int append_weather_card(char *buf, size_t cap, int off)
         "<div id=\"wxres\" class=\"hint\"></div>",
         c.enabled ? " checked" : "", placed ? eplace : "none yet: search for one below", eplace, c.lat, c.lon);
     off = appendf(buf, cap, off,
-        "<label>Temperatures <select name=\"units\">"
+        "<label>Temperatures <select name=\"units\" id=\"wxunits\">"
         "<option value=\"f\"%s>Fahrenheit</option><option value=\"c\"%s>Celsius</option></select></label>"
+        "<p class=\"hint\">Picking a place sets this: Fahrenheit in the US, Celsius in most "
+        "other countries. Change it if you prefer the other.</p>"
         "<p class=\"hint\" style=\"margin-bottom:0\">It reads out:</p>"
         "<label><input type=\"checkbox\" name=\"p_now\" value=\"1\"%s> Right now</label>"
         "<label><input type=\"checkbox\" name=\"p_today\" value=\"1\"%s> Today (in the evening: tonight's low)</label>"
