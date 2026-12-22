@@ -699,7 +699,7 @@ static void tick(void *arg)
     /* A pack copied on by hand, or on a card inserted since: notice it. */
     if (s_st.pack == WEATHER_PACK_MISSING && !s_task_running) pack_check();
     weather_cfg_t c = weather_cfg();
-    if (!c.enabled || !have_place(&c) || !wifi_is_connected()) return;
+    if (!c.enabled || !have_place(&c) || !net_is_up()) return;
     int64_t now = esp_timer_get_time();
     taskENTER_CRITICAL(&s_lock);
     bool due = !s_fc.valid || now - s_fc.fetched_us >= refresh_us(c.parts);

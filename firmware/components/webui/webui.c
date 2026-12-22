@@ -4263,9 +4263,14 @@ static int append_pin_actions_card(char *buf, size_t cap, int off)
     off = appendf(buf, cap, off,
         "<div class=\"card wide\" id=\"pins\"><h2>Pin outputs</h2>"
 #if BOARD_LINE1_ON_EXPANDER
+#ifdef BOARD_EXP_BIT_LINE0_PD
+        "<p class=\"hint\">This board has three spare pins, <b>P5&ndash;P7</b> on header "
+        "J10 (pins 3&ndash;5; pin 6 is 3.3 V, pin 7 ground). Dial"
+#else
         "<p class=\"hint\">This board has four spare pins, <b>P4&ndash;P7</b> on header "
-        "J10 (pins 2&ndash;5; pin 6 is 3.3 V, pin 7 ground). Dial a code and one of them goes "
-        "high for a few seconds (or toggles): switch a relay or a MOSFET, sound a "
+        "J10 (pins 2&ndash;5; pin 6 is 3.3 V, pin 7 ground). Dial"
+#endif
+        " a code and one of them goes high for a few seconds (or toggles): switch a relay or a MOSFET, sound a "
         "buzzer, flash a light. The output is <b>3.3 V</b> and only a few mA, so drive a "
         "solenoid or a lock through a relay or a MOSFET, not straight from the pin.</p>"
 #else
@@ -6089,7 +6094,7 @@ static int append_bluetooth_tab(char *buf, size_t cap, int off)
     }
 
 #if !(CONFIG_BOARD_TYPE_SMD5 || \
-      CONFIG_BOARD_TYPE_SMD6)
+      CONFIG_BOARD_TYPE_SMD6 || CONFIG_BOARD_TYPE_SMD7)
     /* Only a V5 board has the Bluetooth header: say so before anything else on the tab. */
     off = appendf(buf, cap, off,
         "<div class=\"card wide\"><h2>%s</h2><p class=\"warn-text\">%s</p></div>",
@@ -9802,11 +9807,10 @@ static esp_err_t ping_test_handler(httpd_req_t *req)
 {
     static bool busy;
     cJSON *root = cJSON_CreateObject();
-    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     esp_netif_ip_info_t ip = {0};
     if (busy) {
         cJSON_AddStringToObject(root, "error", "A test is already running.");
-    } else if (!sta || esp_netif_get_ip_info(sta, &ip) != ESP_OK || ip.gw.addr == 0) {
+    } else if (!net_ip_info(&ip) || ip.gw.addr == 0) {
         cJSON_AddStringToObject(root, "error", "Not connected to a Wi-Fi network (no router to ping).");
     } else {
         busy = true;
@@ -15372,7 +15376,7 @@ static bool peer_on_netif(httpd_req_t *req, const char *ifkey)
  * next boot is back to normal. */
 static bool peer_on_lan(httpd_req_t *req)
 {
-    return peer_on_netif(req, "WIFI_STA_DEF") ||
+    return peer_on_netif(req, "WIFI_STA_DEF") || peer_on_netif(req, "ETH_DEF") ||
            (wifi_ap_is_forced() && peer_on_netif(req, "WIFI_AP_DEF"));
 }
 

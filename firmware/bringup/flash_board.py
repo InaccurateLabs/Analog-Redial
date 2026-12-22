@@ -49,6 +49,7 @@ BOARDS = {
     "smd4":       ("sdkconfig.smd4.defaults",       "SMD4"),
     "smd5":       ("sdkconfig.smd5.defaults",       "SMD5"),
     "smd6":       ("sdkconfig.smd6.defaults",       "SMD6"),
+    "smd7":       ("sdkconfig.smd7.defaults",       "SMD7"),
 }
 PCB_TO_BOARD = {pcb: key for key, (_, pcb) in BOARDS.items()}
 
@@ -79,7 +80,12 @@ def read_board_info(port: str, boot_wait: float = 3) -> dict:
 def detect_board(info: dict) -> tuple[str | None, str]:
     """(board key or None, how we know)."""
     recorded, pcb = info.get("pcb_recorded", "-"), info.get("pcb", "")
-    # The running firmware probes the bus: only v6 has its expander at 0x38.
+    # v7 has the same expander at 0x38 as v6, so the bus can't tell them apart:
+    # trust a board that says it's a v7. A v7 never gets the smd6 build (its GPIO7
+    # is the card-detect switch); flash a first v7 with --board smd7.
+    if "SMD7" in (recorded, pcb):
+        return "smd7", "it last booted (or runs firmware built) as SMD7"
+    # The running firmware probes the bus: only v6 (or v7) has its expander at 0x38.
     if info.get("pcb_hw", "").startswith("v6"):
         if recorded != "SMD6" and recorded in PCB_TO_BOARD:
             print(f"  note: recorded as {recorded}, but the v6 expander answers at 0x38: using smd6")

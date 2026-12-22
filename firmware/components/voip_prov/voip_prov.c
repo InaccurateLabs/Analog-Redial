@@ -982,7 +982,7 @@ static void hello_tick(void *arg)
 {
     (void)arg;
     if (s_hello_running || !s_url[0] || (!s_token[0] && !s_key[0])) return;
-    if (!wifi_is_connected() || voip_call_active()) return;
+    if (!net_is_up() || voip_call_active()) return;
     int64_t now = esp_timer_get_time();
     if (now < (int64_t)HELLO_BOOT_WAIT_S * 1000000 || time(NULL) < CLOCK_SET_AFTER) return;
 

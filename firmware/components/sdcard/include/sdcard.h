@@ -137,6 +137,10 @@ esp_err_t sdcard_selftest(float *write_kbps, float *read_kbps);
  * behavior. ESP_ERR_INVALID_STATE if not mounted. */
 esp_err_t sdcard_format(void);
 
+/* Brings up the microSD card's SPI bus (SPI2) once; later calls do nothing.
+ * v7's W5500 Ethernet module is a second device on it. */
+esp_err_t sdcard_spi_bus_init(void);
+
 #ifdef __cplusplus
 }
 #endif

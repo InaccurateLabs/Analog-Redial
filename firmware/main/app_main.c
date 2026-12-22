@@ -42,6 +42,7 @@
 #include "webhook.h"
 #include "mqtt_ha.h"
 #include "osc.h"
+#include "eth.h"
 #include "bringup.h"
 #include "esp_log.h"
 #include "esp_err.h"
@@ -327,6 +328,9 @@ void app_main(void)
          * comment). */
         sdcard_hotplug_start();
     }
+    /* v7: a W5500 on J5 (shares the card's SPI bus, so after the card). Without
+     * one this logs a line and gives back what it took. */
+    eth_init();
     webauth_init();
     webhook_init();
     mqtt_ha_init();

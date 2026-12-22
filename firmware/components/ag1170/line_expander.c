@@ -42,8 +42,13 @@ static const char *TAG = "line_exp";
  * has R12 and R13. PD is an input only while the SLIC runs, through D2 like
  * line 0's GPIO. Everything else is an output, including J10's spare P4-P7,
  * which stay low until something uses them. */
-#define CONFIG_RUN        (uint8_t)((1u << BOARD_EXP_BIT_SHK) | (1u << BOARD_EXP_BIT_PD))
-#define CONFIG_POWERDOWN  (uint8_t)(1u << BOARD_EXP_BIT_SHK)
+#define CONFIG_RUN        (uint8_t)((1u << BOARD_EXP_BIT_SHK) | (1u << BOARD_EXP_BIT_PD) | LINE0_PD_BIT)
+/* v7: line 0's PD on P4, the same diode arrangement; an input while it runs. */
+#ifdef BOARD_EXP_BIT_LINE0_PD
+#define LINE0_PD_BIT      (uint8_t)(1u << BOARD_EXP_BIT_LINE0_PD)
+#else
+#define LINE0_PD_BIT      (uint8_t)0
+#endif
 
 static i2c_master_dev_handle_t s_dev;
 static TaskHandle_t  s_task;
@@ -216,11 +221,19 @@ int line_exp_spare(int n)
 
 bool line_exp_started(void) { return s_task != NULL; }
 
-void line_exp_set_pd_run(bool run)
+static void set_pd_bit(uint8_t mask, bool run)
 {
-    atomic_store(&s_want_config, run ? CONFIG_RUN : CONFIG_POWERDOWN);
-    wake_task();
+    /* Input = running (the SLIC's own pull-up), output low = powered down. */
+    uint8_t before = run ? atomic_fetch_or(&s_want_config, mask)
+                         : atomic_fetch_and(&s_want_config, (uint8_t)~mask);
+    if (((before & mask) != 0) != run) wake_task();
 }
+
+void line_exp_set_pd_run(bool run) { set_pd_bit((uint8_t)(1u << BOARD_EXP_BIT_PD), run); }
+
+#ifdef BOARD_EXP_BIT_LINE0_PD
+void line_exp_set_line0_pd_run(bool run) { set_pd_bit(LINE0_PD_BIT, run); }
+#endif
 
 esp_err_t line_exp_read_input(uint8_t *in)
 {

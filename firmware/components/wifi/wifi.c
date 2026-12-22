@@ -1063,10 +1063,40 @@ int8_t wifi_rssi(void)
     return info.rssi;
 }
 
+/* v7's Ethernet netif ("ETH_DEF", eth component), if it's up with an address. */
+static bool eth_ip(esp_netif_ip_info_t *out)
+{
+    esp_netif_t *nif = esp_netif_get_handle_from_ifkey("ETH_DEF");
+    return nif && esp_netif_is_netif_up(nif) && esp_netif_get_ip_info(nif, out) == ESP_OK && out->ip.addr;
+}
+
+bool net_ip_info(esp_netif_ip_info_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (eth_ip(out)) return true;
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (s_connected && sta && esp_netif_get_ip_info(sta, out) == ESP_OK && out->ip.addr) return true;
+    memset(out, 0, sizeof(*out));
+    return false;
+}
+
+bool net_is_up(void)
+{
+    esp_netif_ip_info_t ii;
+    return s_connected || eth_ip(&ii);
+}
+
+const char *net_link_name(void)
+{
+    esp_netif_ip_info_t ii;
+    return eth_ip(&ii) ? "eth" : s_connected ? "wifi" : "";
+}
+
 void wifi_get_ip_str(char *buf, size_t buf_len)
 {
-    if (s_connected) {
-        snprintf(buf, buf_len, IPSTR, IP2STR(&s_ip));
+    esp_netif_ip_info_t ii;
+    if (net_ip_info(&ii)) {
+        snprintf(buf, buf_len, IPSTR, IP2STR(&ii.ip));
     } else {
         strncpy(buf, "0.0.0.0", buf_len - 1);
         buf[buf_len - 1] = 0;
