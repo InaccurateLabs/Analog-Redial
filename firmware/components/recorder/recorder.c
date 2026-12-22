@@ -274,8 +274,10 @@ static void rec_task(void *arg)
     if (decim < 1) decim = 1;
     uint32_t out_rate = in_rate / decim; /* ~8000 */
 
+    size_t out_cap = IN_CHUNK_SAMPLES / decim + 1;
+    if (a->downlink && out_cap < 256) out_cap = 256;
     int16_t *in = a->downlink ? NULL : malloc(IN_CHUNK_SAMPLES * sizeof(int16_t));
-    int16_t *out = malloc((IN_CHUNK_SAMPLES / decim + 1) * sizeof(int16_t));
+    int16_t *out = malloc(out_cap * sizeof(int16_t));
     storage_writer_t w = { 0 };
     bool writer_open = false;
     downlink_ctx_t dlctx = { 0 };
@@ -492,9 +494,14 @@ static void rec_task(void *arg)
              line, a->name, (unsigned)data_bytes,
              (double)data_bytes / 2.0 / (double)out_rate);
     {
-        char tr[220]; int o = 0;
-        for (int i = 0; i < gtrace_n && o < (int)sizeof(tr) - 8; i++)
-            o += snprintf(tr + o, sizeof(tr) - o, "%d.%d ", gtrace[i] / 10, gtrace[i] % 10);
+        char tr[220] = "";
+        int o = 0;
+        for (int i = 0; i < gtrace_n && o < (int)sizeof(tr) - 8; i++) {
+            int r = snprintf(tr + o, sizeof(tr) - (size_t)o, "%d.%d ", gtrace[i] / 10, gtrace[i] % 10);
+            if (r < 0) break;
+            if ((size_t)r >= sizeof(tr) - (size_t)o) { o = (int)sizeof(tr) - 1; break; }
+            o += r;
+        }
         ESP_LOGI(TAG, "line %d: gain trace (x, every ~0.5 s): %s", line, tr);
     }
     activity_log("Line %d: recording saved (%.1fs)",
