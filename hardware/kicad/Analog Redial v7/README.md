@@ -1,8 +1,13 @@
 # Analog Redial v7
 
-> ⛔ **In progress: not built, don't order it.** The schematic is nearly done; the PCB is still
-> v6.1's layout and has to be updated from the schematic and routed for the changes below.
-> There are no fab files yet. Build **v6** (`../Analog Redial v6/`) instead.
+> ⛔ **Designed, not built yet: don't order it.** The schematic and PCB are finished: the layout is
+> routed and passes KiCad's design-rule and schematic-parity checks. No v7 has been built or tested,
+> and there's no v7 firmware yet. Build **v6** (`../Analog Redial v6/`) instead.
+>
+> Before ordering: settle R17's value (the Ethernet plan specifies a 10 kΩ pull-up and that's what
+> was tested; the schematic has 100 kΩ), and export fresh fab files from the current PCB.
+
+The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md).
 
 v7 is v6.1 with small changes: the same board outline, footprint and main features (two phone
 lines, microSD, the TCA9534A expander U6, the J11 I²C accessory header, DC-jack protection).
@@ -59,7 +64,7 @@ Ethernet is turned on, and no BM64.
 
 | File | What it is |
 |---|---|
-| `Analog Redial v7.kicad_pro` / `.kicad_sch` / `.kicad_pcb` | the KiCad project (the PCB isn't updated from the schematic yet) |
+| `Analog Redial v7.kicad_pro` / `.kicad_sch` / `.kicad_pcb` | the KiCad project: schematic and routed PCB |
 | `Analog_Redial_v7_schematic.pdf` | the schematic as a PDF (re-export it after schematic changes) |
 
 The schematic also has a note, "Ideas for later", with changes that aren't in this version.
