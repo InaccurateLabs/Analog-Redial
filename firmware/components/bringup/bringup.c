@@ -40,7 +40,6 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
-#include "esp_sleep.h"
 #include "esp_ota_ops.h"
 #include "soc/lp_aon_reg.h"
 #include "soc/soc.h"
@@ -71,41 +70,6 @@ static int cmd_webpass(int argc, char **argv)
         return 0;
     }
     printf("Web password: %s. 'webpass clear' removes it.\n", webauth_enabled() ? "set" : "not set");
-    return 0;
-}
-
-/* auxpin [<gpio> <secs>]: drive one of the spare pins (18-21) high for secs
- * seconds, or toggle with 0. With no arguments: shows whether they're usable
- * and each pin's level. */
-static int cmd_auxpin(int argc, char **argv)
-{
-    char why[160];
-    bool usable = auxpins_usable(why, sizeof(why));
-    int gp[AUXPINS_COUNT];
-    size_t n = auxpins_list(gp, AUXPINS_COUNT);
-    if (argc < 3) {
-        printf("spare pins %s%s%s\n", usable ? "usable" : "NOT usable: ", usable ? "" : why, "");
-        char pl[16];
-        for (size_t i = 0; i < n; i++)
-            printf("  %-7s (id %d)  %s\n", auxpins_label(gp[i], pl, sizeof(pl)), gp[i],
-                   auxpins_level(gp[i]) ? "high" : "low");
-        printf("pin dial codes %s\n", dialplan_pins_active() ? "active" : "inactive (not one line + no microSD)");
-        char cl[16];
-        dialplan_pin_entry_t pe[DIALPLAN_MAX_PIN_ACTIONS];
-        size_t np = dialplan_list_pin_entries(pe, DIALPLAN_MAX_PIN_ACTIONS);
-        for (size_t i = 0; i < np; i++) {
-            printf("  code %-6s -> %s, %s (%s)\n", pe[i].code, auxpins_label(pe[i].gpio, cl, sizeof(cl)),
-                   pe[i].secs ? "timed" : "toggle", pe[i].desc);
-        }
-        printf("usage: auxpin <id> <seconds high | 0 = toggle>   (id: GPIO 18-21; on v6 J10's 4-7)\n");
-        return 0;
-    }
-    int gpio = atoi(argv[1]), secs = atoi(argv[2]);
-    esp_err_t err = auxpins_pulse(gpio, secs);
-    if (err == ESP_ERR_INVALID_STATE) { printf("not driven: %s\n", why); return 1; }
-    if (err != ESP_OK) { printf("auxpin: %s\n", esp_err_to_name(err)); return 1; }
-    char pl[16];
-    printf("%s is now %s\n", auxpins_label(gpio, pl, sizeof(pl)), auxpins_level(gpio) ? "high" : "low");
     return 0;
 }
 
@@ -153,20 +117,6 @@ static int cmd_coinboard(int argc, char **argv)
     printf("coins %u, pulses %u, bus errors %u, chip resets %u\n", (unsigned)st.coins,
            (unsigned)st.fires, (unsigned)st.bus_errors, (unsigned)st.chip_resets);
     return st.io_ok ? 0 : 1;
-}
-
-/* webhang: freezes the web server on purpose to check the watchdog restarts
- * the board (~100 s). Console only. */
-static int cmd_webhang(int argc, char **argv)
-{
-    if (argc < 2 || strcmp(argv[1], "yes") != 0) {
-        printf("webhang yes -- blocks the web server forever, to test that its watchdog restarts\n"
-               "the board within ~100 s. The web UI stops answering until then.\n");
-        return 1;
-    }
-    webui_debug_hang();
-    printf("web server blocked; expect 'webui watchdog' lines, then a restart in ~100 s\n");
-    return 0;
 }
 
 #if BOARD_LINE1_ON_EXPANDER
@@ -480,62 +430,6 @@ static int cmd_spkamp(int argc, char **argv)
     return 0;
 }
 
-/* ---------- spkhiz: force a line's LOUT/ROUT driver to high-Z ----------
- * Diagnostic for the BM64-loading problem (Bluetooth/BM64_AUDIO_DEBUG.md,
- * "AOHPL tap measurably loads and distorts Vin"): the ES8388's LOUT1/ROUT1
- * pins are active drivers even when "silent" (0V AC, not high-impedance),
- * which shunts the BM64's weaker analog output on the shared Vin node.
- * Two bits control this, and BOTH matter -- disabling one alone still
- * leaves the other:
- *   DACPOWER (Reg 4) bit5=LOUT1/bit4=ROUT1 -- output driver enable. Clearing
- *     it stops the driver actively holding the node...
- *   DACCONTROL23 (Reg 45) bit4=VROI -- 0=1.5k VREF-to-output (default), a
- *     real path to the shared node even with the driver disabled; 1=40k,
- *     a much lighter load. Confirmed against the real ES8388 datasheet.
- * VROI is a single global bit, not per-channel -- it only matters for a
- * disabled channel (an enabled driver dominates the node regardless), so
- * this only clears it back to the documented default once no line is left
- * in high-Z mode, rather than tracking it per-line. */
-static uint8_t s_spkhiz_mask; /* which DACPOWER output-enable bits WE cleared (0x20=line0, 0x10=line1) */
-
-static int cmd_spkhiz(int argc, char **argv)
-{
-    if (argc < 3) {
-        printf("usage: spkhiz <line 0|1> <0|1>   (1 = force that line's codec output to "
-               "high-Z -- LOUT1/ROUT1 disabled + VROI=40k -- so a companion signal on the "
-               "shared Vin/Vout node isn't shunted by the codec's own driver)\n");
-        return 1;
-    }
-    int line = atoi(argv[1]);
-    if (line != 0 && line != 1) { printf("spkhiz: line must be 0 or 1\n"); return 1; }
-    bool hiz = atoi(argv[2]) != 0;
-    uint8_t bit = (line == 0) ? 0x20 /* LOUT1 */ : 0x10 /* ROUT1 */;
-
-    uint8_t dacpower;
-    if (es8388_read_reg(ES8388_REG_DACPOWER, &dacpower) != ESP_OK) {
-        printf("spkhiz: DACPOWER read failed\n");
-        return 1;
-    }
-
-    if (hiz) {
-        dacpower &= (uint8_t)~bit;
-        s_spkhiz_mask |= bit;
-        es8388_write_reg(ES8388_REG_DACCONTROL23, 0x10); /* VROI=1 (40k) */
-    } else {
-        dacpower |= bit;
-        s_spkhiz_mask &= (uint8_t)~bit;
-        if (s_spkhiz_mask == 0) {
-            es8388_write_reg(ES8388_REG_DACCONTROL23, 0x00); /* back to documented default */
-        }
-    }
-    es8388_write_reg(ES8388_REG_DACPOWER, dacpower);
-
-    printf("line %d: %s (DACPOWER=0x%02X, VROI=%s)\n", line,
-           hiz ? "HIGH-Z" : "normal drive", dacpower,
-           s_spkhiz_mask ? "40k" : "1.5k (default)");
-    return 0;
-}
-
 /* ---------- tone ---------- */
 static struct {
     struct arg_dbl *hz;
@@ -558,141 +452,6 @@ static int cmd_tone(int argc, char **argv)
     return 0;
 }
 
-/* ---------- echopulse: periodic tone burst for echo/hybrid path debugging ----------
- * Plays a short, distinctive 1kHz burst on `line` every `period_ms`, logging
- * the exact esp_timer_get_time() of each one to correlate against an
- * oscilloscope trace or your own ears/recording -- gives a precisely-timed,
- * known signal instead of trying to eyeball delay in a live conversation.
- * Goes out through the same DAC -> codec -> SLIC path a real call uses (NOT
- * the digital test_loopback tap, which explicitly bypasses the analog
- * codec/hybrid you're trying to characterize), so it exercises the actual
- * hardware. Runs independent of hook/call state -- it's a raw audio-layer
- * primitive -- so you can test purely locally (probe the codec output and,
- * if you have a second point, the mic/ADC input, and see whether the pulse
- * reappears there and how long it takes) or during a real call to the other
- * board/Linphone (have the far end listen for the periodic pulse arriving,
- * then listen on *this* end for a delayed, quieter repeat of it -- that
- * repeat's timing, measured against this command's own timestamps, is your
- * echo path length, hard numbers instead of a guess). */
-#define ECHOPULSE_MAX_LINES 2
-/* Short on purpose: long enough to be an unmistakable 1kHz burst (10 cycles),
- * short enough to see the whole pulse -- and any echo of it -- in one
- * oscilloscope sweep without a long flat top obscuring the edges. */
-#define ECHOPULSE_BURST_MS 10
-static TaskHandle_t s_echopulse_task[ECHOPULSE_MAX_LINES];
-static volatile int s_echopulse_period_ms[ECHOPULSE_MAX_LINES];
-
-static void echopulse_task(void *arg)
-{
-    int line = (int)(intptr_t)arg;
-    while (1) {
-        printf("echopulse line %d: PULSE at t=%lld ms\n",
-               line, (long long)(esp_timer_get_time() / 1000));
-        audio_tx_burst(line, 1000.0f, 0.0f, 0.6f, ECHOPULSE_BURST_MS);
-        int period = s_echopulse_period_ms[line];
-        vTaskDelay(pdMS_TO_TICKS((period > ECHOPULSE_BURST_MS) ? (period - ECHOPULSE_BURST_MS) : period));
-    }
-}
-
-static int cmd_echopulse(int argc, char **argv)
-{
-    if (argc < 3) {
-        printf("usage: echopulse <line> <on|off> [period_ms, default 2000]\n");
-        return 1;
-    }
-    int line = atoi(argv[1]);
-    if (line < 0 || line >= ECHOPULSE_MAX_LINES) {
-        printf("bad line (0-%d)\n", ECHOPULSE_MAX_LINES - 1);
-        return 1;
-    }
-    if (strcmp(argv[2], "on") == 0) {
-        if (s_echopulse_task[line]) {
-            printf("echopulse already running on line %d\n", line);
-            return 0;
-        }
-        s_echopulse_period_ms[line] = (argc > 3) ? atoi(argv[3]) : 2000;
-        xTaskCreate(echopulse_task, "echopulse", 3072, (void *)(intptr_t)line,
-                    tskIDLE_PRIORITY + 2, &s_echopulse_task[line]);
-        printf("echopulse line %d: started, 1kHz/%dms burst every %d ms\n",
-               line, ECHOPULSE_BURST_MS, s_echopulse_period_ms[line]);
-    } else {
-        if (s_echopulse_task[line]) {
-            vTaskDelete(s_echopulse_task[line]);
-            s_echopulse_task[line] = NULL;
-        }
-        printf("echopulse line %d: stopped\n", line);
-    }
-    return 0;
-}
-
-/* ---------- echosweep: step through several frequencies for echo debugging ----------
- * echopulse's fixed 1kHz burst didn't reliably reproduce the reported echo,
- * where real speech did -- one real possibility is a handset with its own
- * mic->earpiece acoustic feed-through (separate from anything on this
- * board) that couples some frequencies much better than others, the way
- * any small acoustic cavity (earpiece/mouthpiece) tends to have real
- * resonances. This cycles through 9 tones spanning classic telephone
- * bandwidth (300-3400Hz) so you can listen for -- or capture and compare --
- * whether some frequencies echo more than others, rather than assuming a
- * single 1kHz probe represents the whole band. Same real DAC->codec->SLIC
- * path as echopulse, same reasoning for why (exercises actual hardware,
- * not the digital test_loopback tap). */
-#define ECHOSWEEP_MAX_LINES 2
-#define ECHOSWEEP_BURST_MS 150 /* longer than echopulse's 10ms -- audible/identifiable by ear */
-static const float ECHOSWEEP_FREQS_HZ[] = { 300, 500, 700, 1000, 1500, 2000, 2500, 3000, 3400 };
-#define ECHOSWEEP_N_FREQS (sizeof(ECHOSWEEP_FREQS_HZ) / sizeof(ECHOSWEEP_FREQS_HZ[0]))
-static TaskHandle_t s_echosweep_task[ECHOSWEEP_MAX_LINES];
-static volatile int s_echosweep_period_ms[ECHOSWEEP_MAX_LINES];
-
-static void echosweep_task(void *arg)
-{
-    int line = (int)(intptr_t)arg;
-    size_t i = 0;
-    while (1) {
-        float hz = ECHOSWEEP_FREQS_HZ[i % ECHOSWEEP_N_FREQS];
-        printf("echosweep line %d: %.0f Hz PULSE at t=%lld ms\n",
-               line, hz, (long long)(esp_timer_get_time() / 1000));
-        audio_tx_burst(line, hz, 0.0f, 0.6f, ECHOSWEEP_BURST_MS);
-        i++;
-        int period = s_echosweep_period_ms[line];
-        vTaskDelay(pdMS_TO_TICKS((period > ECHOSWEEP_BURST_MS) ? (period - ECHOSWEEP_BURST_MS) : period));
-    }
-}
-
-static int cmd_echosweep(int argc, char **argv)
-{
-    if (argc < 3) {
-        printf("usage: echosweep <line> <on|off> [period_ms, default 2000]\n");
-        printf("cycles through: ");
-        for (size_t i = 0; i < ECHOSWEEP_N_FREQS; i++) printf("%.0fHz ", ECHOSWEEP_FREQS_HZ[i]);
-        printf("\n");
-        return 1;
-    }
-    int line = atoi(argv[1]);
-    if (line < 0 || line >= ECHOSWEEP_MAX_LINES) {
-        printf("bad line (0-%d)\n", ECHOSWEEP_MAX_LINES - 1);
-        return 1;
-    }
-    if (strcmp(argv[2], "on") == 0) {
-        if (s_echosweep_task[line]) {
-            printf("echosweep already running on line %d\n", line);
-            return 0;
-        }
-        s_echosweep_period_ms[line] = (argc > 3) ? atoi(argv[3]) : 2000;
-        xTaskCreate(echosweep_task, "echosweep", 3072, (void *)(intptr_t)line,
-                    tskIDLE_PRIORITY + 2, &s_echosweep_task[line]);
-        printf("echosweep line %d: started, %dms bursts every %d ms, cycling %u frequencies\n",
-               line, ECHOSWEEP_BURST_MS, s_echosweep_period_ms[line], (unsigned)ECHOSWEEP_N_FREQS);
-    } else {
-        if (s_echosweep_task[line]) {
-            vTaskDelete(s_echosweep_task[line]);
-            s_echosweep_task[line] = NULL;
-        }
-        printf("echosweep line %d: stopped\n", line);
-    }
-    return 0;
-}
-
 /* ---------- call-progress tones ---------- */
 static int cmd_progress(int argc, char **argv)
 {
@@ -700,7 +459,6 @@ static int cmd_progress(int argc, char **argv)
     call_progress_t t = TONE_DIAL;
     if (strcmp(argv[0], "ringback") == 0) t = TONE_RINGBACK;
     else if (strcmp(argv[0], "busy") == 0) t = TONE_BUSY;
-    else if (strcmp(argv[0], "roh") == 0) t = TONE_OFFHOOK_ALERT;
     printf("line %d: %s\n", line, argv[0]);
     audio_tx_tone(line, t);
     return 0;
@@ -949,75 +707,6 @@ static int cmd_download(int argc, char **argv)
     vTaskDelay(pdMS_TO_TICKS(200));
     REG_SET_BIT(LP_AON_SYS_CFG_REG, LP_AON_FORCE_DOWNLOAD_BOOT);
     esp_restart();
-    return 0;
-}
-
-/* ---------- shutdown: deep sleep until the handset is lifted, a timer, or RESET ----------
- * Everything is off except the ESP32's low-power core and line 1's SLIC,
- * which stays powered so lifting the handset (SHK goes high on an LP GPIO:
- * GPIO6, or GPIO1 on v2) wakes the board. Waking is a full restart, as after
- * a power cut. The network can't wake it: the radio is off in deep sleep. */
-static int cmd_shutdown(int argc, char **argv)
-{
-    bool hook = true;
-    double hours = 0;
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "nohook")) hook = false;
-        else if ((hours = atof(argv[i])) <= 0 || hours > 24 * 365) {
-            printf("usage: shutdown [hours] [nohook]\n"
-                   "  Deep sleep. Wakes when line 1's handset is lifted (unless nohook), after\n"
-                   "  [hours] if given, or on RESET / a power cycle.\n");
-            return 1;
-        }
-    }
-    if (!hook && hours <= 0) {
-        printf("shutdown nohook needs a number of hours, or only RESET could wake the board\n");
-        return 1;
-    }
-    for (int l = 0; l < AUDIO_NUM_LINES; l++) {
-        if (telephony_state(l) != TEL_IDLE || ag1170_is_offhook(l)) {
-            printf("line %d is in use or off the hook: hang up first\n", l + 1);
-            return 1;
-        }
-    }
-    board_line_pins_t p0 = board_line_pins(0);
-    if (hook && !esp_sleep_is_valid_wakeup_gpio(p0.shk)) {
-        printf("line 1's hook pin (GPIO%d) can't wake this chip: use shutdown <hours> nohook\n", p0.shk);
-        return 1;
-    }
-
-    for (int l = 0; l < AUDIO_NUM_LINES; l++) {
-        audio_tx_silence(l);
-        ag1170_ring_stop(l);
-        if (l > 0 || !hook) ag1170_set_power(l, false);
-    }
-    es8388_set_dac_mute(true);
-    printf("shutting down: wakes %s%s%s, or on RESET\n",
-           hook ? "when line 1's handset is lifted" : "",
-           hook && hours > 0 ? ", " : "",
-           hours > 0 ? "after the timer" : "");
-    if (hours > 0) printf("timer: %.2f h\n", hours);
-    fflush(stdout);
-    esp_wifi_stop();
-    vTaskDelay(pdMS_TO_TICKS(200));
-
-    /* Keep the SLIC control pins where they are through the sleep: line 1
-     * running (or powered down with nohook), line 2 powered down. Unheld,
-     * they'd float and the SLIC could ring or reverse. */
-    for (int l = 0; l < 2; l++) {
-        board_line_pins_t p = board_line_pins(l);
-        if (l == 1 && (board_hw_config_get().num_lines < 2 || BOARD_LINE1_ON_EXPANDER)) break;
-        gpio_num_t outs[3] = { p.fr, p.rm, p.pd };
-        for (int k = 0; k < 3; k++) if (outs[k] != GPIO_NUM_NC && outs[k] >= 0) gpio_hold_en(outs[k]);
-    }
-#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
-    gpio_deep_sleep_hold_en();   /* the C6 keeps each gpio_hold_en() pin through deep sleep by itself */
-#endif
-
-    if (hook) esp_sleep_enable_ext1_wakeup_io(1ULL << p0.shk,
-                  BOARD_SHK_OFFHOOK_LEVEL ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
-    if (hours > 0) esp_sleep_enable_timer_wakeup((uint64_t)(hours * 3600.0 * 1e6));
-    esp_deep_sleep_start();
     return 0;
 }
 
@@ -1272,169 +961,6 @@ static void record_name_timestamped(char *out, size_t out_len)
     snprintf(out, out_len, "rec_%04d%02d%02d_%02d%02d%02d.wav",
              t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
              t.tm_hour, t.tm_min, t.tm_sec);
-}
-
-/* ---------- echoprobe: measure the LOCAL earpiece -> mic echo path ----------
- *
- * The ~355 ms figure measured end-to-end over a call is ROUND-TRIP NETWORK
- * delay (mic -> RTP -> Asterisk -> RTP -> far earpiece -> leak -> back
- * again). That governs how *annoying* the echo is (ITU-T G.131), but it is
- * NOT what sizes an echo canceller: an AEC runs on the leaking device and
- * models only its own earpiece -> mic path. What that filter has to span is
- * the LOCAL bulk delay -- I2S TX DMA depth + codec group delay + the
- * acoustic/hybrid hop + I2S RX DMA depth -- plus however long the impulse
- * response rings.
- *
- * So: emit a short burst, capture the mic through the diagnostic tap (which
- * is safe to run alongside anything else, unlike audio_rx_read), and report
- * where the burst comes back and how strongly. Run it with the handset
- * off-hook and NOT in a call, so the only thing the mic can hear is this
- * board's own earpiece.
- *
- * Two numbers come out of it, both needed before writing a canceller:
- *   - bulk delay (ms)  -> how far back the reference has to be aligned
- *   - tail length (ms) -> how many adaptive taps are actually required
- */
-#define ECHOPROBE_MS        400   /* capture window */
-#define ECHOPROBE_BURST_MS  10
-#define ECHOPROBE_BURST_HZ  1000.0f
-#define ECHOPROBE_BUCKET_MS   5   /* plot resolution -- single-run mode only */
-#define ECHOPROBE_SETTLE_MS 300   /* gap between repeats so one run's tail
-                                    * (up to the full 400ms window, per what
-                                    * DualPhone measured) can't bleed into the
-                                    * next run's noise-floor sample */
-#define ECHOPROBE_BAR_COLS   50   /* fixed absolute scale (of int16 full
-                                    * scale), so bars are comparable run to
-                                    * run and board to board, not just within
-                                    * one capture */
-
-/* Runs one probe via the shared audio_echo_probe() (also used by the webui
- * AEC calibration wizard, so the console and the web UI can never disagree
- * about what a measurement means). `plot` prints the 5ms-bucket RMS bar
- * chart (single-run mode); repeat mode skips it -- N of those would be
- * mostly noise to scroll past when what's actually wanted is whether the
- * numbers hold up run to run. */
-static bool cmd_echoprobe_run(int line, uint32_t sr, size_t n_samples,
-                               int16_t *cap, bool plot, audio_echo_probe_t *out)
-{
-    if (!audio_echo_probe(line, (uint32_t)ECHOPROBE_BURST_HZ, ECHOPROBE_BURST_MS,
-                           ECHOPROBE_MS, cap, n_samples, out)) {
-        printf("couldn't run (no audio arrived, or not enough free memory: see the log line above)\n");
-        return false;
-    }
-    size_t got = n_samples; /* audio_echo_probe() fills up to n_samples; short
-                              * captures just leave the tail as silence, which
-                              * only affects the plot's trailing rows */
-
-    if (plot) {
-        printf("  background noise (1.5 s, 15 blocks): average rms=%u, loudest block %u -- %s\n",
-               (unsigned)out->noise_rms, (unsigned)out->noise_max_rms,
-               out->noise_steady ? "steady" : "NOT steady: quiet the room and the handset, then repeat");
-        printf("  peak %d at %.1f ms  <- bulk delay (DMA + codec + acoustic)\n",
-               (int)out->peak, out->delay_ms);
-        printf("  tail ~%.1f ms after peak\n", out->tail_ms);
-        if (!out->leak_detected) {
-            printf("  NOTE: peak barely above noise -- little/no local leak on this line,\n"
-                   "        or the handset is on-hook. AEC would have nothing to cancel.\n");
-        } else {
-            /* Total span from t=0 (burst start), not just the post-peak
-             * tail -- this is what the filter actually has to reach. */
-            double span_ms = out->delay_ms + out->tail_ms;
-            printf("  => AEC filter must span ~%.0f ms (%u taps @ 8 kHz)\n",
-                   span_ms, (unsigned)((uint64_t)(span_ms * 8000.0 / 1000.0)));
-        }
-
-        /* Amplitude-vs-time plot, RMS per ECHOPROBE_BUCKET_MS bucket (RMS
-         * rather than a raw per-sample peak so a single-sample glitch can't
-         * spike one bar -- the point here is showing the envelope shape).
-         * Fixed absolute bar scale (ECHOPROBE_BAR_COLS / 32767), not
-         * normalized to this run's own peak, so it's meaningful to eyeball
-         * against a different run or a different board. */
-        printf("  envelope (%d ms/row, rms, fixed scale):\n", ECHOPROBE_BUCKET_MS);
-        size_t bucket_n = (size_t)((uint64_t)sr * ECHOPROBE_BUCKET_MS / 1000);
-        if (bucket_n < 1) bucket_n = 1;
-        char bar[ECHOPROBE_BAR_COLS + 1];
-        for (size_t b0 = 0; b0 < got; b0 += bucket_n) {
-            size_t b1 = b0 + bucket_n; if (b1 > got) b1 = got;
-            uint64_t bacc = 0;
-            for (size_t i = b0; i < b1; i++) bacc += (uint64_t)((int32_t)cap[i] * cap[i]);
-            uint32_t brms = (uint32_t)sqrt((double)bacc / (double)(b1 - b0));
-            int cols = (int)(((uint64_t)brms * ECHOPROBE_BAR_COLS) / 32767);
-            if (cols > ECHOPROBE_BAR_COLS) cols = ECHOPROBE_BAR_COLS;
-            memset(bar, '#', cols);
-            bar[cols] = '\0';
-            printf("  %5.1f ms  rms=%5u |%s\n",
-                   (double)b0 * 1000.0 / (double)sr, (unsigned)brms, bar);
-        }
-    }
-    return true;
-}
-
-static int cmd_echoprobe(int argc, char **argv)
-{
-    int line = (argc > 1) ? atoi(argv[1]) : 0;
-    int reps = (argc > 2) ? atoi(argv[2]) : 1;
-    if (line < 0 || line > 1) { printf("usage: echoprobe [line] [# repeats]\n"); return 1; }
-    if (reps < 1) reps = 1;
-
-    uint32_t sr = audio_sample_rate();
-    size_t n_samples = (size_t)((uint64_t)sr * ECHOPROBE_MS / 1000);
-
-    /* The probe itself needs only a few KB; this is just for the plot. */
-    int16_t *cap = malloc(n_samples * sizeof(int16_t));
-    if (!cap) printf("(not enough memory for the envelope plot: measuring without it)\n");
-
-    printf("echoprobe line %d: %.0f Hz burst %d ms, listening %d ms, %d run%s...\n",
-           line, ECHOPROBE_BURST_HZ, ECHOPROBE_BURST_MS, ECHOPROBE_MS,
-           reps, reps > 1 ? "s" : "");
-
-    int hits = 0;
-    double delay_sum = 0, delay_min = 1e9, delay_max = -1e9;
-    double tail_sum = 0, tail_min = 1e9, tail_max = -1e9;
-    int ok_runs = 0;
-
-    for (int r = 0; r < reps; r++) {
-        if (reps > 1) printf("run %d/%d:\n", r + 1, reps);
-        audio_echo_probe_t res;
-        if (!cmd_echoprobe_run(line, sr, cap ? n_samples : 0, cap, cap && reps == 1, &res)) continue;
-        ok_runs++;
-        if (reps > 1) {
-            printf("  noise=%u (max block %u, %s)  peak=%d  delay=%.1fms  tail=%.1fms%s\n",
-                   (unsigned)res.noise_rms, (unsigned)res.noise_max_rms,
-                   res.noise_steady ? "steady" : "NOT steady", (int)res.peak, res.delay_ms, res.tail_ms,
-                   res.leak_detected ? "" : "  (no leak above noise)");
-        }
-        if (res.leak_detected) {
-            hits++;
-            delay_sum += res.delay_ms;
-            if (res.delay_ms < delay_min) delay_min = res.delay_ms;
-            if (res.delay_ms > delay_max) delay_max = res.delay_ms;
-            tail_sum += res.tail_ms;
-            if (res.tail_ms < tail_min) tail_min = res.tail_ms;
-            if (res.tail_ms > tail_max) tail_max = res.tail_ms;
-        }
-        if (r + 1 < reps) vTaskDelay(pdMS_TO_TICKS(ECHOPROBE_SETTLE_MS));
-    }
-
-    if (reps > 1) {
-        printf("---\n");
-        if (ok_runs == 0) {
-            printf("no successful captures\n");
-        } else if (hits == 0) {
-            printf("leak detected in 0/%d runs -- no repeatable echo above noise floor\n", ok_runs);
-        } else {
-            printf("leak detected in %d/%d runs -- %s\n", hits, ok_runs,
-                   hits == ok_runs ? "consistent, real echo" :
-                   "intermittent -- background noise may be contaminating some runs");
-            printf("  delay: min=%.1fms max=%.1fms mean=%.1fms\n",
-                   delay_min, delay_max, delay_sum / hits);
-            printf("  tail:  min=%.1fms max=%.1fms mean=%.1fms\n",
-                   tail_min, tail_max, tail_sum / hits);
-        }
-    }
-
-    free(cap);
-    return 0;
 }
 
 /* ---------- aec (echo canceller control + live measurement) ---------- */
@@ -2039,7 +1565,6 @@ static int cmd_status(int argc, char **argv)
     return 0;
 }
 
-/* ---------- btcall: HF call control / state, for testing ring-and-answer ---------- */
 /* weather [fetch | install [base_url] | remove | play <line>] -- weather.h. A base URL
  * (ending in /) installs the voice pack from somewhere other than GitHub, e.g.
  * a laptop's `python3 -m http.server` while testing a new pack. */
@@ -2078,24 +1603,6 @@ static int cmd_weather(int argc, char **argv)
     char text[512];
     weather_report_text(text, sizeof(text));
     printf("says: %s\n", text);
-    return 0;
-}
-
-static int cmd_btcall(int argc, char **argv)
-{
-    static const char *names[] = { "idle", "voice dial", "incoming", "outgoing",
-                                   "active", "active+waiting", "active+hold" };
-    if (argc > 1) {
-        esp_err_t err = ESP_ERR_INVALID_ARG;
-        if (strcmp(argv[1], "accept") == 0)      err = bt_companion_accept_call();
-        else if (strcmp(argv[1], "reject") == 0) err = bt_companion_reject_call();
-        else if (strcmp(argv[1], "end") == 0)    err = bt_companion_end_call();
-        if (err != ESP_OK) { printf("btcall: %s\n", esp_err_to_name(err)); return 1; }
-    }
-    bt_companion_status_t st = bt_companion_get_status();
-    unsigned cs = (unsigned)st.call_state;
-    printf("BT call: %s%s%s\n", cs < 7 ? names[cs] : "?",
-           st.caller_id[0] ? ", caller " : "", st.caller_id);
     return 0;
 }
 
@@ -2423,18 +1930,6 @@ static int cmd_wifi_status(int argc, char **argv)
     return 0;
 }
 
-static int cmd_wifi_list(int argc, char **argv)
-{
-    wifi_known_net_t nets[WIFI_MAX_NETWORKS];
-    int n = wifi_known_list(nets, WIFI_MAX_NETWORKS);
-    if (n == 0) { printf("no saved networks\n"); return 0; }
-    for (int i = 0; i < n; i++) {
-        printf("  '%s'%s%s\n", nets[i].ssid, nets[i].has_password ? "" : "  (open)",
-               strcmp(nets[i].ssid, wifi_get_ssid()) == 0 ? "  <- current" : "");
-    }
-    return 0;
-}
-
 static const char *auth_name(uint8_t m)
 {
     switch (m) {
@@ -2474,16 +1969,6 @@ static int cmd_wifi_scan(int argc, char **argv)
     }
     free(r);
     return n < 0;
-}
-
-static int cmd_wifi_forget(int argc, char **argv)
-{
-    if (argc < 2) { printf("usage: wifi_forget <ssid>  (see wifi_list)\n"); return 1; }
-    esp_err_t err = wifi_known_remove(argv[1]);
-    printf("wifi_forget '%s': %s\n", argv[1],
-           err == ESP_OK ? "removed" : err == ESP_ERR_NOT_FOUND ? "not a saved network"
-                                                                 : esp_err_to_name(err));
-    return err == ESP_OK ? 0 : 1;
 }
 
 /* ---------- logging ---------- */
@@ -2640,66 +2125,7 @@ static int cmd_sd_test(int argc, char **argv)
     return sdcard_selftest(NULL, NULL) == ESP_OK ? 0 : 1;
 }
 
-/* ---------- BM64 bring-up ---------- */
-static int cmd_bm64_test(int argc, char **argv)
-{
-    int timeout_ms = (argc > 1) ? atoi(argv[1]) : 2000;
-    int baud = (argc > 2) ? atoi(argv[2]) : 0;
-    esp_err_t err = bt_companion_raw_ping_at_baud(timeout_ms, baud);
-    if (err == ESP_ERR_INVALID_STATE) {
-        printf("bt_companion is already enabled (its own poll task is running) -- disable it "
-               "first (Settings -> Bluetooth, or bt_companion_set_enabled(false)) before "
-               "running this raw test, they can't share the UART at once\n");
-        return 1;
-    }
-    printf("bm64_test: %s\n", err == ESP_OK ? "got a valid reply -- module is alive on this UART"
-                                             : "no valid reply -- see the log line above for what to check");
-    return err == ESP_OK ? 0 : 1;
-}
-
 #ifdef BOARD_BT_MFB_PIN   /* SMD4/SMD5 pin maps only */
-/* bm64_findwire: which spare pin (GPIO18-21, header J5's odd pins) is the
- * carrier's RST_N lead? Pulls each low in turn; a module in reset stops
- * answering the UART. (P2_0 can't be found this way: it only matters during
- * a reset.) bt_enable 0 first. */
-static int cmd_bm64_findwire(int argc, char **argv)
-{
-    /* One pin per run (bm64_findwire <gpio>): a module that has been reset
-     * stays off until the MFB power-on sequence runs again (reboot), so a
-     * second pin tested in the same run would always look "stopped". */
-    if (!board_shared_pads_free()) {
-        printf("bm64_findwire: refusing -- GPIO18-21 are claimed by line 2 / microSD on this config\n");
-        return 1;
-    }
-    static const int pins[] = { 18, 19, 20, 21 };
-    gpio_config_t io = { .mode = GPIO_MODE_OUTPUT, .pull_up_en = GPIO_PULLUP_DISABLE,
-                         .pull_down_en = GPIO_PULLDOWN_DISABLE, .intr_type = GPIO_INTR_DISABLE };
-    for (int i = 0; i < 4; i++) {
-        io.pin_bit_mask = 1ULL << pins[i];
-        gpio_hold_dis(pins[i]);
-        gpio_config(&io);
-        gpio_set_level(pins[i], 1);
-    }
-    esp_err_t base = bt_companion_raw_ping_at_baud(1000, 0);
-    if (base == ESP_ERR_INVALID_STATE) { printf("bm64_findwire: bt_enable 0 first\n"); return 1; }
-    printf("baseline (all high): %s\n", base == ESP_OK ? "module answers" : "module silent -- nothing to compare against");
-    int found = -1;
-    for (int i = 0; i < 4; i++) {
-        if (argc > 1 && atoi(argv[1]) != pins[i]) continue;
-        gpio_set_level(pins[i], 0);
-        vTaskDelay(pdMS_TO_TICKS(400));
-        esp_err_t r = bt_companion_raw_ping_at_baud(800, 0);
-        gpio_set_level(pins[i], 1);
-        printf("  GPIO%d low: %s\n", pins[i], r == ESP_OK ? "module still answers" : "module STOPPED answering -> this is RST_N");
-        if (r != ESP_OK && found < 0) found = pins[i];
-        if (argc <= 1) vTaskDelay(pdMS_TO_TICKS(1500));
-    }
-    if (found < 0) printf("that pin did not reset the module (reboot, then try the next: 18, 19, 20, 21). If none do, "
-                          "RST_N isn't connected to any of them -- check the lead is on J5's odd pins 1/3/5/7, not the even ones\n");
-    else printf("RST_N is on GPIO%d (firmware expects GPIO%d)\n", found, (int)BOARD_BT_RST_PIN);
-    return 0;
-}
-
 /* bm64_diagpins [rst p20]: show or set which spare pins the carrier's RST_N and
  * P2_0 leads are on (kept in NVS; the documented wiring is RST_N = GPIO19,
  * P2_0 = GPIO20). */
@@ -2718,176 +2144,15 @@ static int cmd_bm64_diagpins(int argc, char **argv)
 }
 #endif
 
-static int cmd_bm64_addr(int argc, char **argv)
-{
-    int timeout_ms = (argc > 1) ? atoi(argv[1]) : 2000;
-    char addr[18];
-    esp_err_t err = bt_companion_read_bd_addr(timeout_ms, addr, sizeof(addr));
-    if (err == ESP_ERR_INVALID_STATE) {
-        printf("bt_companion is already enabled (its own poll task is running) -- disable it "
-               "first before running this raw test, they can't share the UART at once\n");
-        return 1;
-    }
-    if (err != ESP_OK) {
-        printf("bm64_addr: no reply -- see the log line above\n");
-        return 1;
-    }
-    printf("bm64_addr: %s\n", addr);
-    return 0;
-}
-
-static int cmd_bm64_snoop(int argc, char **argv)
-{
-    int duration_ms = (argc > 1) ? atoi(argv[1]) * 1000 : 20000;
-    esp_err_t err = bt_companion_raw_snoop(duration_ms);
-    if (err == ESP_ERR_INVALID_STATE) {
-        printf("bt_companion is already enabled (its own poll task is running) -- disable it "
-               "first (bt_enable 0) before running this raw test, they can't share the UART at once\n");
-        return 1;
-    }
-    return err == ESP_OK ? 0 : 1;
-}
-
-/* Parses a hex string like "04 00 1D 07 00 00" or "0400 1D07 0000" (spaces
- * optional/anywhere) into raw bytes. Returns the byte count, or -1 on a
- * malformed string (odd number of hex digits). */
-static int parse_hex_bytes(const char *s, uint8_t *out, size_t out_max)
-{
-    size_t n = 0;
-    int hi = -1;
-    for (; *s; s++) {
-        if (*s == ' ' || *s == ',') continue;
-        int v;
-        if (*s >= '0' && *s <= '9') v = *s - '0';
-        else if (*s >= 'a' && *s <= 'f') v = *s - 'a' + 10;
-        else if (*s >= 'A' && *s <= 'F') v = *s - 'A' + 10;
-        else return -1;
-        if (hi < 0) {
-            hi = v;
-        } else {
-            if (n >= out_max) return -1;
-            out[n++] = (uint8_t)((hi << 4) | v);
-            hi = -1;
-        }
-    }
-    return (hi < 0) ? (int)n : -1; /* hi>=0 here means a trailing lone nibble */
-}
-
-static int cmd_bm64_raw(int argc, char **argv)
-{
-    if (argc < 2) {
-        printf("usage: bm64_raw <hex bytes, e.g. \"04 00 1D 07 00 00\"> [listen_ms, default 500] "
-               "-- sends raw bytes with NO AA00 framing, for probing BM64's undocumented IBDK/\n"
-               "test-mode EEPROM protocol. Does NOT touch MFB/RST_N/P2_0 -- set those yourself "
-               "with bm64_pin first (IBDK mode needs p2_0 held low). bt_companion must be "
-               "disabled.\n");
-        return 1;
-    }
-    uint8_t tx[64];
-    int tx_len = parse_hex_bytes(argv[1], tx, sizeof(tx));
-    if (tx_len <= 0) {
-        printf("bm64_raw: couldn't parse '%s' as hex bytes (need an even number of hex digits)\n", argv[1]);
-        return 1;
-    }
-    int listen_ms = (argc > 2) ? atoi(argv[2]) : 500;
-    esp_err_t err = bt_companion_raw_send(tx, (size_t)tx_len, listen_ms);
-    if (err == ESP_ERR_INVALID_STATE) {
-        printf("bt_companion is already enabled (its own poll task is running) -- disable it "
-               "first (bt_enable 0) before running this raw test, they can't share the UART at once\n");
-        return 1;
-    }
-    return err == ESP_OK ? 0 : 1;
-}
-
-/* ---------- bm64_ibdk / bm64_eeprom / bm64_config ----------
- * Thin wrappers now: the IBDK entry sequence, HCI init and the ACL-based
+/* ---------- bm64_config ----------
+ * A thin wrapper: the IBDK entry sequence, HCI init and the ACL-based
  * EEPROM read/write all live in bt_companion so the web UI can run the
  * config check too (see bt_companion.h's "IBDK mode + EEPROM access"). */
-
-static int cmd_bm64_ibdk(int argc, char **argv)
-{
-    if (argc > 1 && strcmp(argv[1], "exit") == 0) {
-        esp_err_t err = bt_companion_ibdk_exit();
-        printf("bm64_ibdk exit: %s\n", err == ESP_OK
-               ? "BM64 reset to normal mode -- use bt_enable 1 to restart bt_companion"
-               : esp_err_to_name(err));
-        return err == ESP_OK ? 0 : 1;
-    }
-    /* "init" re-runs only the HCI handshake, for a module already sitting in
-     * IBDK mode (or with the mode pins driven by hand via bm64_pin). */
-    bool toggle_pins = !(argc > 1 && strcmp(argv[1], "init") == 0);
-    esp_err_t err = bt_companion_ibdk_enter(toggle_pins);
-    if (err == ESP_ERR_INVALID_STATE) {
-        printf("bm64_ibdk: disable bt_companion first (bt_enable 0), and this board's "
-               "config must be single-line with no microSD\n");
-        return 1;
-    }
-    if (err != ESP_OK) {
-        printf("bm64_ibdk: failed (%s) -- see the log above for which step\n",
-               esp_err_to_name(err));
-        return 1;
-    }
-    printf("IBDK init complete. Use bm64_eeprom to read/write EEPROM.\n");
-    return 0;
-}
-
-static int cmd_bm64_eeprom(int argc, char **argv)
-{
-    if (argc < 3) {
-        printf("usage: bm64_eeprom read  <hex_addr> [len, default 1]\n"
-               "       bm64_eeprom write <hex_addr> <hex_byte>\n"
-               "  e.g. bm64_eeprom read 0348\n"
-               "       bm64_eeprom write 0348 0A\n"
-               "  Run bm64_ibdk first to enter IBDK mode and init the HCI link.\n");
-        return 1;
-    }
-
-    bool is_write = (strcmp(argv[1], "write") == 0 || strcmp(argv[1], "w") == 0);
-    bool is_read  = (strcmp(argv[1], "read") == 0  || strcmp(argv[1], "r") == 0);
-    if (!is_read && !is_write) {
-        printf("bm64_eeprom: first arg must be 'read' or 'write'\n");
-        return 1;
-    }
-    if (!bt_companion_ibdk_ready()) {
-        printf("bm64_eeprom: run bm64_ibdk first\n");
-        return 1;
-    }
-
-    uint16_t addr = (uint16_t)strtoul(argv[2], NULL, 16);
-
-    if (is_read) {
-        unsigned long len = (argc > 3) ? strtoul(argv[3], NULL, 10) : 1;
-        if (len == 0 || len > 256) { printf("bm64_eeprom: len must be 1-256\n"); return 1; }
-        uint8_t data[256];
-        esp_err_t err = bt_companion_eeprom_read(addr, data, len);
-        if (err != ESP_OK) {
-            printf("EEPROM READ failed: %s\n", esp_err_to_name(err));
-            return 1;
-        }
-        printf("0x%04X:", addr);
-        for (unsigned long i = 0; i < len; i++) printf(" %02X", data[i]);
-        printf("\n");
-        return 0;
-    }
-
-    if (argc < 4) {
-        printf("bm64_eeprom write: need a data byte, e.g. bm64_eeprom write 0348 0A\n");
-        return 1;
-    }
-    uint8_t value = (uint8_t)strtoul(argv[3], NULL, 16);
-    esp_err_t err = bt_companion_eeprom_write(addr, value);
-    if (err != ESP_OK) {
-        printf("EEPROM WRITE failed: %s\n", esp_err_to_name(err));
-        return 1;
-    }
-    printf("0x%04X: wrote 0x%02X OK\n", addr, value);
-    return 0;
-}
 
 /* Checks (and with 'apply', repairs) the handful of EEPROM bytes this board
  * needs for analog audio out of the BM64. Handles the whole disruptive
  * sequence itself -- parks the poll task, enters IBDK, restores normal mode
- * -- so unlike bm64_ibdk/bm64_eeprom it does NOT want bt_enable 0 first. */
+ * -- so it does NOT want bt_enable 0 first. */
 static int cmd_bm64_config(int argc, char **argv)
 {
     bool apply = (argc > 1 && (strcmp(argv[1], "apply") == 0 || strcmp(argv[1], "fix") == 0));
@@ -2923,23 +2188,6 @@ static int cmd_bm64_config(int argc, char **argv)
     return 0;
 }
 
-static int cmd_bm64_mmi(int argc, char **argv)
-{
-    if (argc < 2) {
-        printf("usage: bm64_mmi <hex action code, e.g. 51> -- bt_companion must be enabled and "
-               "link up (unlike bm64_test/bm64_addr/bm64_snoop, this one needs it ON)\n");
-        return 1;
-    }
-    uint8_t action = (uint8_t)strtol(argv[1], NULL, 16);
-    esp_err_t err = bt_companion_send_mmi(action);
-    if (err != ESP_OK) {
-        printf("bm64_mmi: failed (bt_companion not enabled, or link not up)\n");
-        return 1;
-    }
-    printf("bm64_mmi: sent MMI action 0x%02X -- watch the log for the ACK\n", action);
-    return 0;
-}
-
 static int cmd_device_name(int argc, char **argv)
 {
     if (argc < 2) {
@@ -2972,101 +2220,6 @@ static int cmd_bm64_pair(int argc, char **argv)
     return 0;
 }
 
-static int cmd_bm64_cmd(int argc, char **argv)
-{
-    if (argc < 2) {
-        printf("usage: bm64_cmd <hex opcode> [param bytes...] -- e.g.\n"
-               "         bm64_cmd 0E                     (Read_Paired_Device_Record, no params)\n"
-               "         bm64_cmd 23 00 01 03 0F 0F 00    (Set_Overall_Gain: db0, A2DP+HF mask, "
-               "abs level, A2DP=15, HF=15, line_in unused)\n"
-               "       No param bytes sends a single 0x00 reserved byte, matching the plain "
-               "opcode-only real command set entries.\n"
-               "       bt_companion must be enabled and link up; reply shows up as an "
-               "'unhandled event' hex dump in the log at debug level (log_level debug first)\n");
-        return 1;
-    }
-    uint8_t opcode = (uint8_t)strtol(argv[1], NULL, 16);
-    uint8_t params[254];
-    uint8_t n = 0;
-    if (argc > 2) {
-        for (int i = 2; i < argc && n < sizeof(params); i++) {
-            params[n++] = (uint8_t)strtol(argv[i], NULL, 16);
-        }
-    } else {
-        params[n++] = 0x00; /* matches the old bm64_cmd's fixed single reserved byte */
-    }
-    esp_err_t err = bt_companion_send_cmd(opcode, params, n);
-    if (err != ESP_OK) {
-        printf("bm64_cmd: failed (bt_companion not enabled, or link not up)\n");
-        return 1;
-    }
-    printf("bm64_cmd: sent opcode 0x%02X (%u param byte%s) -- watch the log (debug level) for "
-           "the reply\n", opcode, n, n == 1 ? "" : "s");
-    return 0;
-}
-
-/* Bring-up/bench only: bit-banged GPIO control of a BM64 module's MFB/RST_N/
- * P2_0 pins, for boards that have wired one to the spare GPIO18-20 pads
- * (see board_pins_smd4.h's BOARD_BT_MFB_PIN/_RST_PIN/_P20_PIN comment). Not
- * safe on a real 2-line or microSD-equipped board -- refuses unless this
- * board's runtime config says single-line, no SD, matching the same guard
- * ag1170.c/sdcard.c use before touching these same shared pads. */
-#ifdef BOARD_BT_MFB_PIN   /* SMD4/SMD5 pin maps only -- SMD2 has none */
-static int cmd_bm64_pin(int argc, char **argv)
-{
-    if (argc < 3) {
-        printf("usage: bm64_pin <mfb|rst|p20> <0|1> -- only usable on a single-line, "
-               "no-microSD board with BM64 bench-wired to GPIO18-20 (see board_pins_smd4.h)\n");
-        return 1;
-    }
-    gpio_num_t pin;
-    bool needs_shared_pads = true;   /* GPIO18-20: line 1's SLIC / microSD */
-    if (strcmp(argv[1], "mfb") == 0) {
-        pin = BOARD_BT_MFB_PIN;
-#ifdef BOARD_BT_MFB_DEDICATED
-        needs_shared_pads = false;   /* SMD5: MFB has a pin of its own */
-#endif
-    }
-    else if (strcmp(argv[1], "rst") == 0) pin = BOARD_BT_RST_PIN;
-    else if (strcmp(argv[1], "p20") == 0) pin = BOARD_BT_P20_PIN;
-    else { printf("bm64_pin: unknown pin '%s' (want mfb, rst, or p20)\n", argv[1]); return 1; }
-
-    board_hw_config_t cfg = board_hw_config_get();
-    if (needs_shared_pads && !board_shared_pads_free()) {
-        printf("bm64_pin: refusing -- this board's config is %d-line%s, GPIO18-20 are claimed "
-               "by line 2 SLIC/microSD, not free for BM64 control\n",
-               cfg.num_lines, cfg.has_microsd ? " with microSD" : "");
-        return 1;
-    }
-
-    /* Full gpio_config() with pull-up/down and interrupts explicitly
-     * disabled -- matches ag1170.c's config_line_gpio(), the proven pattern
-     * for this project's other bench-configured GPIO outputs (the SLIC's
-     * FR/RM pins). Confirmed 2026-09-25: a bare gpio_set_direction() +
-     * gpio_set_level() pair (what this command used to do) leaves pull_up_en
-     * at whatever it last was, and a leftover internal pull-up fighting the
-     * output was the actual cause of a full night of "MFB won't hold high"
-     * debugging that looked exactly like a wiring/connection fault (see
-     * archive/BM64_MFB_GPIO_DEBUG.md). gpio_sleep_sel_dis()/gpio_hold_dis()
-     * are cheap insurance, not the fix -- keep them anyway so this pin's
-     * state can't be disturbed if this board ever does enter real light
-     * sleep for some other reason. */
-    gpio_hold_dis(pin);
-    gpio_config_t gpio_cfg = {
-        .pin_bit_mask = 1ULL << pin,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    gpio_config(&gpio_cfg);
-    gpio_sleep_sel_dis(pin);
-    int level = atoi(argv[2]) != 0;
-    gpio_set_level(pin, level);
-    printf("bm64_pin: %s (GPIO%d) set %s\n", argv[1], pin, level ? "HIGH" : "LOW");
-    return 0;
-}
-#endif
 
 /* ---------- BT401 bring-up ----------
  * For the DFRobot DFR0781 / BT401 module on J2 (archive/hardware/bt401.md has
@@ -3468,9 +2621,7 @@ void bringup_console_start(void)
     register_cmd("bt401_state", "BT401: show decoded link/call/name state", cmd_bt401_state);
     register_cmd("bt401_dial", "BT401: place a call: bt401_dial <number>", cmd_bt401_dial);
     register_cmd("bt401_selftest", "BT401: check the protocol code on built-in lines", cmd_bt401_selftest);
-    register_cmd("auxpin", "Spare pins (GPIO18-21 on J5, or v6's J10 P4-P7): auxpin [<id> <secs|0 toggle>]", cmd_auxpin);
     register_cmd("coinboard", "Payphone coin board: state, or a test: coinboard [collect|return|hv]", cmd_coinboard);
-    register_cmd("webhang", "Test: freeze the web server to check its watchdog restarts the board", cmd_webhang);
     register_cmd("webpass", "Web UI password: webpass [clear] -- clear removes a forgotten one", cmd_webpass);
     register_cmd("i2c_scan", "Scan I2C bus for the codec", cmd_i2c_scan);
     register_cmd("codec_detect", "Probe both known codec addresses, warn on board-type mismatch", cmd_codec_detect);
@@ -3478,7 +2629,6 @@ void bringup_console_start(void)
     register_cmd("codec_dump", "Dump codec shadow registers", cmd_codec_dump);
     register_cmd("micamp", "ES8388 ADC PGA gain (SMD2): micamp <left 0-8> <right 0-8>, 3dB/step", cmd_micamp);
     register_cmd("spkamp", "ES8388 earpiece drive level: spkamp <left 0-33> <right 0-33>, 1.5dB/step, 30=0dB", cmd_spkamp);
-    register_cmd("spkhiz", "Force a line's codec output to high-Z (for BT companion loading tests): spkhiz <line 0|1> <0|1>", cmd_spkhiz);
 
     tone_args.hz   = arg_dbl0(NULL, NULL, "<hz>", "frequency (default 1000)");
     tone_args.ms   = arg_int0(NULL, NULL, "<ms>", "duration ms (default 1000)");
@@ -3496,11 +2646,9 @@ void bringup_console_start(void)
     register_cmd("dialtone", "Dial tone: dialtone [line]", cmd_progress);
     register_cmd("ringback", "Ringback tone: ringback [line]", cmd_progress);
     register_cmd("busy", "Busy tone: busy [line]", cmd_progress);
-    register_cmd("roh", "Off-hook (receiver-off-hook) alert tone: roh [line]", cmd_progress);
     register_cmd("silence", "Stop audio: silence [line]", cmd_silence);
     register_cmd("loopback", "Mic->speaker: loopback [line] [0|1]", cmd_loopback);
     register_cmd("capture", "RX level meter, both lines simultaneously: capture [ms]", cmd_capture);
-    register_cmd("shutdown", "Deep sleep until line 1's handset is lifted, a timer or RESET: shutdown [hours] [nohook]", cmd_shutdown);
     register_cmd("reboot", "Software restart of the ESP32 (keeps the monitor attached)", cmd_reboot);
     register_cmd("download", "Reboot into the ROM bootloader for flashing (quiets audio/SLIC first; power-cycle when done)", cmd_download);
     register_cmd("fx", "Voice effect for diagnostics: fx <line> <0-7> [both] (see usage)", cmd_fx);
@@ -3509,13 +2657,10 @@ void bringup_console_start(void)
     register_cmd("fxstat", "Live levels through the voice effects: fxstat [secs]", cmd_fxstat);
     register_cmd("tonetest", "Dial-tone purity as returned by the SLIC (clipping/distortion): tonetest [line]", cmd_tonetest);
     register_cmd("miclevel", "Handset mic level/clipping check while you talk: miclevel [secs] [line]", cmd_miclevel);
-    register_cmd("echopulse", "Periodic 1kHz burst for echo/hybrid debugging: echopulse <line> <on|off> [period_ms]", cmd_echopulse);
-    register_cmd("echosweep", "Cycles 9 tones 300-3400Hz for echo/resonance debugging: echosweep <line> <on|off> [period_ms]", cmd_echosweep);
     register_cmd("record", "Raw mic capture to storage, no live playback, safe during an active call: record <ms> [line]", cmd_record);
     register_cmd("record_downlink", "Capture what's about to be played (network audio for a call), before the DAC -- no acoustic path: record_downlink <ms> [line]", cmd_record_downlink);
     register_cmd("aec", "Echo canceller: aec <on|off|status|reset|sweep|delay <ms>> [line] "
                         "(sweep needs a live call with the far end talking)", cmd_aec);
-    register_cmd("echoprobe", "Measure the local earpiece->mic echo path (bulk delay + tail) for AEC sizing: echoprobe [line] [# repeats]", cmd_echoprobe);
     register_cmd("play", "Play a storage WAV out a line: play <name> [line]", cmd_play);
     register_cmd("dtmf_gen", "Emit DTMF: dtmf_gen <digits> [line]", cmd_dtmf_gen);
     register_cmd("slic", "SLIC pin: slic <line> <pd|fr|rm> <0|1>", cmd_slic);
@@ -3526,16 +2671,13 @@ void bringup_console_start(void)
     register_cmd("dtmfbench", "Time the DTMF detector per 10 ms audio frame", cmd_dtmfbench);
     register_cmd("tonemon", "Watch DTMF (touch-tone) digits + timing: tonemon [secs] [line]", cmd_tonemon);
     register_cmd("weather", "Weather report: weather [fetch | install [base_url] | remove | play <line>] -- no arg shows the settings, voice pack and forecast", cmd_weather);
-    register_cmd("btcall", "Bluetooth phone call: btcall [accept|reject|end] -- no arg shows call state and caller ID", cmd_btcall);
     register_cmd("power", "Low-power idle state (the console, unlike the web UI, doesn't wake the board)", cmd_power);
     register_cmd("selftest", "Guided hardware bring-up check: selftest | action <id> | stimulus <id> | answer <id> <0|1> | save | history -- results stored on this board", cmd_selftest);
     register_cmd("status", "Per-line telephony status", cmd_status);
     register_cmd("reset", "Force line(s) out of a stuck tone/reorder state: reset [line]", cmd_reset);
     register_cmd("wifi_set", "Save WiFi credentials + reconnect: wifi_set [-u] <ssid|#N> <password>", cmd_wifi_set);
     register_cmd("wifi_status", "WiFi connection status", cmd_wifi_status);
-    register_cmd("wifi_list", "List saved WiFi networks", cmd_wifi_list);
     register_cmd("wifi_scan", "Scan for nearby WiFi networks", cmd_wifi_scan);
-    register_cmd("wifi_forget", "Remove a saved WiFi network: wifi_forget <ssid>", cmd_wifi_forget);
     register_cmd("log_level", "Get/set global log level: log_level [none|error|warn|info|debug|verbose]", cmd_log_level);
     register_cmd("testmode", "Enable/disable telephony injection test mode: testmode <0|1>", cmd_testmode);
     register_cmd("tinject", "Inject handset events (test mode): tinject <offhook|onhook|digit|dial> [line] [d]", cmd_tinject);
@@ -3546,29 +2688,19 @@ void bringup_console_start(void)
     register_cmd("sip_hangup", "Hang up a SIP call: sip_hangup [line]", cmd_sip_hangup);
     register_cmd("sip_dtmf", "Send keys into an answered SIP call (RFC 4733): sip_dtmf <keys> [line]", cmd_sip_dtmf);
     register_cmd("sd_test", "microSD: mount (if needed), print card info, write/read/verify", cmd_sd_test);
-    register_cmd("bm64_test", "Raw BM64 UART ping: bm64_test [timeout_ms, default 2000] [baud, default 115200] -- disable bt_companion first", cmd_bm64_test);
-    register_cmd("bm64_addr", "Read BM64's own Bluetooth MAC address: bm64_addr [timeout_ms, default 2000] -- disable bt_companion first", cmd_bm64_addr);
-    register_cmd("bm64_snoop", "Live raw-byte dump of the BM64 UART, no framing: bm64_snoop [seconds, default 20] -- disable bt_companion first", cmd_bm64_snoop);
-    register_cmd("bm64_raw", "Send raw hex bytes with NO AA00 framing, print the reply: bm64_raw <hex bytes> [listen_ms, default 500] -- for probing BM64's undocumented IBDK/EEPROM protocol; doesn't touch MFB/RST_N/P2_0, set those with bm64_pin first; disable bt_companion first", cmd_bm64_raw);
     /* Registered unconditionally now -- bt_companion returns
      * ESP_ERR_NOT_SUPPORTED with a clear message on boards whose pin map has
      * no BM64 mode pins, which beats the command silently not existing. */
-    register_cmd("bm64_ibdk", "IBDK mode: bm64_ibdk [init|exit] -- no arg = full pin toggle + HCI init; 'init' = HCI only (manual pins); 'exit' = reset to normal BT mode", cmd_bm64_ibdk);
-    register_cmd("bm64_eeprom", "Read/write BM64 EEPROM: bm64_eeprom read <hex_addr> [len] | bm64_eeprom write <hex_addr> <hex_byte> -- BM64 must be in IBDK mode (bm64_ibdk)", cmd_bm64_eeprom);
     register_cmd("bm64_config", "Check (or 'bm64_config apply' to repair) the BM64 EEPROM bytes needed for analog audio -- handles IBDK entry/exit itself, no bt_enable 0 needed", cmd_bm64_config);
     register_cmd("device_name", "Get/set device name (BT + mDNS): device_name [new_name] -- persists to NVS, takes effect on reboot", cmd_device_name);
     register_cmd("bt_enable", "Get/set bt_companion enabled: bt_enable [0|1]", cmd_bt_enable);
     register_cmd("bt_sleep", "BT401 sleep timer: bt_sleep [hours 0-24 | now]", cmd_bt_sleep);
     register_cmd("bm64_pair", "Start BT pairing (discoverable mode): bm64_pair -- bt_companion must be enabled and link up", cmd_bm64_pair);
-    register_cmd("bm64_mmi", "Send a raw MMI action code: bm64_mmi <hex, e.g. 51> -- bt_companion must be ENABLED (opposite of bm64_test/addr/snoop)", cmd_bm64_mmi);
-    register_cmd("bm64_cmd", "Send a real command-set command with hex param bytes (e.g. 23 00 01 03 0F 0F 00 for Set_Overall_Gain): bm64_cmd <hex opcode> [params...] -- bt_companion must be ENABLED, log_level debug to see the reply", cmd_bm64_cmd);
     register_cmd("gpiotest", "Is something driving this pin? gpiotest <gpio> (reads with pull-down, then pull-up)", cmd_gpiotest);
     register_cmd("pinshort", "Are two pins joined? pinshort <gpio a> <gpio b> (drives a, watches b)", cmd_pinshort);
     register_cmd("hwcfg", "Hardware config (like Settings -> General -> Board hardware): hwcfg [bt none|auto|bm64|bt401] [lines 1|2] [sd 0|1], then reboot", cmd_hwcfg);
 #ifdef BOARD_BT_MFB_PIN
     register_cmd("bm64_diagpins", "Which pins the carrier's RST_N / P2_0 leads are on: bm64_diagpins [rst_gpio p20_gpio] (18-21)", cmd_bm64_diagpins);
-    register_cmd("bm64_findwire", "Which of GPIO18-21 is the carrier's RST_N lead? Pulls each low and pings the module (bt_enable 0 first)", cmd_bm64_findwire);
-    register_cmd("bm64_pin", "Bit-bang BM64's MFB/RST_N/P2_0 over GPIO18-20 (bench-wired only): bm64_pin <mfb|rst|p20> <0|1> -- single-line, no-microSD boards only", cmd_bm64_pin);
 #endif
 
     /* esp_console_new_repl_*() above probes the terminal with a "device

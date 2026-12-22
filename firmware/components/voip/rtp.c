@@ -32,9 +32,6 @@ static const char *TAG = "rtp";
 #define RTP_HDR_LEN    12
 #define RTP_PT_PCMU    0
 
-/* Temporary diagnostic: log why RTP sends fail (errno, free memory, Wi-Fi
- * signal) and a summary at the end of each call. Set to 0 to remove it. */
-#define RTP_SEND_DIAG  0
 /* RFC 4733 digits (see rtp_send_event()): each one is EV_ACTIVE_TICKS event
  * packets (100 ms), EV_END_TICKS end packets, then EV_GAP_TICKS of plain
  * audio so back-to-back digits stay distinct. One tick = one 20 ms packet. */
@@ -84,12 +81,6 @@ typedef struct {
     TaskHandle_t tx_task;
     TaskHandle_t rx_task;
     rtp_stats_t  st;           /* counters; written by the tasks, read racily (display only) */
-#if RTP_SEND_DIAG
-    /* Why sendto() failed (temporary diagnostic, see RTP_SEND_DIAG). */
-    uint16_t     sf_nomem, sf_again, sf_other, sf_logged;
-    int          sf_other_errno;
-    uint16_t     sf_run, sf_longest_run;
-#endif
     int64_t      start_us;
     /* RFC 4733 sender (tx_task only, apart from the queue). event_pt is the
      * telephone-event payload type the far end offered, -1 for none (then
@@ -430,25 +421,8 @@ static void tx_task(void *arg)
         } else if (sendto(r->sock, out, out_len, 0,
                    (struct sockaddr *)&r->remote, sizeof(r->remote)) < 0) {
             r->st.tx_send_fail++;
-#if RTP_SEND_DIAG
-            int e = errno;
-            if (e == ENOMEM) r->sf_nomem++;
-            else if (e == EAGAIN || e == EWOULDBLOCK) r->sf_again++;
-            else { r->sf_other++; r->sf_other_errno = e; }
-            if (++r->sf_run > r->sf_longest_run) r->sf_longest_run = r->sf_run;
-            if (r->sf_logged < 8) {         /* the first few in each call, in full */
-                r->sf_logged++;
-                ESP_LOGW(TAG, "line %d: send failed: errno %d (%s), %u in a row, free heap %u "
-                         "(largest block %u), Wi-Fi %d dBm", line, e, strerror(e), r->sf_run,
-                         (unsigned)esp_get_free_heap_size(),
-                         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), wifi_rssi_now());
-            }
-#endif
         } else {
             r->st.tx_pkts++;
-#if RTP_SEND_DIAG
-            r->sf_run = 0;
-#endif
             r->tx_octets += (uint32_t)(out_len - RTP_HDR_LEN);
         }
 
@@ -714,11 +688,6 @@ esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
     r->ev_phase = EV_IDLE;
     memset(&r->st, 0, sizeof(r->st));
     r->st.jb_on = rtp_jitter_buffer_get();
-#if RTP_SEND_DIAG
-    r->sf_nomem = r->sf_again = r->sf_other = r->sf_logged = 0;
-    r->sf_other_errno = 0;
-    r->sf_run = r->sf_longest_run = 0;
-#endif
     r->st.rtt_ms = -1;
     r->start_us = esp_timer_get_time();
     r->st.rssi_start = wifi_rssi_now();
@@ -790,12 +759,6 @@ void rtp_stop(int line)
             ESP_LOGW(TAG, "line %d: %lu gaps over 60 ms in %lu s: suggesting the jitter buffer",
                      line, (unsigned long)t->rx_gaps60, (unsigned long)t->duration_s);
         }
-#if RTP_SEND_DIAG
-        if (t->tx_send_fail)
-            ESP_LOGW(TAG, "line %d: send failures: %u out of memory (ENOMEM), %u queue full (EAGAIN), "
-                     "%u other (last errno %d); longest run %u packets", line, r->sf_nomem,
-                     r->sf_again, r->sf_other, r->sf_other_errno, r->sf_longest_run);
-#endif
         if (t->rtcp_rx)
             ESP_LOGI(TAG, "line %d: the far end heard: lost %ld (%u%% lately), jitter %lu.%lu ms, round trip %s%ld ms",
                      line, (long)t->far_lost, (unsigned)(t->far_fraction * 100 / 256),

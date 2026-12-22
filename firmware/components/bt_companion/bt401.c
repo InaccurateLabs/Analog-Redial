@@ -401,11 +401,6 @@ esp_err_t bt401_accept_call(void)
     return current_call() == BT401_CALL_INCOMING ? command_if_linked(BT401_CMD_ANSWER, true) : ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t bt401_reject_call(void)
-{
-    return current_call() == BT401_CALL_INCOMING ? command_if_linked(BT401_CMD_REJECT, true) : ESP_ERR_NOT_FOUND;
-}
-
 esp_err_t bt401_end_call(void)
 {
     return bt401_call_live() ? command_if_linked(BT401_CMD_HANGUP, true) : ESP_ERR_NOT_FOUND;

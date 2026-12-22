@@ -437,11 +437,6 @@ static void config_line_gpio(int line)
 
     /* On the expander, line_exp_init() has already set the safe idle. */
     if (!on_expander(line)) {
-        /* Waking from the console's `shutdown` (deep sleep) leaves these pins
-         * held as they were; release them, or nothing below takes effect. */
-        gpio_hold_dis(p.fr);
-        gpio_hold_dis(p.rm);
-        gpio_hold_dis(p.pd);
         gpio_config_t in_cfg = {
             .pin_bit_mask = 1ULL << p.shk,
             .mode = GPIO_MODE_INPUT,

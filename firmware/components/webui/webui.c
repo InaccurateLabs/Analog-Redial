@@ -15283,17 +15283,6 @@ static void webui_watchdog_task(void *arg)
     }
 }
 
-static void debug_hang_work(void *arg)
-{
-    (void)arg;
-    for (;;) vTaskDelay(portMAX_DELAY);
-}
-
-void webui_debug_hang(void)
-{
-    if (s_server) httpd_queue_work(s_server, debug_hang_work, NULL);
-}
-
 /* The web server's task stack (32 KB with MP3 support) is the one big unbroken
  * block on a running board. The nightly update stops the server to borrow it
  * for the secure download (autoupdate.c), then starts it again. */
@@ -15469,7 +15458,8 @@ esp_err_t webui_start(void)
         { .uri = "/voice_fx_tune",    .method = HTTP_POST, .handler = voice_fx_tune_handler },
         { .uri = "/fx_key_set",       .method = HTTP_POST, .handler = fx_key_set_handler },
         { .uri = "/alarm_quiet",      .method = HTTP_POST, .handler = alarm_quiet_handler },
-        { .uri = "/ring_pattern",     .method = HTTP_POST, .handler = ring_pattern_handler },        { .uri = "/board_name",      .method = HTTP_POST, .handler = board_name_handler },
+        { .uri = "/ring_pattern",     .method = HTTP_POST, .handler = ring_pattern_handler },
+        { .uri = "/board_name",      .method = HTTP_POST, .handler = board_name_handler },
         { .uri = "/language_set",    .method = HTTP_POST, .handler = language_set_handler },
         { .uri = "/icon_set",        .method = HTTP_POST, .handler = icon_set_handler },
         { .uri = "/board_hw_set",    .method = HTTP_POST, .handler = board_hw_set_handler },

@@ -47,8 +47,7 @@ static const char *TAG = "bt_companion";
  * Arduino library that itself cites that same Microchip document. Confirmed
  * self-consistent (TX builder and RX checksum check agree on the exact same
  * checksum radius) but NOT yet confirmed against real hardware replies as
- * of this writing -- that's what bt_companion_raw_ping()/bringup.c's
- * 'bm64_test' console command are for.
+ * of this writing -- that's what bt_companion_raw_ping() is for.
  *
  * Every event the module sends (other than an ACK event itself) requires
  * the host to send an explicit ACK command back (MCU_SEND_EVENT_ACK_CMD,
@@ -219,7 +218,7 @@ static void load_config(void)
 /* The two EEPROM-programming leads (carrier J2 pin 1 = P2_0, pin 2 = RST_N)
  * are documented on GPIO20 / GPIO19 (header J5's odd pins 3 and 5), but a
  * wire can land on the wrong pin. The pins are runtime values kept in NVS
- * (`bm64_diagpins` sets them; `bm64_findwire` finds RST_N). If IBDK entry
+ * (`bm64_diagpins` sets them). If IBDK entry
  * fails the documented way it is tried once with the two swapped, and a swap
  * that works is remembered. */
 #ifdef BOARD_BT_MFB_PIN
@@ -667,29 +666,12 @@ esp_err_t bt_companion_start_pairing(void)
     return ESP_OK;
 }
 
-esp_err_t bt_companion_send_mmi(uint8_t action)
-{
-    if (!s_enabled || !s_uart_installed) return ESP_ERR_INVALID_STATE;
-    portENTER_CRITICAL(&s_lock);
-    bool up = s_status.link_up;
-    portEXIT_CRITICAL(&s_lock);
-    if (!up) return ESP_ERR_INVALID_STATE;
-    uint8_t params[2] = { 0x00, action };
-    send_command(BM64_MMI_CMD, params, 2);
-    /* Reply (ACK, and whatever else it triggers) surfaces via the
-     * background poller's own read loop -> handle_event()'s ACK logging,
-     * same as bt_companion_start_pairing() -- not read here. */
-    return ESP_OK;
-}
-
 void bt_companion_set_call_cb(bt_companion_call_cb cb, void *ctx)
 {
     s_call_cb_ctx = ctx;
     s_call_cb = cb;
 }
 
-/* Sends a call-control MMI to device `dev` (the MMI's data_base_index,
- * bits 0-2). Same preconditions as bt_companion_send_mmi(). */
 /* Which database index has its HF profile up -- from the poller's
  * Read_Link_Status_Reply (0x1E, Database0/1_Connect_Status bit 3). Make_Call
  * has to name a device, and a call needs HF (A2DP alone can't place one). */
@@ -719,6 +701,7 @@ esp_err_t bt_companion_make_call(const char *number)
     return ESP_OK;
 }
 
+/* Sends a call-control MMI to device `dev` (the MMI's data_base_index, bits 0-2). */
 static esp_err_t send_mmi_to(int dev, uint8_t action)
 {
     if (!s_enabled || !s_uart_installed) return ESP_ERR_INVALID_STATE;
@@ -751,13 +734,6 @@ esp_err_t bt_companion_accept_call(void)
     return d < 0 ? ESP_ERR_NOT_FOUND : send_mmi_to(d, BM64_MMI_ACCEPT_CALL);
 }
 
-esp_err_t bt_companion_reject_call(void)
-{
-    if (module() == BOARD_BT_BT401) return s_enabled ? bt401_reject_call() : ESP_ERR_INVALID_STATE;
-    int d = find_device(call_is_incoming);
-    return d < 0 ? ESP_ERR_NOT_FOUND : send_mmi_to(d, BM64_MMI_REJECT_CALL);
-}
-
 esp_err_t bt_companion_end_call(void)
 {
     if (module() == BOARD_BT_BT401) return s_enabled ? bt401_end_call() : ESP_ERR_INVALID_STATE;
@@ -778,43 +754,6 @@ bool bt_companion_call_live(void)
 {
     if (module() == BOARD_BT_BT401) return s_enabled && bt401_call_live();
     return find_device(call_is_live) >= 0;
-}
-
-esp_err_t bt_companion_send_cmd(uint8_t opcode, const uint8_t *params, uint8_t param_count)
-{
-    if (!s_enabled || !s_uart_installed) return ESP_ERR_INVALID_STATE;
-    portENTER_CRITICAL(&s_lock);
-    bool up = s_status.link_up;
-    portEXIT_CRITICAL(&s_lock);
-    if (!up) return ESP_ERR_INVALID_STATE;
-    /* Framing only -- like bt_companion_send_raw_cmd()/bt_companion_send_mmi(),
-     * the reply surfaces via the background poller's own read loop, not here.
-     * Unlike those two (which only ever need a fixed 1-2 byte payload), this
-     * is the general entry point for real command-set commands that take
-     * their own multi-byte parameter list -- e.g. Set_Overall_Gain (0x23),
-     * Data_Base_Index/Mask/Type/Gain1/Gain2/Gain3, 6 bytes, per Microchip's
-     * Audio UART Command Set doc (Bluetooth/Docs/, section 5.1.30). */
-    send_command(opcode, params, param_count);
-    return ESP_OK;
-}
-
-esp_err_t bt_companion_send_raw_cmd(uint8_t opcode, uint8_t reserved_byte)
-{
-    if (!s_enabled || !s_uart_installed) return ESP_ERR_INVALID_STATE;
-    portENTER_CRITICAL(&s_lock);
-    bool up = s_status.link_up;
-    portEXIT_CRITICAL(&s_lock);
-    if (!up) return ESP_ERR_INVALID_STATE;
-    /* Every simple "read info" command in the real command set (Read_Local_
-     * BD_Address, Read_Local_Device_Name, Read_Paired_Device_Record, ...)
-     * takes exactly this shape: opcode + one reserved byte, no other
-     * parameters. Reply surfaces the same way as bt_companion_send_mmi()'s
-     * does -- via the background poller -> handle_event()'s "unhandled
-     * event" hex dump, since this is deliberately generic rather than
-     * hardcoding a parser for whichever specific reply comes back. */
-    uint8_t params[1] = { reserved_byte };
-    send_command(opcode, params, 1);
-    return ESP_OK;
 }
 
 esp_err_t bt_companion_raw_ping_at_baud(int timeout_ms, int baud)
@@ -882,41 +821,6 @@ esp_err_t bt_companion_raw_ping(int timeout_ms)
     return bt_companion_raw_ping_at_baud(timeout_ms, 0);
 }
 
-/* Sends arbitrary raw bytes (no AA00 framing, no checksum -- for probing
- * BM64's undocumented IBDK/test-mode protocol, which isn't the normal
- * command set at all) and prints whatever comes back for listen_ms, live,
- * same style as bt_companion_raw_snoop(). Deliberately goes through
- * ensure_uart_peripheral_only() rather than ensure_uart() -- IBDK mode
- * needs P2_0 held LOW, the opposite of what ensure_uart()'s normal-mode
- * pin assertion forces, so pin control here is 100% left to the caller
- * (bringup.c's bm64_pin command) rather than being touched automatically. */
-esp_err_t bt_companion_raw_send(const uint8_t *tx, size_t tx_len, int listen_ms)
-{
-    if (s_task) return ESP_ERR_INVALID_STATE; /* background poller would race us for bytes */
-    esp_err_t err = ensure_uart_peripheral_only();
-    if (err != ESP_OK) return err;
-
-    uart_flush_input(BT_COMPANION_UART);
-    printf("TX: ");
-    for (size_t i = 0; i < tx_len; i++) printf("%02X ", tx[i]);
-    printf("\n");
-    uart_write_bytes(BT_COMPANION_UART, (const char *)tx, tx_len);
-
-    printf("RX (%d ms): ", listen_ms);
-    int64_t deadline = esp_timer_get_time() + (int64_t)listen_ms * 1000;
-    uint32_t count = 0;
-    while (esp_timer_get_time() < deadline) {
-        uint8_t b;
-        if (uart_read_bytes(BT_COMPANION_UART, &b, 1, pdMS_TO_TICKS(20)) == 1) {
-            printf("%02X ", b);
-            fflush(stdout);
-            count++;
-        }
-    }
-    printf("\n%lu byte(s) received\n", (unsigned long)count);
-    return ESP_OK;
-}
-
 int bt_companion_raw_xfer(const uint8_t *tx, size_t tx_len,
                           uint8_t *rx_buf, size_t rx_buf_len,
                           int listen_ms)
@@ -938,35 +842,6 @@ int bt_companion_raw_xfer(const uint8_t *tx, size_t tx_len,
         }
     }
     return (int)count;
-}
-
-esp_err_t bt_companion_raw_snoop(int duration_ms)
-{
-    if (s_task) return ESP_ERR_INVALID_STATE; /* background poller would race us for bytes */
-    esp_err_t err = ensure_uart();
-    if (err != ESP_OK) return err;
-
-    /* Deliberately no framing/checksum logic at all here -- unlike every
-     * other bring-up command, this prints every raw byte the instant it
-     * arrives, live, with no waiting for a complete valid frame first.
-     * That's the whole point: a bad/glitchy signal (or nothing at all)
-     * shows up immediately as you watch, instead of silently vanishing
-     * into read_one_frame()'s validation before you'd ever see it. */
-    printf("snooping raw RX bytes for %d ms (Ctrl-T Ctrl-R doesn't stop this -- just wait it "
-           "out)...\n", duration_ms);
-    int64_t deadline = esp_timer_get_time() + (int64_t)duration_ms * 1000;
-    uint32_t count = 0;
-    while (esp_timer_get_time() < deadline) {
-        uint8_t b;
-        if (uart_read_bytes(BT_COMPANION_UART, &b, 1, pdMS_TO_TICKS(20)) == 1) {
-            printf("%02X ", b);
-            fflush(stdout);
-            count++;
-            if (count % 16 == 0) printf("\n");
-        }
-    }
-    printf("\nsnoop done: %lu byte(s) seen\n", (unsigned long)count);
-    return ESP_OK;
 }
 
 esp_err_t bt_companion_read_bd_addr(int timeout_ms, char *out, size_t out_len)
@@ -993,7 +868,7 @@ esp_err_t bt_companion_read_bd_addr(int timeout_ms, char *out, size_t out_len)
             found = true;
         }
     }
-    if (!found) ESP_LOGW(TAG, "no BD address reply -- is the module alive? try bm64_test first");
+    if (!found) ESP_LOGW(TAG, "no BD address reply -- is the module alive?");
     return found ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
@@ -1172,7 +1047,7 @@ static void handle_event(uint8_t event_code, const uint8_t *param, uint8_t param
             ESP_LOGI(TAG, "module request to MCU: action 0x%02X", param_len ? param[0] : 0);
         break;
     case BM64_EVENT_PAIRED_RECORD_REPLY:
-        /* Reply to Read_Paired_Device_Record (bm64_cmd 0E) -- logged at INFO
+        /* Reply to Read_Paired_Device_Record (0E) -- logged at INFO
          * because "did the module keep its pairing across a reboot" is the
          * open question behind phones failing to reconnect. */
         if (param_len >= 1) {
@@ -1196,9 +1071,9 @@ static void handle_event(uint8_t event_code, const uint8_t *param, uint8_t param
         portEXIT_CRITICAL(&s_lock);
         break;
     default: {
-        /* Hex-dumped so a one-off diagnostic command (bm64_cmd) doesn't need
-         * bespoke parsing added here just to see what came back -- this is
-         * the ONLY place that would ever show it otherwise. */
+        /* Hex-dumped so an unexpected reply can be read without
+         * bespoke parsing added here -- this is the ONLY place that
+         * would ever show it otherwise. */
         char hex[3 * 32 + 1] = "";
         int hn = 0;
         for (uint8_t i = 0; i < param_len && i < 32; i++) {
@@ -1420,8 +1295,7 @@ static void mfb_after_tx(void)
  * to GPIO18-20 (see board_pins_smd4.h), those three must be driven high for
  * the module to be powered/out-of-reset/in-ROM-app-mode at all. GPIO18-20
  * don't survive a reset (revert to floating input), so this has to run
- * every time the UART is (re)brought up, not just once at boot. Gated the
- * same way bringup.c's bm64_pin command is: only safe to drive these pads
+ * every time the UART is (re)brought up, not just once at boot. Only safe to drive these pads
  * when this board's runtime config is single-line with no microSD
  * (ag1170/sdcard don't have them claimed). No-op (with a log line) on a
  * 2-line or has-microSD config, and compiled out entirely on boards whose
@@ -1506,7 +1380,7 @@ static void assert_bm64_control_pins(void)
 
 /* Just the UART1 peripheral -- no pin control at all. Shared by ensure_uart()
  * (normal-mode path, which additionally forces MFB/RST_N/P2_0 for Flash
- * Application mode) and bt_companion_raw_send() (IBDK/test-mode probing,
+ * Application mode) and bt_companion_raw_xfer() (IBDK/test-mode probing,
  * which needs the OPPOSITE pin state -- P2_0 held low -- so it must never
  * go through the normal-mode pin assertion). */
 static esp_err_t ensure_uart_peripheral_only(void)
@@ -1589,7 +1463,9 @@ static void stop_task(void)
 
 #define CFG_VERIFIED_NVS_KEY "cfg_bd"   /* BD address whose config we've verified */
 
+#ifdef BOARD_BT_MFB_PIN
 static bool s_ibdk_ready;
+#endif
 
 #ifdef BOARD_BT_MFB_PIN
 
@@ -1684,8 +1560,7 @@ esp_err_t bt_companion_ibdk_enter(bool toggle_pins)
                 s_rst_pin = r0;
                 s_p20_pin = p0;
                 ESP_LOGE(TAG, "IBDK: neither way worked. Check the leads reach the carrier's J2 and the "
-                              "module has power. `bm64_findwire <gpio>` finds which of GPIO18-21 is RST_N; "
-                              "`bm64_diagpins <rst> <p20>` tells the firmware (now RST_N=GPIO%d, P2_0=GPIO%d)",
+                              "module has power. `bm64_diagpins <rst> <p20>` tells the firmware which of GPIO18-21 they are (now RST_N=GPIO%d, P2_0=GPIO%d)",
                          s_rst_pin, s_p20_pin);
             }
             return e;
@@ -1868,7 +1743,9 @@ static bool                 s_have_last_report;
  * console/web-UI-triggered check will both drive IBDK mode and the same UART
  * at once -- confirmed live 2026-09-26, which looked like a dead module
  * ("no BD address reply") rather than the race it actually was. */
+#ifdef BOARD_BT_MFB_PIN
 static bool                 s_config_busy;
+#endif
 
 static void config_verified_addr_get(char *out, size_t out_len)
 {
@@ -1880,6 +1757,7 @@ static void config_verified_addr_get(char *out, size_t out_len)
     nvs_close(h);
 }
 
+#ifdef BOARD_BT_MFB_PIN
 static void config_verified_addr_set(const char *addr)
 {
     nvs_handle_t h;
@@ -1887,6 +1765,7 @@ static void config_verified_addr_set(const char *addr)
     if (nvs_set_str(h, CFG_VERIFIED_NVS_KEY, addr) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
+#endif
 
 bool bt_companion_config_is_verified(void)
 {

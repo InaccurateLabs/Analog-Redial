@@ -50,7 +50,6 @@ void      bt401_pair_when_ready(void);
 void      bt401_get_status(bt_companion_status_t *out);
 
 esp_err_t bt401_accept_call(void);
-esp_err_t bt401_reject_call(void);
 esp_err_t bt401_end_call(void);
 esp_err_t bt401_start_pairing(void);
 /* Places a call on the connected phone. ESP_ERR_INVALID_STATE if there is no

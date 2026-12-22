@@ -148,8 +148,8 @@
  * These #defines exist on every SMD4 board unconditionally (harmless if
  * unused), but the pins themselves are only safe to actually drive when
  * this specific board's runtime config (board_hw_config_get(), board.h) is
- * single-line with no microSD -- bringup.c's bm64_pin console command
- * checks that before touching any of them, same pattern ag1170.c/sdcard.c
+ * single-line with no microSD -- bt_companion checks that before
+ * touching any of them, same pattern ag1170.c/sdcard.c
  * already use for these same shared pads. Not part of bt_companion's normal
  * runtime path -- dualphone's bench BM64 wiring ties MFB to VCC with a
  * fixed resistor instead and has no GPIO control over any of these three. */

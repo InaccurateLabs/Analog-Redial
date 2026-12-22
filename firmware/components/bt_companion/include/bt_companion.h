@@ -140,7 +140,6 @@ void bt_companion_set_call_cb(bt_companion_call_cb cb, void *ctx);
  * ringing, end to the one with a live call. ESP_ERR_NOT_FOUND if no device
  * is in that state. */
 esp_err_t bt_companion_accept_call(void);
-esp_err_t bt_companion_reject_call(void);
 esp_err_t bt_companion_end_call(void);
 
 /* A call is outgoing or in progress on any connected device. Use this, not
@@ -176,35 +175,7 @@ void      bt_companion_wake(void);
 /* Bench: sleep the BT401 now, as if the timer had run out (console bt_sleep now). */
 esp_err_t bt_companion_sleep_now(void);
 
-/* Bring-up/diagnostic only (see bringup.c's 'bm64_mmi' console command):
- * sends BM64_MMI_CMD with an arbitrary MMI action code, same
- * link-must-be-up precondition as bt_companion_start_pairing() (which is
- * really just this, hardcoded to the pairing action). For testing MMI
- * codes the reference library sends as part of its own powerOn() sequence
- * (0x51 POWERON_BUTTON_PRESS, 0x52 POWERON_BUTTON_RELEASE) that this
- * component doesn't send anywhere yet -- see https://github.com/konikoni428/BM64_arduino. */
-esp_err_t bt_companion_send_mmi(uint8_t action);
-
-/* Bring-up/diagnostic only, same link-must-be-up precondition: sends any
- * simple "opcode + one reserved byte" command (see bt_companion.c's own
- * doc comment -- this covers Read_Paired_Device_Record (0x0E),
- * Read_Local_Device_Name (0x10), etc., anything not already wrapped by a
- * dedicated function above). Reply shows up via the console log at DEBUG
- * level (handle_event()'s hex-dumped "unhandled event" case) -- this
- * deliberately doesn't parse the specific reply itself. */
-esp_err_t bt_companion_send_raw_cmd(uint8_t opcode, uint8_t reserved_byte);
-
-/* Bring-up/diagnostic only, same link-must-be-up precondition: sends any
- * real command-set command (AA00-framed, checksummed -- NOT the raw IBDK
- * probing bt_companion_raw_send() does) with an arbitrary multi-byte
- * parameter list, for commands bt_companion_send_raw_cmd()'s fixed
- * "opcode + one byte" shape can't cover -- e.g. Set_Overall_Gain (0x23),
- * which takes 6 parameter bytes (Data_Base_Index, Mask, Type, Gain1-3; see
- * Microchip's Audio UART Command Set doc, Bluetooth/Docs/, section 5.1.30).
- * Same reply-surfaces-via-the-log behavior as bt_companion_send_raw_cmd(). */
-esp_err_t bt_companion_send_cmd(uint8_t opcode, const uint8_t *params, uint8_t param_count);
-
-/* Bring-up/diagnostic only (see bringup.c's 'bm64_test' console command),
+/* Bring-up/diagnostic only (the boot-time module check uses it),
  * NOT wired to the web UI: sends GET_UART_VERSION (a harmless, always-
  * supported query -- every real BM64 answers it, paired or not, which is
  * exactly why it's the right thing to send when the only question is "is
@@ -234,28 +205,9 @@ esp_err_t bt_companion_raw_ping_at_baud(int timeout_ms, int baud);
  * time, ESP_ERR_INVALID_STATE if the background poll task is running. */
 esp_err_t bt_companion_read_bd_addr(int timeout_ms, char *out, size_t out_len);
 
-/* Bring-up/diagnostic only, same UART-exclusivity rule as the above: prints
- * every raw RX byte live, in hex, the instant it arrives, for duration_ms --
- * no framing/checksum validation at all (unlike every other command here).
- * For watching what happens on the wire in real time while physically
- * poking hardware (e.g. touching MFB) -- read_one_frame()-based commands
- * only report a fully valid frame after the fact, which hides exactly the
- * "did anything at all happen right when I touched that pin" moment this
- * is for. */
-esp_err_t bt_companion_raw_snoop(int duration_ms);
-
-/* Sends tx_len arbitrary raw bytes -- no AA00 framing, no checksum -- then
- * prints whatever comes back for listen_ms, live, same style as
- * bt_companion_raw_snoop(). For probing BM64's undocumented IBDK/test-mode
- * protocol (EEPROM read/write), which is NOT the normal AA00 command set.
- * Unlike every other raw_* function here, this does NOT touch MFB/RST_N/
- * P2_0 at all (see bt_companion.c's comment) -- IBDK mode needs P2_0 held
- * low, so set that up yourself first (bringup.c's bm64_pin command) before
- * calling this. */
-esp_err_t bt_companion_raw_send(const uint8_t *tx, size_t tx_len, int listen_ms);
-
-/* Like bt_companion_raw_send() but returns response bytes in a caller buffer
- * instead of printing them. Returns the number of bytes received (may exceed
+/* Sends tx_len raw bytes (no AA00 framing, no checksum: the IBDK/test-mode
+ * protocol, which is not the normal command set) and returns the response bytes in
+ * a caller buffer, listening for listen_ms. Returns the number of bytes received (may exceed
  * rx_buf_len if the buffer was too small — only rx_buf_len bytes are stored).
  * Returns -1 on UART conflict (background poller running) or init failure. */
 int bt_companion_raw_xfer(const uint8_t *tx, size_t tx_len,

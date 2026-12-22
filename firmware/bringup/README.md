@@ -236,6 +236,4 @@ status
 
 For an audio pass-through test use `loopback` (a DSP/I2S loopback).
 
-`echopulse <line> <on|off> [period_ms]` — periodic timestamped test tone
-for characterizing hybrid/line echo on real hardware (oscilloscope or ear,
-not a log-timestamp exercise). See [`../../archive/ECHO_DEBUGGING.md`](../../archive/ECHO_DEBUGGING.md).
+The echo-debugging console commands (`echopulse`, `echosweep`, `echoprobe`) were removed in December 2026; the web page's echo canceller card has a Measure button that does the same job (the `aec` console command stays). The method is in [`../../archive/ECHO_DEBUGGING.md`](../../archive/ECHO_DEBUGGING.md).

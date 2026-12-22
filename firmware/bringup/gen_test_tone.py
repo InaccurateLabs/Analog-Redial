@@ -34,9 +34,8 @@ import sys
 import wave
 from pathlib import Path
 
-# Same 9-tone list bringup's `echosweep` console command already cycles
-# through (300-3400 Hz spans the classic telephone band) -- reusing it here
-# means anyone already familiar with that tool recognizes these frequencies.
+# 9 tones across the classic telephone band (300-3400 Hz), the list the old
+# `echosweep` console command cycled through.
 SWEEP_HZ = [300, 500, 700, 1000, 1500, 2000, 2500, 3000, 3400]
 
 # Not in SWEEP_HZ, so it can never be mistaken for one of the sweep segments
