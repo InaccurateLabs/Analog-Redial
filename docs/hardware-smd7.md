@@ -96,9 +96,9 @@ pulls it up instead**: the W5500 must stay deselected whenever the firmware isn'
 including while the board boots. Pulled down, it would answer on the shared bus and corrupt the
 microSD card's reads.
 
-> **Before ordering:** the Ethernet plan specifies a **10 kΩ** pull-up here, and that's the
-> value tested at boot on a v6. The schematic has R17 at **100 kΩ**, which should still hold the
-> line high, but it isn't the tested value. Settle R17's value before ordering.
+> **Before ordering:** R17 should be **10 kΩ**, the pull-up value tested at boot on a v6. The
+> schematic still shows **100 kΩ**, with a note to change it before the next order. 100 kΩ should
+> still hold the line high, but it isn't the tested value.
 
 **Bluetooth on v7 is the [BT401 board](bt401.md)**, on J2 as on v5 and v6. The BM64 carrier
 isn't supported on v7: J2 pin 4, where the BM64 took MFB, isn't connected, so a BM64 plugged

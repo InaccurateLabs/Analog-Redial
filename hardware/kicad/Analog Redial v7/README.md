@@ -4,8 +4,9 @@
 > routed and passes KiCad's design-rule and schematic-parity checks. No v7 has been built or tested,
 > and there's no v7 firmware yet. Build **v6** (`../Analog Redial v6/`) instead.
 >
-> Before ordering: settle R17's value (the Ethernet plan specifies a 10 kΩ pull-up and that's what
-> was tested; the schematic has 100 kΩ), and export fresh fab files from the current PCB.
+> Before ordering (also noted on the schematic): change R17 from 100 kΩ to 10 kΩ (the Ethernet
+> pull-up value that was tested), move the Ethernet header J5 to a better spot, then export fresh
+> fab files from the PCB.
 
 The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md).
 

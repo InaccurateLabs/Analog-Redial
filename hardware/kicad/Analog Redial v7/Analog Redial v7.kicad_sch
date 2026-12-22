@@ -7686,7 +7686,7 @@
 		)
 		(uuid "e829cef9-3930-48b4-b6cd-15c3da8d2e69")
 	)
-	(text "Ideas for later\nJ15 removed: use J11 (I2C) + J10 (expansion) together for accessories / battery charging.\nBell-capacitor headers J13, J14 for 3-wire European phones.\nNo audio monitor header (J7 and R6, R7, C10, C11 removed).\nBattery power: 5 V source into DC jack or USB-C power bank.\n"
+	(text "Ideas for later\nJ15 removed: use J11 (I2C) + J10 (expansion) together for accessories / battery charging.\nBell-capacitor headers J13, J14 for 3-wire European phones.\nNo audio monitor header (J7 and R6, R7, C10, C11 removed).\nBattery power: 5 V source into DC jack or USB-C power bank.\nTO DO before the next order:\nR17 (ETH_CS pull-up): change 100k to 10k, the value tested with the W5500 (archive/ethernet.md). The first batch has 100k.\nJ5 (Ethernet header): move to a better spot on the board.\n"
 		(exclude_from_sim no)
 		(at 169.418 40.386 0)
 		(effects
