@@ -1641,19 +1641,21 @@ static void msg_play_cur(int line)
     s_line[line].msg_stage = MSG_STAGE_MSG;
     s_line[line].tone_return_us = 0;
     audio_tx_silence(line);
-    if (player_play(line, s_line[line].msg_cur, clip_done_cb, NULL) == ESP_OK) {
-        s_line[line].state = TEL_PLAYING;
-        activity_log("Line %d: playing message %s", line, s_line[line].msg_cur);
-    } else {
+    for (int tries = 0; tries < 96; tries++) {
+        if (player_play(line, s_line[line].msg_cur, clip_done_cb, NULL) == ESP_OK) {
+            s_line[line].state = TEL_PLAYING;
+            activity_log("Line %d: playing message %s", line, s_line[line].msg_cur);
+            return;
+        }
         ESP_LOGW(TAG, "line %d: can't play message %s", line, s_line[line].msg_cur);
         char nxt[STORAGE_MAX_NAME];
-        if (msg_find(s_line[line].msg_cur, nxt, sizeof(nxt), NULL)) {
-            strlcpy(s_line[line].msg_cur, nxt, sizeof(s_line[line].msg_cur));
-            msg_play_cur(line);
-        } else {
+        if (!msg_find(s_line[line].msg_cur, nxt, sizeof(nxt), NULL)) {
             msg_say_none(line);
+            return;
         }
+        strlcpy(s_line[line].msg_cur, nxt, sizeof(s_line[line].msg_cur));
     }
+    msg_say_none(line);
 }
 
 /* Moves on to the message after msg_cur: "Next message." first when `announce`,
@@ -2017,23 +2019,31 @@ static void rep_begin(int line, const char *clip);
 static void hunt_start(int line, const hunt_play_t *hp)
 {
     line_t *L = &s_line[line];
-    L->hq_next = hp->next >= 0 ? (uint8_t)(hp->next + 1) : 0;
-    if (hp->clip[0] && play_clip_any_ext(line, hp->clip) == ESP_OK) {
-        L->state = TEL_PLAYING;
-        if (hp->question >= 0) hq_begin(line, hp->question, hp->clip, hp->answer_len);
-        else if (hp->repeat && !L->hq_next) rep_begin(line, hp->clip);
-    } else if (L->hq_next) {
+    hunt_play_t cur = *hp;
+    for (int hops = 0; hops < HUNT_CLUES_MAX; hops++) {
+        L->hq_next = cur.next >= 0 ? (uint8_t)(cur.next + 1) : 0;
+        if (cur.clip[0] && play_clip_any_ext(line, cur.clip) == ESP_OK) {
+            L->state = TEL_PLAYING;
+            if (cur.question >= 0) hq_begin(line, cur.question, cur.clip, cur.answer_len);
+            else if (cur.repeat && !L->hq_next) rep_begin(line, cur.clip);
+            hunt_play_ring(&cur);
+            return;
+        }
+        hunt_play_ring(&cur);
+        if (!L->hq_next) {
+            /* No audio for it yet: a short confirm tone. */
+            play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            return;
+        }
         int next = L->hq_next - 1;   /* nothing to say: straight on */
         L->hq_next = 0;
-        hunt_play_t nx;
-        hunt_follow(next, &nx);
-        if (nx.clip[0]) hunt_start(line, &nx);
-        else play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
-    } else {
-        /* No audio for it yet: a short confirm tone. */
-        play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+        hunt_follow(next, &cur);
+        if (!cur.clip[0]) {
+            play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+            return;
+        }
     }
-    hunt_play_ring(hp);
+    play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
 }
 
 static void hq_check(int line)
