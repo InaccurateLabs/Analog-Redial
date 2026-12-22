@@ -704,8 +704,8 @@ void coinboard_seen_clear(void)
 int coinboard_trace(coinboard_trace_pt_t *out, int max)
 {
     lock();
-    int n = s_trace_n < max ? s_trace_n : max;
-    memcpy(out, s_trace, n * sizeof(*out));
+    int n = (out && max > 0) ? (s_trace_n < max ? s_trace_n : max) : 0;
+    if (n > 0) memcpy(out, s_trace, (size_t)n * sizeof(*out));
     unlock();
     return n;
 }
