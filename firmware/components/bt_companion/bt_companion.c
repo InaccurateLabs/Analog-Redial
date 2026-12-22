@@ -2086,7 +2086,14 @@ bt_companion_detect_t bt_companion_detect_result(void) { return s_detect; }
  * must run before module() is first called. */
 static void detect_module(void)
 {
-    board_bt_module_t was = board_hw_config_get().bt_module;
+    board_hw_config_t hw = board_hw_config_get();
+    board_bt_module_t was = hw.bt_module;
+    if (was == BOARD_BT_NONE && !hw.bt_autodetect) {
+        /* Settings -> Hardware says no Bluetooth module: leave the UART
+         * (and GPIO15) alone. "Detect at boot" turns the check back on. */
+        ESP_LOGI(TAG, "module check skipped: no Bluetooth module set");
+        return;
+    }
     board_bt_module_t found = BOARD_BT_NONE;
     if (bt401_detect()) {
         found = BOARD_BT_BT401;

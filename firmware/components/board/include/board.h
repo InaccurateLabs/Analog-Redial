@@ -448,6 +448,12 @@ typedef struct {
      * only sets has_bt_module = true gets BOARD_BT_BM64 (the only module
      * that existed when that field was the whole story). */
     board_bt_module_t bt_module;
+    /* bt_module NONE only: look for a module on the UART at each boot and,
+     * if one answers, set bt_module to it (Settings -> Hardware "Detect at
+     * boot"). With NONE and this false the UART is never probed. A chosen
+     * module is always re-checked at boot (a BT401 found where the setting
+     * says BM64 rewrites the setting). */
+    bool bt_autodetect;
 } board_hw_config_t;
 
 /* Current config: whatever was last written, by a human

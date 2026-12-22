@@ -39,6 +39,8 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_app_desc.h"
+#include "esp_ota_ops.h"
 #include "soc/lp_aon_reg.h"
 #include "soc/soc.h"
 #include "argtable3/argtable3.h"
@@ -308,6 +310,7 @@ static int cmd_board_info(int argc, char **argv)
     /* What the bus says, whatever this build is for: v6 has U6 at 0x38. */
     int v6 = board_looks_like_v6();
     printf("pcb_hw: %s\n", v6 < 0 ? "-" : v6 ? "v6 (expander at 0x38)" : "not v6");
+    printf("firmware: %s\n", esp_app_get_description()->version);
     printf("lines: %d\n", BOARD_NUM_LINES);
     printf("i2c: SDA=%d SCL=%d\n", BOARD_I2C_SDA, BOARD_I2C_SCL);
     /* Network state, so flash_board.py can say where to go next without
@@ -1925,6 +1928,35 @@ static int cmd_tonemon(int argc, char **argv)
     return 0;
 }
 
+/* ---------- version / time ---------- */
+static int cmd_version(int argc, char **argv)
+{
+    const esp_app_desc_t *a = esp_app_get_description();
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    printf("firmware: %s (built %s %s, IDF %s)\n", a->version, a->date, a->time, a->idf_ver);
+    printf("image: %s, running from %s\n", BOARD_IMAGE_ID, run ? run->label : "?");
+    return 0;
+}
+
+static int cmd_time(int argc, char **argv)
+{
+    time_t now = time(NULL);
+    if (now < 1700000000) {   /* before Nov 2023: the clock hasn't been set from the network yet */
+        printf("time: not set yet (waiting for the network time server); up %lld s\n",
+               (long long)(esp_timer_get_time() / 1000000));
+        return 1;
+    }
+    struct tm lt, ut;
+    char lbuf[48], ubuf[32], tz[48];
+    localtime_r(&now, &lt);
+    gmtime_r(&now, &ut);
+    strftime(lbuf, sizeof(lbuf), "%a %d %b %Y %H:%M:%S %Z", &lt);
+    strftime(ubuf, sizeof(ubuf), "%Y-%m-%d %H:%M:%S UTC", &ut);
+    board_timezone_get(tz, sizeof(tz));
+    printf("local: %s (time zone %s)\nutc:   %s\n", lbuf, tz[0] ? tz : "UTC", ubuf);
+    return 0;
+}
+
 /* ---------- status ---------- */
 static int cmd_status(int argc, char **argv)
 {
@@ -3269,7 +3301,7 @@ static int cmd_pinshort(int argc, char **argv)
 }
 
 /* hwcfg: the console's version of Settings -> Hardware, for a board that
- * isn't on Wi-Fi yet. hwcfg [bt none|bm64|bt401] [lines 1|2] [sd 0|1] */
+ * isn't on Wi-Fi yet. hwcfg [bt none|auto|bm64|bt401] [lines 1|2] [sd 0|1] */
 static int cmd_hwcfg(int argc, char **argv)
 {
     board_hw_config_t cfg = board_hw_config_get();
@@ -3279,8 +3311,9 @@ static int cmd_hwcfg(int argc, char **argv)
         if (!strcmp(k, "bt")) {
             if (!strcmp(v, "bt401")) cfg.bt_module = BOARD_BT_BT401;
             else if (!strcmp(v, "bm64")) cfg.bt_module = BOARD_BT_BM64;
-            else if (!strcmp(v, "none")) cfg.bt_module = BOARD_BT_NONE;
-            else { printf("hwcfg: bt wants none, bm64 or bt401\n"); return 1; }
+            else if (!strcmp(v, "none")) { cfg.bt_module = BOARD_BT_NONE; cfg.bt_autodetect = false; }
+            else if (!strcmp(v, "auto")) { cfg.bt_module = BOARD_BT_NONE; cfg.bt_autodetect = true; }
+            else { printf("hwcfg: bt wants none, auto, bm64 or bt401\n"); return 1; }
             cfg.has_bt_module = cfg.bt_module != BOARD_BT_NONE;
         } else if (!strcmp(k, "lines")) {
             cfg.num_lines = atoi(v);
@@ -3300,7 +3333,7 @@ static int cmd_hwcfg(int argc, char **argv)
     cfg = board_hw_config_get();
     printf("lines %d, microSD %s, Bluetooth module %s, config confirmed %s\n", cfg.num_lines,
            cfg.has_microsd ? "yes" : "no",
-           cfg.bt_module == BOARD_BT_BM64 ? "BM64" : cfg.bt_module == BOARD_BT_BT401 ? "BT401" : "none",
+           cfg.bt_module == BOARD_BT_BM64 ? "BM64" : cfg.bt_module == BOARD_BT_BT401 ? "BT401" : cfg.bt_autodetect ? "none (look for one at boot)" : "none",
            board_hw_config_is_set() ? "yes" : "no");
     return 0;
 }
@@ -3351,6 +3384,8 @@ void bringup_console_start(void)
     register_cmd("help", "This list", cmd_help);
 
     register_cmd("board_info", "Print detected board type and pin map", cmd_board_info);
+    register_cmd("version", "Firmware version, build date and the image it was built for", cmd_version);
+    register_cmd("time", "Current local and UTC date and time (set from the network)", cmd_time);
 #if BOARD_LINE1_ON_EXPANDER
     register_cmd("line_exp", "Line 1 I/O expander's state; 'line_exp detect': is line 1's SLIC fitted?", cmd_line_exp);
     register_cmd("v6check", "Check v6's own parts (codec, U6, line 1 SLIC, coin board): v6check [j10]", cmd_v6check);
@@ -3458,7 +3493,7 @@ void bringup_console_start(void)
     register_cmd("bm64_cmd", "Send a real command-set command with hex param bytes (e.g. 23 00 01 03 0F 0F 00 for Set_Overall_Gain): bm64_cmd <hex opcode> [params...] -- bt_companion must be ENABLED, log_level debug to see the reply", cmd_bm64_cmd);
     register_cmd("gpiotest", "Is something driving this pin? gpiotest <gpio> (reads with pull-down, then pull-up)", cmd_gpiotest);
     register_cmd("pinshort", "Are two pins joined? pinshort <gpio a> <gpio b> (drives a, watches b)", cmd_pinshort);
-    register_cmd("hwcfg", "Hardware config (like Settings -> General -> Board hardware): hwcfg [bt none|bm64|bt401] [lines 1|2] [sd 0|1], then reboot", cmd_hwcfg);
+    register_cmd("hwcfg", "Hardware config (like Settings -> General -> Board hardware): hwcfg [bt none|auto|bm64|bt401] [lines 1|2] [sd 0|1], then reboot", cmd_hwcfg);
 #ifdef BOARD_BT_MFB_PIN
     register_cmd("bm64_diagpins", "Which pins the carrier's RST_N / P2_0 leads are on: bm64_diagpins [rst_gpio p20_gpio] (18-21)", cmd_bm64_diagpins);
     register_cmd("bm64_findwire", "Which of GPIO18-21 is the carrier's RST_N lead? Pulls each low and pings the module (bt_enable 0 first)", cmd_bm64_findwire);

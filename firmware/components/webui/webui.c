@@ -5463,7 +5463,11 @@ static int append_bluetooth_tab(char *buf, size_t cap, int off)
         /* What the boot-time check of the J2 UART found (bt_companion_init). */
         bt_companion_detect_t d = bt_companion_detect_result();
         static const char *const nm[] = { "none", "BM64", "BT401" };
-        if (d.ran && d.changed) {
+        if (d.ran && d.changed && d.was == BOARD_BT_NONE) {
+            off = appendf(buf, cap, off,
+                "<div class=\"card wide\"><p>A <b>%s</b> was found on the Bluetooth header "
+                "at boot, and the setting is now %s.</p></div>", nm[d.found], nm[d.found]);
+        } else if (d.ran && d.changed) {
             off = appendf(buf, cap, off,
                 "<div class=\"card wide\"><p class=\"warn-text\">A <b>%s</b> was found on the "
                 "Bluetooth header, but the setting said <b>%s</b>, so it was changed to %s. "
@@ -6960,6 +6964,7 @@ static int append_hw_config_tab(char *buf, size_t cap, int off)
         "<label>%s"
         "<select name=\"bt\">"
         "<option value=\"none\"%s>%s</option>"
+        "<option value=\"auto\"%s>%s</option>"
         "<option value=\"bm64\"%s>%s</option>"
         "<option value=\"bt401\"%s>%s</option>"
         "</select></label>"
@@ -6978,8 +6983,10 @@ static int append_hw_config_tab(char *buf, size_t cap, int off)
         pins_option,
         pins_option[0] ? "</option>" : "",
         i18n_str("hwconfig.bt_label", "Bluetooth module"),
-        cfg.bt_module == BOARD_BT_NONE ? " selected" : "",
+        cfg.bt_module == BOARD_BT_NONE && !cfg.bt_autodetect ? " selected" : "",
         i18n_str("hwconfig.bt_no", "None"),
+        cfg.bt_module == BOARD_BT_NONE && cfg.bt_autodetect ? " selected" : "",
+        i18n_str("hwconfig.bt_auto", "Look for one at boot"),
         cfg.bt_module == BOARD_BT_BM64 ? " selected" : "",
         i18n_str("hwconfig.bt_yes", "BM64 module fitted"),
         cfg.bt_module == BOARD_BT_BT401 ? " selected" : "",
@@ -10025,8 +10032,14 @@ static esp_err_t board_hw_set_handler(httpd_req_t *req)
     /* A form that doesn't carry the field at all (the first-boot banner)
      * mustn't silently clear a module someone already declared fitted. */
     /* "bt" is none/bm64/bt401; older forms sent 0/1 (1 meant BM64). */
-    if (!bt[0]) cfg.bt_module = board_hw_config_get().bt_module;
-    else if (strcmp(bt, "bt401") == 0) cfg.bt_module = BOARD_BT_BT401;
+    if (!bt[0]) {
+        board_hw_config_t was = board_hw_config_get();
+        cfg.bt_module = was.bt_module;
+        cfg.bt_autodetect = was.bt_autodetect;
+    } else if (strcmp(bt, "auto") == 0) {
+        cfg.bt_module = BOARD_BT_NONE;
+        cfg.bt_autodetect = true;
+    } else if (strcmp(bt, "bt401") == 0) cfg.bt_module = BOARD_BT_BT401;
     else if (strcmp(bt, "bm64") == 0 || strcmp(bt, "1") == 0) cfg.bt_module = BOARD_BT_BM64;
     else cfg.bt_module = BOARD_BT_NONE;
     if (cfg.bt_module == BOARD_BT_NONE && bt_companion_enabled()) bt_companion_set_enabled(false);

@@ -1157,6 +1157,7 @@ esp_err_t board_record_max_ms_set(uint32_t ms)
 #define HW_CONFIG_NVS_KEY_SD    "hw_sd"     /* u8: 0 or 1 */
 #define HW_CONFIG_NVS_KEY_BT    "hw_bt"     /* u8: 0 or 1 -- a module fitted (written by older firmware: BM64) */
 #define HW_CONFIG_NVS_KEY_BTMOD "hw_btmod"  /* u8: board_bt_module_t -- which module */
+#define HW_CONFIG_NVS_KEY_BTAUTO "hw_btauto" /* u8: 1 = no module chosen, look for one at boot */
 #define HW_CONFIG_NVS_KEY_CONFIRMED "hw_confirmed" /* u8: 1 once a human has actually reviewed this */
 
 /* Set once at boot by board_hw_set_line1_absent(): v6's line 2 has no SLIC. */
@@ -1187,6 +1188,9 @@ board_hw_config_t board_hw_config_get(void)
             cfg.bt_module = (board_bt_module_t)btmod;
             cfg.has_bt_module = (cfg.bt_module != BOARD_BT_NONE);
         }
+        uint8_t btauto = 0;
+        if (nvs_get_u8(h, HW_CONFIG_NVS_KEY_BTAUTO, &btauto) == ESP_OK)
+            cfg.bt_autodetect = (btauto != 0) && cfg.bt_module == BOARD_BT_NONE;
         nvs_close(h);
     }
 #if BOARD_LINE1_ON_EXPANDER
@@ -1204,6 +1208,8 @@ esp_err_t board_hw_config_set_bt_module(board_bt_module_t m)
     if (err != ESP_OK) return err;
     err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_BT, m != BOARD_BT_NONE ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_BTMOD, (uint8_t)m);
+    /* A module was found or chosen: no more looking for one. */
+    if (err == ESP_OK && m != BOARD_BT_NONE) err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_BTAUTO, 0);
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     return err;
@@ -1254,6 +1260,8 @@ esp_err_t board_hw_config_set(board_hw_config_t cfg)
     if (err == ESP_OK) err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_SD, cfg.has_microsd ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_BT, cfg.has_bt_module ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_BTMOD, (uint8_t)cfg.bt_module);
+    if (err == ESP_OK) err = nvs_set_u8(h, HW_CONFIG_NVS_KEY_BTAUTO,
+                                        cfg.bt_module == BOARD_BT_NONE && cfg.bt_autodetect ? 1 : 0);
     /* A human went through the Settings/first-boot form and hit Save --
      * that's what makes this "confirmed", not just a value existing (see
      * board_hw_config_autodetect(), which writes lines/sd but deliberately
@@ -1266,7 +1274,8 @@ esp_err_t board_hw_config_set(board_hw_config_t cfg)
                  cfg.num_lines, cfg.num_lines == 1 ? "" : "s",
                  cfg.has_microsd ? "yes" : "no",
                  cfg.bt_module == BOARD_BT_BM64 ? "BM64"
-                 : cfg.bt_module == BOARD_BT_BT401 ? "BT401" : "none");
+                 : cfg.bt_module == BOARD_BT_BT401 ? "BT401"
+                 : cfg.bt_autodetect ? "none (look for one at boot)" : "none");
     }
     return err;
 }
