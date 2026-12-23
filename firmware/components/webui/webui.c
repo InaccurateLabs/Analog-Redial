@@ -5878,12 +5878,13 @@ static const char WEATHER_JS[] =
     ".catch(function(){r.textContent='The search runs in this browser: it needs internet access.';});}"
     "function wxPoll(){fetch('/api/weather').then(function(x){return x.json()}).then(function(j){"
     "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
-    "if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB';"
+    "if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB'+(j.size?' ('+Math.round(100*j.done/j.size)+'%)':'');"
     "if(b&&j.size)b.value=Math.round(100*j.done/j.size);"
     "if(j.pack!=2)location.reload();else setTimeout(wxPoll,1500);}).catch(function(){"
     "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
-    "if(e)e.textContent='the board stops this page while it downloads; it comes back by itself';"
-    "if(b)b.removeAttribute('value');setTimeout(wxPoll,3000);});}";
+    "var p=Math.min(95,Math.round((Date.now()-(window.wxT0=window.wxT0||Date.now()))/400));"
+    "if(e)e.textContent='the page is stopped while the board downloads (about '+p+'%, estimated); it comes back by itself';"
+    "if(b)b.value=p;setTimeout(wxPoll,3000);});}";
 
 static int append_weather_card(char *buf, size_t cap, int off)
 {
@@ -15131,7 +15132,7 @@ static esp_err_t busy_status_handler(httpd_req_t *req)
     "<script>(function(){var w=document.getElementById('bw'),b=document.getElementById('bb'),s=0;" \
     "function t(){fetch('/api/busy',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){" \
     "if(!j.what){if(s)location.reload();else setTimeout(t,4000);return;}s=1;w.textContent=j.what;" \
-    "if(j.pct>=0){b.style.display='';b.value=j.pct;}else b.style.display='none';setTimeout(t,2000);})" \
+    "if(j.pct>=0){b.style.display='';b.value=j.pct;w.textContent=j.what+' ('+j.pct+'%%)';}else b.style.display='none';setTimeout(t,2000);})" \
     ".catch(function(){setTimeout(t,4000);});}t();})();</script>"
 
 /* While the board downloads an update itself (autoupdate_downloading()), pages
