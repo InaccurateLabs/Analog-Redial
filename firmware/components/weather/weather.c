@@ -37,9 +37,9 @@ static const char *TAG = "weather";
  * run the board out of memory. (It used to be 48 KB free and a 20 KB block.) */
 #define MIN_FREE_HEAP    (44 * 1024)
 #define MIN_BLOCK        (10 * 1024)
-/* The voice pack comes in 16 KB records (measured from GitHub), so its download keeps the old, stricter gates. */
-#define MIN_FREE_HEAP_PACK (48 * 1024)
-#define MIN_BLOCK_PACK     (20 * 1024)
+/* The voice pack comes in 16 KB records (measured from GitHub), so its download wants a block that size (a smaller one makes it resume at every record). */
+#define MIN_FREE_HEAP_PACK (40 * 1024)
+#define MIN_BLOCK_PACK     (17 * 1024)   /* one record is 16.7 KB; a download that loses its connection resumes */
 /* Free memory and block above which the voice pack downloads with the web page still running. */
 #define ROOMY_FREE       (68 * 1024)
 #define ROOMY_BLOCK      (40 * 1024)
