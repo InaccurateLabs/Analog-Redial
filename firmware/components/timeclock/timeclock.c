@@ -46,6 +46,8 @@ typedef struct {
 } clk_t;
 
 static clk_t *s_clk[AUDIO_NUM_LINES];
+/* The start-up delay learned so far, kept between calls so a new call starts with the last call's value. */
+static int64_t s_lat_learned_us = PLAYER_LATENCY_US;
 
 static int64_t wall_us(void)
 {
@@ -155,8 +157,9 @@ static void voice_done(int line, void *ctx)
     c->play_start_us = 0;
     if (delay < 20000 || delay > 4000000) return;   /* cut short by a key press, or nonsense */
     int64_t old = c->lat_est_us;
-    c->lat_est_us = (old + delay) / 2;
+    c->lat_est_us = (old + 3 * delay) / 4;      /* mostly the newest: how late it is changes with the file system's mood */
     if (c->lat_est_us < PLAYER_LATENCY_US) c->lat_est_us = PLAYER_LATENCY_US;
+    s_lat_learned_us = c->lat_est_us;
     ESP_LOGI(TAG, "line %d: sentence took %d ms more than planned: start-up estimate %d -> %d ms", line,
              (int)(delay / 1000), (int)(old / 1000), (int)(c->lat_est_us / 1000));
 }
@@ -169,7 +172,7 @@ esp_err_t timeclock_start(int line, clk_style_t style)
     clk_t *c = calloc(1, sizeof(*c));
     if (!c) return ESP_ERR_NO_MEM;
     c->style = style;
-    c->lat_est_us = PLAYER_LATENCY_US;
+    c->lat_est_us = s_lat_learned_us;
     if (weather_pack_scan(scan_cb, c) == ESP_OK) {
         c->voice_ok = true;
         for (int i = 0; i < CLK_NUMS && c->voice_ok; i++) if (!c->num_len[i]) c->voice_ok = false;
