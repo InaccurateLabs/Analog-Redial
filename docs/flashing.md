@@ -288,6 +288,8 @@ Wi-Fi. Type `help` for the full list. A good first run on a new board:
 | `selftest` | Guided hardware check; start here |
 | `board_info` | Board type and pin map the firmware is using |
 | `version` | Firmware version, build date and the image it was built for |
+| `flashbench` | Times the flash chip (sector erase, write, read), writes a test file the way a download does, and names the chip's maker. Reports "good" or "slow but working", and whether the chip or the file system is the slow part. Keep every phone on-hook; it takes a few seconds |
+| `storage_gc` | Asks the internal file system to tidy itself and says how long it took |
 | `time` | Local and UTC date and time, once the board has set its clock from the network |
 | `codec_detect` | Checks the audio codec answers |
 | `status` | State of each phone line |

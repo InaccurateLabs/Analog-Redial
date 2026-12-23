@@ -71,6 +71,7 @@
 #include "callcap.h"
 #include "livestream.h"
 #include "weather.h"
+#include "flashbench.h"
 #include "auxpins.h"
 #include "esp_attr.h"
 #include "esp_rom_sys.h"
@@ -2861,6 +2862,35 @@ static void regen_task(void *arg)
     mem_job_end();
     s_regen_running = false;
     vTaskDelete(NULL);
+}
+
+static bool network_call_up(void);
+
+/* POST /flashbench -- times this board's flash (see flashbench.h) and answers with one line of text.
+ * Refused unless every line is on-hook and idle: erasing flash stops the Wi-Fi and the audio for a moment. */
+static esp_err_t flashbench_handler(httpd_req_t *req)
+{
+    char line[180];
+    bool idle = true;
+    for (int l = 0; l < AUDIO_NUM_LINES; l++) if (telephony_state(l) != TEL_IDLE) idle = false;
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (!idle || network_call_up()) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
+    char body[16] = "";
+    int blen = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (blen > 0 && strstr(body, "gc=1")) {   /* tidy the file system instead of measuring */
+        int64_t t0 = esp_timer_get_time();
+        esp_err_t ge = storage_gc(0);
+        snprintf(line, sizeof(line), "storage_gc: %s in %.1f s\n", esp_err_to_name(ge), (esp_timer_get_time() - t0) / 1e6);
+        return httpd_resp_sendstr(req, line);
+    }
+    flashbench_result_t r;
+    esp_err_t e = flashbench_run(&r);
+    if (e == ESP_ERR_NOT_SUPPORTED) return httpd_resp_sendstr(req, "no safe scratch area on this board\n");
+    if (e != ESP_OK) { snprintf(line, sizeof(line), "failed: %s\n", esp_err_to_name(e)); return httpd_resp_sendstr(req, line); }
+    flashbench_format(&r, line, sizeof(line) - 1);
+    strcat(line, "\n");
+    return httpd_resp_sendstr(req, line);
 }
 
 /* GET /api/tts_regen -- the pass's progress, for the card's in-place updates. */
@@ -15640,6 +15670,7 @@ esp_err_t webui_start(void)
         { .uri = "/api/tts_regen",          .method = HTTP_GET,  .handler = tts_regen_status_handler },
         { .uri = "/api/busy",               .method = HTTP_GET,  .handler = busy_status_handler },
         { .uri = "/tts_regen_cancel",       .method = HTTP_POST, .handler = tts_regen_cancel_handler },
+        { .uri = "/flashbench",             .method = HTTP_POST, .handler = flashbench_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },

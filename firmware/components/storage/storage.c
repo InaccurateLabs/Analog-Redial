@@ -176,6 +176,13 @@ static size_t dir_used_bytes(const char *mount)
 size_t storage_used_bytes_internal(void) { return dir_used_bytes(MOUNT_POINT); }
 size_t storage_cap_bytes_internal(void) { return s_cap; }
 
+esp_err_t storage_gc(size_t bytes)
+{
+    size_t total = 0, used = 0;
+    if (esp_spiffs_info("storage", &total, &used) != ESP_OK) return ESP_ERR_INVALID_STATE;
+    return esp_spiffs_gc("storage", bytes ? bytes : (total > used ? total - used : 0));
+}
+
 size_t storage_free_bytes_internal(void)
 {
     size_t used = storage_used_bytes_internal();

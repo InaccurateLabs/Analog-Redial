@@ -22,6 +22,7 @@
 #include "wifi.h"
 #include "esp_wifi_types.h"   /* WIFI_AUTH_* for wifi_scan's output */
 #include "storage.h"
+#include "flashbench.h"
 #include "sdcard.h"
 #include "player.h"
 #include "voip.h"
@@ -1525,6 +1526,28 @@ static int cmd_tonemon(int argc, char **argv)
 }
 
 /* ---------- version / time ---------- */
+static int cmd_flashbench(int argc, char **argv)
+{
+    printf("measuring the flash (a few seconds; keep every phone idle)...\n");
+    flashbench_result_t r;
+    esp_err_t e = flashbench_run(&r);
+    if (e == ESP_ERR_NOT_SUPPORTED) { printf("flashbench: no safe scratch area on this board\n"); return 1; }
+    if (e != ESP_OK) { printf("flashbench: failed (%s)\n", esp_err_to_name(e)); return 1; }
+    char line[160];
+    flashbench_format(&r, line, sizeof(line));
+    printf("%s\n", line);
+    return 0;
+}
+
+static int cmd_storage_gc(int argc, char **argv)
+{
+    printf("tidying internal storage (can take a minute on a worn file system)...\n");
+    int64_t t0 = esp_timer_get_time();
+    esp_err_t e = storage_gc(0);
+    printf("storage_gc: %s in %.1f s\n", esp_err_to_name(e), (esp_timer_get_time() - t0) / 1e6);
+    return e == ESP_OK ? 0 : 1;
+}
+
 static int cmd_version(int argc, char **argv)
 {
     const esp_app_desc_t *a = esp_app_get_description();
@@ -2566,6 +2589,8 @@ void bringup_console_start(void)
     register_cmd("help", "This list", cmd_help);
 
     register_cmd("board_info", "Print detected board type and pin map", cmd_board_info);
+    register_cmd("storage_gc", "Tidy internal storage (SPIFFS garbage collection) and say how long it took", cmd_storage_gc);
+    register_cmd("flashbench", "Time the flash chip: sector erase, write, read, and its maker (phones idle)", cmd_flashbench);
     register_cmd("version", "Firmware version, build date and the image it was built for", cmd_version);
     register_cmd("time", "Current local and UTC date and time (set from the network)", cmd_time);
 #if BOARD_LINE1_ON_EXPANDER
