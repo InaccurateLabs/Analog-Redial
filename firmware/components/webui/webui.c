@@ -5876,7 +5876,8 @@ static const char WEATHER_JS[] =
      * Caribbean and Pacific countries), Celsius everywhere else; the select can still be changed. */
     "document.getElementById('wxunits').value=/^(US|PR|GU|VI|AS|MP|UM|LR|BS|BZ|KY|PW|FM|MH)$/.test(p.country_code||'')?'f':'c';};r.appendChild(b);});})"
     ".catch(function(){r.textContent='The search runs in this browser: it needs internet access.';});}"
-    "function wxPoll(){fetch('/api/weather').then(function(x){return x.json()}).then(function(j){"
+    "function wxPoll(){var ac=new AbortController();setTimeout(function(){ac.abort();},4000);"
+    "fetch('/api/weather',{signal:ac.signal,cache:'no-store'}).then(function(x){return x.json()}).then(function(j){"
     "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
     "if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB'+(j.size?' ('+Math.round(100*j.done/j.size)+'%)':'');"
     "if(b&&j.size)b.value=Math.round(100*j.done/j.size);"
@@ -5888,6 +5889,7 @@ static const char WEATHER_JS[] =
 
 static int append_weather_card(char *buf, size_t cap, int off)
 {
+    weather_pack_recheck();
     weather_cfg_t c = weather_cfg();
     weather_status_t st = weather_status();
     const char *code = "1212";
@@ -5922,6 +5924,10 @@ static int append_weather_card(char *buf, size_t cap, int off)
             "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>%s%s%s</span></div>",
             st.pack == WEATHER_PACK_READY ? "installed" : "not installed", size_kb,
             st.pack == WEATHER_PACK_READY ? (st.pack_on_sd ? ", on the microSD card" : ", internal storage") : "");
+        if (st.pack == WEATHER_PACK_READY && st.pack_no_clock)
+            off = appendf(buf, cap, off,
+                "<p class=\"hint\"><b>This is the older voice pack: it has no words for the speaking clock "
+                "(dial 6478 or 863). Press Update voice pack to get them (about 1 MB).</b></p>");
         if (st.pack_msg[0] && strncmp(st.pack_msg, "Failed", 6) == 0) {
             char em[sizeof(st.pack_msg) * 6];
             html_escape(st.pack_msg, em, sizeof(em));
@@ -5934,8 +5940,8 @@ static int append_weather_card(char *buf, size_t cap, int off)
             off = appendf(buf, cap, off,
                 "<form method=\"POST\" action=\"/weather\" class=\"settings-form\"><div class=\"toolbar sub\">"
                 "<button type=\"submit\" name=\"action\" value=\"install\"%s>%s</button>%s</div></form>",
-                st.pack == WEATHER_PACK_READY ? "" : " class=\"primary\"",
-                st.pack == WEATHER_PACK_READY ? "Download again" : "Download voice pack",
+                st.pack == WEATHER_PACK_READY && !st.pack_no_clock ? "" : " class=\"primary\"",
+                st.pack == WEATHER_PACK_READY ? (st.pack_no_clock ? "Update voice pack" : "Download again") : "Download voice pack",
                 st.pack == WEATHER_PACK_READY
                     ? "<button type=\"submit\" name=\"action\" value=\"remove\" "
                       "onclick=\"return confirm('Remove the weather voice pack?')\">Remove</button>" : "");

@@ -43,7 +43,7 @@ static const char *TAG = "weather";
 /* Free memory and block above which the voice pack downloads with the web page still running. */
 #define ROOMY_FREE       (68 * 1024)
 #define ROOMY_BLOCK      (40 * 1024)
-#define MAX_RESUMES      12                       /* voice pack: times a broken download is picked up again */
+#define MAX_RESUMES      40                       /* voice pack: times a broken download is picked up again */
 #define JSON_MAX         4096
 #define INDEX_MAX        8192
 #define CHUNK            2048
@@ -211,6 +211,19 @@ static bool index_lookup(const char *idx, const char *name, uint32_t *off, uint3
     return *len > 0;
 }
 
+static void pack_check(void);
+
+/* Is the file still there (or back)? The Storage tab, a card swap or an upload can change that behind
+ * this module's back. Opening the file is all it takes; the full check only runs if the answer changed. */
+void weather_pack_recheck(void)
+{
+    if (s_st.pack == WEATHER_PACK_INSTALLING) return;
+    storage_reader_t rd = { 0 };
+    bool there = storage_read_open(WEATHER_PACK_NAME, &rd) == ESP_OK;
+    if (there) storage_read_close(&rd);
+    if (there != (s_st.pack == WEATHER_PACK_READY)) pack_check();
+}
+
 static void pack_check(void)
 {
     char *idx = read_index();
@@ -222,10 +235,13 @@ static void pack_check(void)
             storage_read_close(&rd);
         }
     }
+    uint32_t mo, ml;
+    bool no_clock = idx && !index_lookup(idx, "clk_at_tone", &mo, &ml);   /* the first clock word (timeclock) */
     taskENTER_CRITICAL(&s_lock);
     if (s_st.pack != WEATHER_PACK_INSTALLING) {
         s_st.pack = idx ? WEATHER_PACK_READY : WEATHER_PACK_MISSING;
         s_st.pack_bytes = size;
+        s_st.pack_no_clock = no_clock;
     }
     taskEXIT_CRITICAL(&s_lock);
     free(idx);
@@ -349,6 +365,9 @@ static const char *install(const char *base)
     mbedtls_sha256_starts(&sha, 0);
     uint32_t total = 0;
     const char *err = buf ? NULL : "out of memory";
+    int64_t t_start = esp_timer_get_time(), t_read = 0, t_write = 0, t_hash = 0;
+    int resumes = 0, slow_writes = 0, writes = 0;
+    int64_t max_write = 0;
     /* A TLS record needs a 16.7 KB block, and on a board with little memory a small allocation made in
      * the middle of the download can split the block it would have used: the connection then fails
      * partway (seen on the payphone, 2026-12-22, at 60 to 380 KB). So a broken connection is opened
@@ -359,7 +378,8 @@ static const char *install(const char *base)
             ESP_LOGW(TAG, "voice pack: connection lost at %u KB (%u KB free, largest block %u KB): resuming",
                      (unsigned)(total / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                      (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
-            vTaskDelay(pdMS_TO_TICKS(500));
+            vTaskDelay(pdMS_TO_TICKS(200));
+            resumes++;
         }
         esp_http_client_handle_t c = open_url_from(url, total, &status);
         if (!c || (total ? status != 206 : status != 200)) {
@@ -373,11 +393,22 @@ static const char *install(const char *base)
         }
         int quiet = 0;
         while (total < size) {
+            int64_t t0 = esp_timer_get_time();
             int n = esp_http_client_read(c, (char *)buf, (int)(size - total < CHUNK ? size - total : CHUNK));
+            int64_t t1 = esp_timer_get_time();
+            t_read += t1 - t0;
             if (n > 0) {
                 quiet = 0;
                 mbedtls_sha256_update(&sha, buf, (size_t)n);
-                if (storage_write_chunk(&w, buf, (size_t)n) != ESP_OK) { err = "writing to storage failed"; break; }
+                int64_t t2 = esp_timer_get_time();
+                t_hash += t2 - t1;
+                esp_err_t we = storage_write_chunk(&w, buf, (size_t)n);
+                int64_t dw = esp_timer_get_time() - t2;
+                t_write += dw;
+                writes++;
+                if (dw > 100000) slow_writes++;
+                if (dw > max_write) max_write = dw;
+                if (we != ESP_OK) { err = "writing to storage failed"; break; }
                 total += (uint32_t)n;
                 taskENTER_CRITICAL(&s_lock);
                 s_st.pack_done = total;
@@ -389,6 +420,9 @@ static const char *install(const char *base)
         close_url(c);
     }
     free(buf);
+    ESP_LOGI(TAG, "voice pack: %u KB in %.1f s (network %.1f s, checksum %.1f s, storage %.1f s, %d resumes); %d writes, %d over 100 ms, slowest %.0f ms",
+             (unsigned)(total / 1024), (esp_timer_get_time() - t_start) / 1e6, t_read / 1e6, t_hash / 1e6,
+             t_write / 1e6, resumes, writes, slow_writes, max_write / 1e3);
     uint8_t digest[32];
     mbedtls_sha256_finish(&sha, digest);
     mbedtls_sha256_free(&sha);

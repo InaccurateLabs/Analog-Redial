@@ -54,6 +54,7 @@ typedef struct {
     uint32_t pack_bytes;        /* installed size, or the size being downloaded */
     uint32_t pack_done;         /* bytes downloaded so far while installing */
     bool     pack_on_sd;
+    bool     pack_no_clock;  /* an older pack without the speaking clock's words: download again */
     char     pack_msg[112];     /* the last install's result, "" if none */
     bool     have_forecast;
     time_t   fetched;           /* wall-clock time of the forecast held, 0 = none */
@@ -77,6 +78,8 @@ esp_err_t weather_install(const char *base);
  * when memory is too short for the download otherwise, as the nightly update does. */
 void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void));
 esp_err_t weather_remove_pack(void);
+/* Looks again whether the pack file is there (the Storage tab can delete it): cheap, for the weather card. */
+void weather_pack_recheck(void);
 
 /* Fetches the forecast now, in the background. */
 void weather_refresh(void);
