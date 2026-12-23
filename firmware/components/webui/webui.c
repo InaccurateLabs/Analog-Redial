@@ -8818,15 +8818,23 @@ static int append_storage_section(char *buf, size_t cap, int off)
             "<p>The last large file went into internal storage at <b>%.0f KB/s</b>; a healthy board does 100 KB/s or more. "
             "Everything still works, but downloads such as the weather voice pack take minutes instead of seconds.</p>"
             "<p class=\"hint\">The cause is the file system, not the flash chip: after many installs and deletes it "
-            "slows down. The cure is to reformat it. That <b>erases every stored clip, greeting and recording</b> "
-            "(settings, Wi-Fi and the VoIP keys stay) and takes about a minute. Download anything you want to keep "
-            "from the table below first. Afterwards press <b>Update spoken audio</b> on the Dial Codes tab and download "
-            "the voice pack again on the Clock tab.</p>"
+            "slows down. The cure is to reformat it. That <b>erases every stored clip, greeting and recording</b>; "
+            "settings, Wi-Fi, the VoIP keys and the scavenger hunt stay. It takes about a minute. Download anything "
+            "you want to keep from the table below first. The board's built-in recordings keep playing either way.</p>"
+            "<p class=\"hint\">%s</p>"
             "<form method=\"POST\" action=\"/storage_format\" class=\"settings-form\" "
             "onsubmit=\"return confirm('Erase all stored clips and recordings?')\">"
             "<label>Type FORMAT to confirm <input type=\"text\" name=\"confirm\" autocomplete=\"off\" size=\"8\"></label>"
             "<div class=\"toolbar sub\"><button type=\"submit\">Reformat storage</button></div></form></div>",
-            (double)storage_write_kbs());
+            (double)storage_write_kbs(),
+            (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled()) && voip_prov_tts_state() != 0)
+                ? "Afterwards press <b>Update spoken audio</b> on the Dial Codes tab to have the VoIP server make the "
+                  "spoken prompts again, and download the voice pack again on the Clock tab."
+                : "Afterwards put back the clips you uploaded (the table below shows what you have now), and download "
+                  "the voice pack again on the Clock tab. To upload from a computer: "
+                  "<code>curl -X POST -H 'Content-Type: audio/wav' --data-binary @clip.wav http://this-board/media/clip.wav</code>, "
+                  "or run <code>firmware/bringup/first_setup.py --host this-board --only audio clips</code> to make and "
+                  "upload the standard prompts."); 
 
     /* storage.hint_detail carries its own %s (the board's IP, for the curl
      * example) -- render into its own buffer first, same two-step pattern

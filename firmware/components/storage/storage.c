@@ -183,11 +183,47 @@ static float s_write_kbs;                 /* the last big internal write, KB/s; 
 float storage_write_kbs(void) { return s_write_kbs; }
 bool storage_writes_slow(void) { return s_write_kbs > 0 && s_write_kbs < SLOW_WRITE_KBS; }
 
+/* Hidden files (names starting with a dot) hold state, not clips: the scavenger hunt's clues (.hunt.txt), the
+ * circles list (.circles.json), and the like. The Storage table doesn't list them, so a backup made from the table
+ * misses them, and a format used to erase them (it took payphone's hunt, 2026-12-24). They're small, so they're kept
+ * in memory across the format and written back. */
+#define KEEP_MAX_FILES 8
+#define KEEP_MAX_BYTES (16 * 1024)
+
 esp_err_t storage_format_internal(void)
 {
+    struct { char name[STORAGE_MAX_NAME]; uint8_t *data; size_t len; } keep[KEEP_MAX_FILES];
+    int nkeep = 0;
+    DIR *d = opendir(MOUNT_POINT);
+    struct dirent *ent;
+    while (d && (ent = readdir(d)) != NULL && nkeep < KEEP_MAX_FILES) {
+        if (ent->d_name[0] != '.' || strlen(ent->d_name) >= STORAGE_MAX_NAME) continue;
+        char path[300];
+        full_path(path, sizeof(path), ent->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0 || st.st_size <= 0 || st.st_size > KEEP_MAX_BYTES) continue;
+        uint8_t *buf = malloc((size_t)st.st_size);
+        FILE *f = buf ? fopen(path, "rb") : NULL;
+        if (f && fread(buf, 1, (size_t)st.st_size, f) == (size_t)st.st_size) {
+            snprintf(keep[nkeep].name, sizeof(keep[nkeep].name), "%.*s", (int)sizeof(keep[nkeep].name) - 1, ent->d_name);
+            keep[nkeep].data = buf;
+            keep[nkeep].len = (size_t)st.st_size;
+            nkeep++;
+            buf = NULL;
+        }
+        if (f) fclose(f);
+        free(buf);
+    }
+    if (d) closedir(d);
+
     esp_err_t e = esp_spiffs_format("storage");
     s_generation++;
     s_write_kbs = 0;   /* measured afresh by the next big write */
+    for (int i = 0; i < nkeep; i++) {
+        if (e == ESP_OK) storage_write(keep[i].name, keep[i].data, keep[i].len);
+        free(keep[i].data);
+    }
+    ESP_LOGW(TAG, "formatted internal storage; kept %d hidden state file(s)", nkeep);
     return e;
 }
 
