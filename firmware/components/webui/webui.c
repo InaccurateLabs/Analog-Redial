@@ -5877,8 +5877,13 @@ static const char WEATHER_JS[] =
     "document.getElementById('wxunits').value=/^(US|PR|GU|VI|AS|MP|UM|LR|BS|BZ|KY|PW|FM|MH)$/.test(p.country_code||'')?'f':'c';};r.appendChild(b);});})"
     ".catch(function(){r.textContent='The search runs in this browser: it needs internet access.';});}"
     "function wxPoll(){fetch('/api/weather').then(function(x){return x.json()}).then(function(j){"
-    "var e=document.getElementById('wxprog');if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB';"
-    "if(j.pack!=2)location.reload();else setTimeout(wxPoll,1500);}).catch(function(){setTimeout(wxPoll,3000);});}";
+    "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
+    "if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB';"
+    "if(b&&j.size)b.value=Math.round(100*j.done/j.size);"
+    "if(j.pack!=2)location.reload();else setTimeout(wxPoll,1500);}).catch(function(){"
+    "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
+    "if(e)e.textContent='the board stops this page while it downloads; it comes back by itself';"
+    "if(b)b.removeAttribute('value');setTimeout(wxPoll,3000);});}";
 
 static int append_weather_card(char *buf, size_t cap, int off)
 {
@@ -5908,7 +5913,9 @@ static int append_weather_card(char *buf, size_t cap, int off)
     if (st.pack == WEATHER_PACK_INSTALLING) {
         off = appendf(buf, cap, off,
             "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>downloading: "
-            "<span id=\"wxprog\">starting</span></span></div><script>setTimeout(wxPoll,1000);</script>");
+            "<span id=\"wxprog\">starting</span></span></div>"
+            "<progress id=\"wxbar\" max=\"100\" value=\"0\" style=\"width:100%%\"></progress>"
+            "<script>setTimeout(wxPoll,1000);</script>");
     } else {
         off = appendf(buf, cap, off,
             "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>%s%s%s</span></div>",
@@ -15068,6 +15075,65 @@ static esp_err_t send_stream_notice(httpd_req_t *req)
     return ESP_OK;
 }
 
+
+/* What the board is downloading right now, for the waiting pages and GET /api/busy: the text
+ * ("" if nothing) and the percent (-1 if unknown). */
+static void busy_job(char *what, size_t n, int *pct)
+{
+    what[0] = '\0';
+    *pct = -1;
+    char ver[24] = "";
+    int up = 0;
+    if (autoupdate_downloading(ver, sizeof(ver), &up)) {
+        if (ver[0]) { snprintf(what, n, "Downloading firmware %s", ver); *pct = up; }
+        else snprintf(what, n, "Checking GitHub for a new release");
+        return;
+    }
+    weather_status_t ws = weather_status();
+    if (ws.pack == WEATHER_PACK_INSTALLING) {
+        if (ws.pack_bytes) {
+            *pct = (int)((uint64_t)ws.pack_done * 100 / ws.pack_bytes);
+            snprintf(what, n, "Downloading the weather voice pack: %u of %u KB",
+                     (unsigned)(ws.pack_done / 1024), (unsigned)(ws.pack_bytes / 1024));
+        } else {
+            snprintf(what, n, "Downloading the weather voice pack");
+        }
+        return;
+    }
+    if (s_regen_running) {
+        size_t got, size;
+        voip_prov_tts_progress(&got, &size);
+        int at = s_regen_done + 1 > s_regen_total ? s_regen_total : s_regen_done + 1;
+        snprintf(what, n, "Making spoken audio: clip %d of %d", at, s_regen_total);
+        if (s_regen_total > 0) {
+            float f = size ? (got < size ? (float)got / size : 1.f) : 0.f;
+            *pct = (int)(100.f * (s_regen_done + f) / s_regen_total);
+        }
+    }
+}
+
+/* GET /api/busy -- {"what":"...","pct":N}, polled by the waiting pages. */
+static esp_err_t busy_status_handler(httpd_req_t *req)
+{
+    char what[80], out[140];
+    int pct;
+    busy_job(what, sizeof(what), &pct);
+    snprintf(out, sizeof(out), "{\"what\":\"%s\",\"pct\":%d}", what, pct);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, out);
+}
+
+/* The waiting pages' progress bar, kept current by polling /api/busy; when the job it saw has
+ * finished the script reloads the page (the page's own refresh covers a job that ended first). */
+#define BUSY_BAR_HTML \
+    "<p id=\"bw\"></p><progress id=\"bb\" max=\"100\" style=\"width:100%%;display:none\"></progress>" \
+    "<script>(function(){var w=document.getElementById('bw'),b=document.getElementById('bb'),s=0;" \
+    "function t(){fetch('/api/busy',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){" \
+    "if(!j.what){if(s)location.reload();else setTimeout(t,4000);return;}s=1;w.textContent=j.what;" \
+    "if(j.pct>=0){b.style.display='';b.value=j.pct;}else b.style.display='none';setTimeout(t,2000);})" \
+    ".catch(function(){setTimeout(t,4000);});}t();})();</script>"
+
 /* While the board downloads an update itself (autoupdate_downloading()), pages
  * wait: building one takes a large buffer, and a TLS reconnect in the middle of
  * the download then can't get the memory for its handshake (seen 2026-12-20:
@@ -15081,12 +15147,12 @@ static esp_err_t send_update_notice(httpd_req_t *req)
     char what[64];
     if (ver[0]) snprintf(what, sizeof(what), "Downloading %s: %d percent.", ver, pct);
     else snprintf(what, sizeof(what), "Checking GitHub for a new release.");
-    char html[900];
+    char html[1600];
     int n = snprintf(html, sizeof(html),
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         "<meta http-equiv=\"refresh\" content=\"30\"><title>Updating</title>"
         "<style>body{font:16px system-ui,sans-serif;max-width:34em;margin:3em auto;padding:0 1em}</style>"
-        "<h1>Updating the firmware</h1><p>%s</p>"
+        "<h1>Updating the firmware</h1><p>%s</p>" BUSY_BAR_HTML
         "<p>The web page waits while the board downloads, so the download has the memory it needs. "
         "This page checks again every 30 seconds. When the download is done the board restarts into "
         "the new version, which takes about a minute.</p>", what);
@@ -15133,12 +15199,12 @@ static esp_err_t send_busy_notice(httpd_req_t *req)
     /* The same page with force=1: loads it now, for debugging a call. */
     char uri_esc[300];
     html_escape(req->uri, uri_esc, sizeof(uri_esc));
-    char html[1200];
+    char html[1900];
     int n = snprintf(html, sizeof(html),
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         "<meta http-equiv=\"refresh\" content=\"10\"><title>Busy</title>"
         "<style>body{font:16px system-ui,sans-serif;max-width:34em;margin:3em auto;padding:0 1em}</style>"
-        "<h1>One moment</h1><p>%s</p>"
+        "<h1>One moment</h1><p>%s</p>" BUSY_BAR_HTML
         "<p>This page waits so the board keeps the memory it needs, and loads by itself as soon as "
         "there's room. It checks again every 10 seconds. A page that was already open keeps "
         "updating.</p>"
@@ -15361,7 +15427,7 @@ esp_err_t webui_start(void)
      * ESP_ERR_HTTPD_HANDLERS_FULL). Leaving real headroom this time instead
      * of matching the count exactly. (Blown through again at 96 with 97
      * routes, losing the catch-all route -- each slot is only a few bytes.) */
-    config.max_uri_handlers = 160;
+    config.max_uri_handlers = 168;
     /* Default httpd task stack is 4 KB. Our page handlers stack a few
      * storage_entry_t[32]/dialplan_entry_info_t[40] arrays and then descend
      * into SPIFFS readdir -> esp_flash_read, which is itself stack-hungry;
@@ -15421,6 +15487,7 @@ esp_err_t webui_start(void)
         s_wd_mark = 0;
         xTaskCreate(webui_watchdog_task, "webui_wd", 2048, NULL, tskIDLE_PRIORITY + 2, NULL);
         autoupdate_set_web_hooks(webui_pause, webui_resume);
+        weather_set_web_hooks(webui_pause, webui_resume);
     }
 
     static httpd_uri_t routes[] = {   /* not const: POST routes get wrapped below */
@@ -15510,6 +15577,7 @@ esp_err_t webui_start(void)
         { .uri = "/wifi_ap_lock",           .method = HTTP_POST, .handler = wifi_ap_lock_handler },
         { .uri = "/tts_regen",              .method = HTTP_POST, .handler = tts_regen_handler },
         { .uri = "/api/tts_regen",          .method = HTTP_GET,  .handler = tts_regen_status_handler },
+        { .uri = "/api/busy",               .method = HTTP_GET,  .handler = busy_status_handler },
         { .uri = "/tts_regen_cancel",       .method = HTTP_POST, .handler = tts_regen_cancel_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },

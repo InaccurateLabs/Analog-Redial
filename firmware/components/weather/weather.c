@@ -40,6 +40,10 @@ static const char *TAG = "weather";
 /* The voice pack comes in 16 KB records (measured from GitHub), so its download keeps the old, stricter gates. */
 #define MIN_FREE_HEAP_PACK (48 * 1024)
 #define MIN_BLOCK_PACK     (20 * 1024)
+/* Free memory and block above which the voice pack downloads with the web page still running. */
+#define ROOMY_FREE       (68 * 1024)
+#define ROOMY_BLOCK      (40 * 1024)
+#define MAX_RESUMES      12                       /* voice pack: times a broken download is picked up again */
 #define JSON_MAX         4096
 #define INDEX_MAX        8192
 #define CHUNK            2048
@@ -236,7 +240,7 @@ const char *weather_pack_blocker(void)
            "(set up on the Hardware tab).";
 }
 
-static esp_http_client_handle_t open_url(const char *url, int *status)
+static esp_http_client_handle_t open_url_from(const char *url, uint32_t offset, int *status)
 {
     esp_http_client_config_t cfg = {
         .url = url,
@@ -247,11 +251,18 @@ static esp_http_client_handle_t open_url(const char *url, int *status)
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return NULL;
+    if (offset) {
+        char range[32];
+        snprintf(range, sizeof(range), "bytes=%u-", (unsigned)offset);
+        esp_http_client_set_header(c, "Range", range);
+    }
     if (esp_http_client_open(c, 0) != ESP_OK) { esp_http_client_cleanup(c); return NULL; }
     esp_http_client_fetch_headers(c);
     *status = esp_http_client_get_status_code(c);
     return c;
 }
+
+static esp_http_client_handle_t open_url(const char *url, int *status) { return open_url_from(url, 0, status); }
 
 static void close_url(esp_http_client_handle_t c)
 {
@@ -332,36 +343,51 @@ static const char *install(const char *base)
     if (werr != ESP_OK) return "couldn't start writing the pack to storage";
 
     snprintf(url, sizeof(url), "%sweather_en.pak", base);
-    esp_http_client_handle_t c = open_url(url, &status);
-    if (!c || status != 200) {
-        if (c) close_url(c);
-        storage_write_abort(&w);
-        static char e[64];
-        snprintf(e, sizeof(e), "couldn't download the pack (HTTP %d)", status);
-        return e;
-    }
     uint8_t *buf = malloc(CHUNK);
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
     mbedtls_sha256_starts(&sha, 0);
     uint32_t total = 0;
     const char *err = buf ? NULL : "out of memory";
-    int quiet = 0;
-    while (!err && total < size) {
-        int n = esp_http_client_read(c, (char *)buf, (int)(size - total < CHUNK ? size - total : CHUNK));
-        if (n > 0) {
-            quiet = 0;
-            mbedtls_sha256_update(&sha, buf, (size_t)n);
-            if (storage_write_chunk(&w, buf, (size_t)n) != ESP_OK) { err = "writing to storage failed"; break; }
-            total += (uint32_t)n;
-            taskENTER_CRITICAL(&s_lock);
-            s_st.pack_done = total;
-            taskEXIT_CRITICAL(&s_lock);
-        } else if (esp_http_client_is_complete_data_received(c) || ++quiet > 6) {
-            break;
+    /* A TLS record needs a 16.7 KB block, and on a board with little memory a small allocation made in
+     * the middle of the download can split the block it would have used: the connection then fails
+     * partway (seen on the payphone, 2026-12-22, at 60 to 380 KB). So a broken connection is opened
+     * again where it stopped (an HTTP range request); the checksum covers the joined pieces. */
+    for (int attempt = 0; !err && total < size; attempt++) {
+        if (attempt > 0) {
+            if (attempt > MAX_RESUMES) { err = "the download stopped early: try again"; break; }
+            ESP_LOGW(TAG, "voice pack: connection lost at %u KB (%u KB free, largest block %u KB): resuming",
+                     (unsigned)(total / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                     (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+            vTaskDelay(pdMS_TO_TICKS(500));
         }
+        esp_http_client_handle_t c = open_url_from(url, total, &status);
+        if (!c || (total ? status != 206 : status != 200)) {
+            if (c) close_url(c);
+            if (attempt == 0 || status == 200 || status == 416) {   /* the server won't do ranges, or said no */
+                static char e[64];
+                snprintf(e, sizeof(e), "couldn't download the pack (HTTP %d)", status);
+                err = e;
+            }
+            continue;
+        }
+        int quiet = 0;
+        while (total < size) {
+            int n = esp_http_client_read(c, (char *)buf, (int)(size - total < CHUNK ? size - total : CHUNK));
+            if (n > 0) {
+                quiet = 0;
+                mbedtls_sha256_update(&sha, buf, (size_t)n);
+                if (storage_write_chunk(&w, buf, (size_t)n) != ESP_OK) { err = "writing to storage failed"; break; }
+                total += (uint32_t)n;
+                taskENTER_CRITICAL(&s_lock);
+                s_st.pack_done = total;
+                taskEXIT_CRITICAL(&s_lock);
+            } else if (esp_http_client_is_complete_data_received(c) || ++quiet > 6 || n < 0) {
+                break;
+            }
+        }
+        close_url(c);
     }
-    close_url(c);
     free(buf);
     uint8_t digest[32];
     mbedtls_sha256_finish(&sha, digest);
@@ -500,6 +526,59 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
     return err;
 }
 
+/* The voice pack download, with the same care as the forecast: give the click's page a moment to finish, then,
+ * if memory is still short and no call is running, hand back the echo cancellers' buffers for the download. */
+static bool (*s_web_pause)(void);
+static bool (*s_web_resume)(void);
+void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
+
+static const char *with_memory_pack(const char *base)
+{
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    bool freed = false;
+    mem_job_begin();
+    if (!heap_ok_pack()) {
+        freed = aec_release_buffers();
+        if (freed)
+            ESP_LOGI(TAG, "freed echo-canceller memory for the voice pack: %u bytes free, largest block %u",
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    }
+    /* Not roomy: stop the web page for the download. Its task stack is the one big free block, and the
+     * download wants a 16.7 KB block for each record: on a 1-line payphone with 64 KB free and a 29 KB
+     * block it failed (2026-12-22) as soon as the page's own requests and the storage writes had
+     * split the block. A board with plenty keeps its page, and its progress bar, up. */
+    bool web_paused = false;
+    bool roomy = heap_caps_get_free_size(MALLOC_CAP_8BIT) >= ROOMY_FREE &&
+                 heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= ROOMY_BLOCK;
+    if (!roomy && s_web_pause) web_paused = s_web_pause();
+    if (web_paused)
+        ESP_LOGI(TAG, "web page paused for the voice pack: %u KB free, largest block %u KB",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+    static char m[112];
+    const char *err;
+    if (heap_ok_pack()) {
+        err = install(base);
+        if (err && !web_paused && s_web_pause && strstr(err, "stopped early")) {
+            /* The running page got in the way: once more without it. */
+            web_paused = s_web_pause();
+            ESP_LOGW(TAG, "voice pack download failed with the web page running: trying again without it");
+            if (web_paused) err = install(base);
+        }
+    } else {
+        snprintf(m, sizeof(m), "the board is short of memory right now: try again (%u KB free, largest block %u KB; needs %u and %u)",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
+                 (unsigned)(MIN_FREE_HEAP_PACK / 1024), (unsigned)(MIN_BLOCK_PACK / 1024));
+        err = m;
+    }
+    if (web_paused && s_web_resume) s_web_resume();   /* if it can't start, the web watchdog keeps trying */
+    if (freed) aec_restore_buffers();
+    mem_job_end();
+    return err;
+}
+
 static const char *do_fetch(void) { return heap_ok() ? fetch() : "short of memory, will retry"; }
 
 static void worker(void *arg)
@@ -507,7 +586,7 @@ static void worker(void *arg)
     (void)arg;
     if (s_want_install) {
         s_want_install = false;
-        const char *err = heap_ok_pack() ? install(s_install_base) : "the board is short of memory right now: try again";
+        const char *err = with_memory_pack(s_install_base);
         taskENTER_CRITICAL(&s_lock);
         if (s_st.pack == WEATHER_PACK_INSTALLING) s_st.pack = WEATHER_PACK_MISSING;
         taskEXIT_CRITICAL(&s_lock);

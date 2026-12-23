@@ -72,6 +72,9 @@ const char *weather_pack_blocker(void);
 /* Starts downloading the voice pack in the background (status shows progress).
  * `base` NULL = WEATHER_PACK_BASE; another base (console, testing) must end in "/". */
 esp_err_t weather_install(const char *base);
+/* The web server's pause and resume (webui_pause/webui_resume): the voice pack download stops the server
+ * when memory is too short for the download otherwise, as the nightly update does. */
+void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void));
 esp_err_t weather_remove_pack(void);
 
 /* Fetches the forecast now, in the background. */
