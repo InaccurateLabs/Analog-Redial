@@ -72,6 +72,11 @@ typedef struct {
 esp_err_t player_play_segments(int line, const char *storage_name, const player_seg_t *segs, size_t nsegs,
                                player_done_cb_t done_cb, void *ctx);
 
+/* player_play_segments() with its own lead-in (0 = start at once) and a done_cb that may be NULL. For the
+ * speaking clock, which starts a sentence at a chosen moment. */
+esp_err_t player_play_segments_lead(int line, const char *storage_name, const player_seg_t *segs, size_t nsegs,
+                                    uint16_t lead_in_ms, player_done_cb_t done_cb, void *ctx);
+
 /* Stops playback on `line` if active (e.g. on hangup mid-clip). done_cb is
  * NOT invoked. Safe to call even if nothing is playing. */
 void player_stop(int line);

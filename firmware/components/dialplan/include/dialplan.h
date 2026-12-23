@@ -43,6 +43,7 @@ typedef enum {
     ACT_PHRASE,         /* arg = phrase list (phrases.h): plays its next phrase */
     ACT_HUNT,           /* arg = scavenger-hunt clue index (hunt.h) */
     ACT_WIFI_METER,     /* dial 744 (SIG): beeps whose pitch follows the Wi-Fi signal, until hang-up */
+    ACT_CLOCK,          /* arg 0: dial 6478 (NIST), the WWV-style time; arg 1: dial 863 (TOD), the telephone clock (timeclock.h) */
 } dialplan_action_kind_t;
 
 typedef enum {

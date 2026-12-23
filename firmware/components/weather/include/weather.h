@@ -10,7 +10,8 @@
  * from the project's GitHub (WEATHER_PACK_BASE) and keeps in storage as
  * WEATHER_PACK_NAME. Its "wxix" chunk says where each clip starts; a report is
  * a list of those pieces, played as one clip (player_play_segments()).
- * About 1 MB: internal flash on a 16 MB board, a microSD card otherwise.
+ * About 1 MB: internal flash on a 16 MB board, a microSD card otherwise. The speaking clock (timeclock.h) plays
+ * its words from the same pack.
  */
 #pragma once
 
@@ -82,6 +83,12 @@ void weather_refresh(void);
 
 /* What the report would say right now, as text (web UI, console). */
 size_t weather_report_text(char *buf, size_t cap);
+
+/* Calls fn(name, offset, length, ctx) for every clip in the installed voice pack, one read of its index, so
+ * another feature (the speaking clock) can keep the few clips it uses and play them with
+ * player_play_segments() on WEATHER_PACK_NAME. Stops early if fn returns false. ESP_ERR_NOT_FOUND without a pack. */
+typedef bool (*weather_pack_scan_fn)(const char *name, uint32_t off, uint32_t len, void *ctx);
+esp_err_t weather_pack_scan(weather_pack_scan_fn fn, void *ctx);
 
 /* Plays the report on `line` (one playback; done_cb when it ends). Without a
  * recent forecast it plays the pack's "isn't available" message and fetches

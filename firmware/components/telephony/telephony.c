@@ -1,4 +1,5 @@
 #include "weather.h"
+#include "timeclock.h"
 #include "phrases.h"
 #include "hunt.h"
 #include "wifi.h"
@@ -269,6 +270,8 @@ typedef struct {
     char                 rep_clip[STORAGE_MAX_NAME];
     bool                 wifi_setup;       /* 888 was dialled: restart into Wi-Fi setup when its message ends */
     bool                 sig_meter;        /* 744: beeping the Wi-Fi signal (TEL_PLAYING) */
+    bool                 clk;              /* 6478 / 863: the speaking clock is running (TEL_PLAYING), timeclock.h */
+    int64_t              clk_end_us;       /* when it gives up for the off-hook tone */
     int64_t              sig_next_us;      /* its next beep */
     int64_t              sig_end_us;       /* when it gives up and returns to dial tone */
     /* SIP pass-through (voip_pt_get()): this pickup's call is the server's
@@ -504,6 +507,7 @@ static void enter_idle(int line)
     s_line[line].bt_music_pass = false;
     s_line[line].seq = NULL;
     s_line[line].sig_meter = false;
+    if (s_line[line].clk) { s_line[line].clk = false; timeclock_stop(line); }
     s_line[line].timer_n = 0;
     s_line[line].msg_active = false;
     s_line[line].timer_announce = false;
@@ -2232,6 +2236,7 @@ static void wifi_setup_go(int line)
 #define SIG_METER_PERIOD_US 500000
 #define SIG_METER_BEEP_MS   120
 #define SIG_METER_MAX_US    (10LL * 60 * 1000000)   /* back to dial tone after 10 minutes */
+#define CLOCK_MAX_US        (10LL * 60 * 1000000)   /* the speaking clock plays ten minutes, then the off-hook tone */
 
 static void sig_meter_beep(int line)
 {
@@ -2514,6 +2519,21 @@ static void handle_action(int line, const dialplan_action_t *a)
             s_line[line].state = TEL_PLAYING;
             activity_log("Line %d: Wi-Fi signal meter (%d dBm)", line, wifi_rssi());
             break;
+
+        case ACT_CLOCK: {
+            audio_tx_silence(line);
+            esp_err_t err = timeclock_start(line, a->arg ? CLK_STYLE_PHONE : CLK_STYLE_WWV);
+            if (err == ESP_OK) {
+                s_line[line].clk = true;
+                s_line[line].clk_end_us = esp_timer_get_time() + CLOCK_MAX_US;
+                s_line[line].state = TEL_PLAYING;
+                activity_log("Line %d: speaking clock (%s)", line, a->arg ? "telephone style" : "WWV style");
+            } else {
+                ESP_LOGW(TAG, "line %d: speaking clock: %s (the board's clock isn't set yet?)", line, esp_err_to_name(err));
+                play_persistent(line, TONE_REORDER, TEL_REORDER);
+            }
+            break;
+        }
 
         case ACT_PHRASE: {
             char clip[STORAGE_MAX_NAME];
@@ -2870,6 +2890,15 @@ static void process_digit(int line, char ch)
     if (st == TEL_PLAYING && s_line[line].sig_meter) {
         /* Any key stops the signal meter and is dialled as usual. */
         s_line[line].sig_meter = false;
+        audio_tx_silence(line);
+        s_line[line].state = TEL_DIALTONE;
+        dialplan_collector_reset(&s_line[line].coll);
+        st = TEL_DIALTONE;
+    }
+    if (st == TEL_PLAYING && s_line[line].clk) {
+        /* Any key stops the speaking clock and is dialled as usual. */
+        s_line[line].clk = false;
+        timeclock_stop(line);
         audio_tx_silence(line);
         s_line[line].state = TEL_DIALTONE;
         dialplan_collector_reset(&s_line[line].coll);
@@ -3554,6 +3583,19 @@ static void fsm_task(void *arg)
                 } else if (now >= s_line[line].sig_next_us) {
                     sig_meter_beep(line);
                     s_line[line].sig_next_us = now + SIG_METER_PERIOD_US;
+                }
+            }
+            /* 6478, 863: the speaking clock starts each sentence on time, and gives up after ten minutes. */
+            if (s_line[line].clk) {
+                if (s_line[line].state != TEL_PLAYING) {
+                    s_line[line].clk = false;
+                    timeclock_stop(line);
+                } else if (now >= s_line[line].clk_end_us) {
+                    s_line[line].clk = false;
+                    timeclock_stop(line);
+                    play_persistent(line, TONE_OFFHOOK_ALERT, TEL_OFFHOOK_ALERT);
+                } else {
+                    timeclock_tick(line);
                 }
             }
             /* Reading digits aloud: start the next clip when its pause is up. */

@@ -125,6 +125,14 @@ static const entry_t TABLE[] = {
      * signal: move or turn the board and listen for the best spot. */
     { "744", ACT_WIFI_METER, 0, 0,
       "Wi-Fi signal meter: beeps rise in pitch as the signal gets stronger; hang up to stop", true },
+
+    /* 6478 spells NIST, the US time station: a tick every second, a beep each minute, and a voice saying the time
+     * before it. 863 spells TOD (time of day): the old telephone clock, a voice every 10 seconds and a beep.
+     * Neither starts with 9 (Bluetooth dial-out) or is the start of another code (846 timer: not 8463). */
+    { "6478", ACT_CLOCK, 0, 0,
+      "Time, WWV style: a tick every second, a beep each minute and a voice saying the time before it (the voice needs the weather voice pack); hang up to stop", true },
+    { "863", ACT_CLOCK, 1, 0,
+      "Time, telephone-clock style: every 10 seconds a voice says the time, then a beep (needs the weather voice pack); hang up to stop", true },
 };
 #define TABLE_N (sizeof(TABLE) / sizeof(TABLE[0]))
 
@@ -969,6 +977,7 @@ static dialplan_group_t group_for(dialplan_action_kind_t k)
     case ACT_TIMER:
     case ACT_ALARM:
     case ACT_WEATHER:
+    case ACT_CLOCK:
     case ACT_CALLBACK:        return DIALPLAN_GROUP_CLIPS;
     case ACT_SET_MODE:
     case ACT_WIFI_SETUP:

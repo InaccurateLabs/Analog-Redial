@@ -507,6 +507,13 @@ esp_err_t player_play_segments(int line, const char *storage_name, const player_
     return play_start(line, storage_name, done_cb, ctx, false, done_cb != NULL ? PROMPT_LEAD_IN_MS : 0, segs, nsegs);
 }
 
+esp_err_t player_play_segments_lead(int line, const char *storage_name, const player_seg_t *segs, size_t nsegs,
+                                    uint16_t lead_in_ms, player_done_cb_t done_cb, void *ctx)
+{
+    if (!segs || nsegs == 0) return ESP_ERR_INVALID_ARG;
+    return play_start(line, storage_name, done_cb, ctx, false, lead_in_ms, segs, nsegs);
+}
+
 static esp_err_t play_start(int line, const char *storage_name, player_done_cb_t done_cb, void *ctx,
                             bool chained, uint16_t lead_in_ms, const player_seg_t *segs, size_t nsegs)
 {

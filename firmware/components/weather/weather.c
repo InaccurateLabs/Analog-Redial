@@ -832,6 +832,23 @@ size_t weather_report_text(char *buf, size_t cap)
     return off;
 }
 
+esp_err_t weather_pack_scan(weather_pack_scan_fn fn, void *ctx)
+{
+    char *idx = read_index();
+    if (!idx) return ESP_ERR_NOT_FOUND;
+    /* "AR-WX 1" first line, then one "<name> <offset> <length>" per line (idx starts with a newline). */
+    for (char *line = strchr(idx + 1, '\n'); line; ) {
+        char *next = strchr(line + 1, '\n');
+        char name[24];
+        unsigned long off, len;
+        if (sscanf(line + 1, "%23s %lu %lu", name, &off, &len) == 3 && len > 0 && !fn(name, (uint32_t)off, (uint32_t)len, ctx))
+            break;
+        line = next;
+    }
+    free(idx);
+    return ESP_OK;
+}
+
 esp_err_t weather_play(int line, player_done_cb_t done_cb, void *ctx)
 {
     char *idx = read_index();

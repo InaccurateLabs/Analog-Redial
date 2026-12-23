@@ -55,6 +55,14 @@ void audio_tx_burst(int line, float f1, float f2, float amp, uint32_t ms);
 void audio_tx_bridge(int line, int from_line, bool enable); /* hear `from_line` */
 void audio_tx_external(int line, bool enable);           /* play from audio_ext_write() */
 
+/* An overlay adds to whatever the line is sending (silence, a tone, the player's clip): the engine calls
+ * fn(line, buf, n, ctx) once per frame, from the audio task, with the frame about to be played (mono, engine
+ * rate, n samples). It must be quick and must not block or allocate. fn NULL removes it. After removing one,
+ * wait a frame or two (20 ms) before freeing its ctx: the engine may still be inside the last call. The speaking
+ * clock (timeclock.h) uses it for its ticks and tones, which have to land on wall-clock seconds. */
+typedef void (*audio_tx_overlay_fn)(int line, int16_t *buf, size_t n, void *ctx);
+void audio_set_tx_overlay(int line, audio_tx_overlay_fn fn, void *ctx);
+
 /* Voice effect for a line in a call: changes what its earpiece hears from the
  * bridge/VoIP peer and what its uplink sends to VoIP. For a local call set it
  * on both lines (each shapes the other's voice). VOICE_FX_NONE turns it off. */

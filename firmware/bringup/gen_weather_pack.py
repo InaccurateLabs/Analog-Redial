@@ -5,6 +5,7 @@ report strings together, spoken once, in one file the board downloads.
   ./gen_weather_pack.py                     # all clips, default voice (Kokoro af_sarah)
   ./gen_weather_pack.py --kokoro-voice bf_emma
   ./gen_weather_pack.py --upload phone.local   # also put it straight on a board
+  ./gen_weather_pack.py --keep-existing        # speak only the clips the current pack lacks
 
 Writes firmware/assets/weather/weather_en.pak and weather_en.json. The pack is one
 ordinary WAV (8 kHz mono 8-bit mu-law) holding every clip back to back, plus a
@@ -69,6 +70,27 @@ PHRASES = {
     "pct_snow": "percent chance of snow.",
     "minus": "minus",
     "unavailable": "Sorry, the weather report isn't available right now. Please try again in a few minutes.",
+    # The speaking clock (dial 6478 and 863, firmware/components/timeclock/clk_sched.c); numbers come from n0-n59.
+    "clk_at_tone": "At the tone,",
+    "clk_will_be": "the time will be",
+    "clk_hour": "hour,",
+    "clk_hours": "hours,",
+    "clk_minute": "minute,",
+    "clk_minutes": "minutes,",
+    "clk_second": "second,",
+    "clk_seconds": "seconds,",
+    "clk_exactly": "exactly,",
+    "clk_utc": "Coordinated Universal Time.",
+    "clk_local": "local",
+    "clk_time": "time.",
+    "clk_standard": "standard",
+    "clk_daylight": "daylight",
+    "clk_pacific": "Pacific",
+    "clk_mountain": "Mountain",
+    "clk_central": "Central",
+    "clk_eastern": "Eastern",
+    "clk_alaska": "Alaska",
+    "clk_hawaii": "Hawaii",
     # Sky and precipitation, one per group of Open-Meteo's WMO weather codes (weather.c).
     "c_clear": "clear skies,",
     "c_mostly_clear": "mostly clear,",
@@ -113,6 +135,27 @@ def render(text: str, voice: str, engine: str, td: Path) -> bytes:
     return dst.read_bytes()
 
 
+def read_pack(path: Path) -> dict[str, bytes]:
+    """The clips of an existing pack (empty if there is none), so a run can keep them as they are."""
+    if not path.exists():
+        return {}
+    b = path.read_bytes()
+    pos, index, data = 12, "", b""
+    while pos + 8 <= len(b):
+        tag, size = b[pos:pos + 4], struct.unpack("<I", b[pos + 4:pos + 8])[0]
+        body = b[pos + 8:pos + 8 + size]
+        if tag == b"wxix":
+            index = body.decode()
+        elif tag == b"data":
+            data = body
+        pos += 8 + size + (size & 1)
+    clips = {}
+    for line in index.splitlines()[1:]:
+        name, off, length = line.split()
+        clips[name] = data[int(off):int(off) + int(length)]
+    return clips
+
+
 def chunk(tag: bytes, body: bytes) -> bytes:
     return tag + struct.pack("<I", len(body)) + body + (b"\0" if len(body) & 1 else b"")
 
@@ -131,13 +174,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--engine", default="kokoro", choices=("auto", "kokoro", "piper"))
     ap.add_argument("--kokoro-voice", default=gen_prompt.DEFAULT_KOKORO_VOICE)
+    ap.add_argument("--keep-existing", action="store_true",
+                    help="keep the clips already in weather_en.pak as they are and speak only the new ones")
     ap.add_argument("--upload", metavar="HOST", help="also upload the pack to this board")
     args = ap.parse_args()
 
     clips: dict[str, bytes] = {}
     jobs = {**PHRASES, **NUMBERS}
+    have = read_pack(OUT / "weather_en.pak") if args.keep_existing else {}
     with tempfile.TemporaryDirectory() as td:
         for i, (name, text) in enumerate(jobs.items(), 1):
+            if name in have:
+                clips[name] = have[name]
+                continue
             clips[name] = render(text, args.kokoro_voice, args.engine, Path(td))
             print(f"[{i}/{len(jobs)}] {name}: {text!r} ({len(clips[name])} bytes)", flush=True)
 

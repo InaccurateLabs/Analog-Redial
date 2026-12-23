@@ -64,3 +64,7 @@ AE="$HERE/../../components/aec"
 cp "$AE/aec.c" "$AE/include/aec.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O2 -Ishim_aec -I. test_aec.c aec.c -lm -o run_test_aec
 ./run_test_aec
+TC="$HERE/../../components/timeclock"
+cp "$TC/clk_sched.c" "$TC/include/clk_sched.h" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_clk_sched.c clk_sched.c -o run_test_clk_sched
+./run_test_clk_sched

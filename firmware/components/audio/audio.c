@@ -33,6 +33,8 @@ typedef struct {
     uint32_t        dtmf_left;/* samples remaining in DTMF burst */
     int             bridge_from;
     StreamBufferHandle_t ext; /* SRC_EXTERNAL downlink */
+    audio_tx_overlay_fn overlay; /* see audio_set_tx_overlay() */
+    void           *overlay_ctx;
 
     audio_rx_tap_fn rx_tap;
     void           *rx_ctx;
@@ -365,6 +367,16 @@ void audio_tx_external(int line, bool enable)
     if (line < 0 || line >= AUDIO_NUM_LINES) return;
     portENTER_CRITICAL(&s_mux);
     s_line[line].src = enable ? SRC_EXTERNAL : SRC_SILENCE;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+void audio_set_tx_overlay(int line, audio_tx_overlay_fn fn, void *ctx)
+{
+    if (fn) audio_wake();
+    if (line < 0 || line >= AUDIO_NUM_LINES) return;
+    portENTER_CRITICAL(&s_mux);
+    s_line[line].overlay = fn;
+    s_line[line].overlay_ctx = fn ? ctx : NULL;
     portEXIT_CRITICAL(&s_mux);
 }
 
@@ -729,6 +741,7 @@ static void fill_tx_line(int line, int16_t *out, size_t n)
             memset(out, 0, n * sizeof(int16_t));
             break;
     }
+    if (snap.overlay) snap.overlay(line, out, n, snap.overlay_ctx);
 }
 
 static uint16_t rms_of(const int16_t *x, size_t n)
@@ -748,7 +761,7 @@ static bool audio_busy(void)
     if (s_test_loopback) return true;
     for (int i = 0; i < AUDIO_NUM_LINES; i++) {
         const line_t *l = &s_line[i];
-        if (l->src != SRC_SILENCE || l->inject_uplink || l->diag_tap ||
+        if (l->src != SRC_SILENCE || l->overlay || l->inject_uplink || l->diag_tap ||
             l->downlink_tap || l->extwrite_tap) {
             return true;
         }
