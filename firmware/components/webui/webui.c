@@ -8884,7 +8884,16 @@ static int append_storage_section(char *buf, size_t cap, int off)
             "if(!f){m.textContent='Choose a backup file first.';return;}"
             "if(!confirm('Restore '+f.name+'? Files with the same names are replaced.'))return;m.textContent='restoring...';"
             "fetch('/storage_restore',{method:'POST',body:f}).then(function(r){return r.text();}).then(function(t){"
-            "m.textContent=t;setTimeout(function(){location.reload();},3000);}).catch(function(e){m.textContent='failed: '+e;});}</script></div>");
+            "m.textContent=t;setTimeout(function(){location.reload();},3000);}).catch(function(e){m.textContent='failed: '+e;});}</script>"
+            "<details><summary>Reformat storage</summary>"
+            "<p class=\"hint\">Erases every stored clip, greeting and recording and starts the file system empty "
+            "(settings, Wi-Fi and the VoIP keys stay; the scavenger hunt and prompt text files are kept). Takes about a "
+            "minute, and every phone must be on-hook. Use it when the writes have gone slow (a card appears above when "
+            "they have), after downloading a backup. Restore the backup afterwards.</p>"
+            "<form method=\"POST\" action=\"/storage_format\" class=\"settings-form\" "
+            "onsubmit=\"return confirm('Erase all stored clips and recordings?')\">"
+            "<label>Type FORMAT to confirm <input type=\"text\" name=\"confirm\" autocomplete=\"off\" size=\"8\"></label>"
+            "<div class=\"toolbar sub\"><button type=\"submit\">Reformat storage</button></div></form></details></div>");
     if (storage_writes_slow() && s_viewer_signed_in)
         off = appendf(buf, cap, off,
             "<div class=\"card wide\"><h2>Storage is writing slowly</h2>"

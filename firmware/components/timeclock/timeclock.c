@@ -38,6 +38,9 @@ typedef struct {
     int64_t     mark_s;      /* the beep the current sentence is for */
     bool        planned, started;
     int64_t     start_us;
+    int64_t     lat_est_us;  /* how long the player really takes to start: learned from each sentence */
+    int64_t     play_start_us;
+    int64_t     plan_dur_us; /* what the planner expects the sentence to last */
     int         nsegs;
     player_seg_t segs[CLK_PLAN_MAX];
 } clk_t;
@@ -132,11 +135,30 @@ static void plan_voice(clk_t *c, int64_t mark_s, int64_t now)
     clk_zone_t z = clk_zone_from_abbrev(tzname[lt.tm_isdst > 0 ? 1 : 0], &dst);
     int full_ms = build_segs(c, &lt, z, dst, false);
     int short_ms = c->style == CLK_STYLE_PHONE ? build_segs(c, &lt, z, dst, true) : -1;
-    clk_form_t form = clk_choose_form(c->style, mark_s * 1000000, now, PLAYER_LATENCY_US, full_ms, short_ms, &c->start_us);
-    if (form == CLK_FORM_FULL) build_segs(c, &lt, z, dst, false);
-    else if (form == CLK_FORM_SHORT) build_segs(c, &lt, z, dst, true);
+    clk_form_t form = clk_choose_form(c->style, mark_s * 1000000, now, c->lat_est_us, full_ms, short_ms, &c->start_us);
+    if (form == CLK_FORM_FULL) { build_segs(c, &lt, z, dst, false); c->plan_dur_us = (int64_t)full_ms * 1000; }
+    else if (form == CLK_FORM_SHORT) { build_segs(c, &lt, z, dst, true); c->plan_dur_us = (int64_t)short_ms * 1000; }
     else c->nsegs = 0;
     ESP_LOGD(TAG, "sentence for %lld: full %d ms, short %d ms -> form %d", (long long)mark_s, full_ms, short_ms, (int)form);
+}
+
+/* A sentence finished (or was cut short): how long it took beyond what the planner expected is the player's real
+ * start-up delay. It was 150 ms in the plan; on a board whose file system had gone slow it was over a second, and the
+ * beep came before the voice had finished. The next sentence is started that much earlier. */
+static void voice_done(int line, void *ctx)
+{
+    (void)ctx;
+    clk_t *c = (line >= 0 && line < AUDIO_NUM_LINES) ? s_clk[line] : NULL;
+    if (!c || !c->play_start_us || c->plan_dur_us <= 0) return;
+    int64_t took = wall_us() - c->play_start_us;
+    int64_t delay = took - c->plan_dur_us;
+    c->play_start_us = 0;
+    if (delay < 20000 || delay > 4000000) return;   /* cut short by a key press, or nonsense */
+    int64_t old = c->lat_est_us;
+    c->lat_est_us = (old + delay) / 2;
+    if (c->lat_est_us < PLAYER_LATENCY_US) c->lat_est_us = PLAYER_LATENCY_US;
+    ESP_LOGI(TAG, "line %d: sentence took %d ms more than planned: start-up estimate %d -> %d ms", line,
+             (int)(delay / 1000), (int)(old / 1000), (int)(c->lat_est_us / 1000));
 }
 
 esp_err_t timeclock_start(int line, clk_style_t style)
@@ -147,6 +169,7 @@ esp_err_t timeclock_start(int line, clk_style_t style)
     clk_t *c = calloc(1, sizeof(*c));
     if (!c) return ESP_ERR_NO_MEM;
     c->style = style;
+    c->lat_est_us = PLAYER_LATENCY_US;
     if (weather_pack_scan(scan_cb, c) == ESP_OK) {
         c->voice_ok = true;
         for (int i = 0; i < CLK_NUMS && c->voice_ok; i++) if (!c->num_len[i]) c->voice_ok = false;
@@ -202,6 +225,7 @@ void timeclock_tick(int line)
     if (c->nsegs == 0) { c->started = true; return; }
     if (now < c->start_us) return;
     c->started = true;
-    esp_err_t err = player_play_segments_lead(line, WEATHER_PACK_NAME, c->segs, (size_t)c->nsegs, 0, NULL, NULL);
+    c->play_start_us = wall_us();
+    esp_err_t err = player_play_segments_lead(line, WEATHER_PACK_NAME, c->segs, (size_t)c->nsegs, 0, voice_done, NULL);
     if (err != ESP_OK) ESP_LOGW(TAG, "line %d: couldn't start the sentence: %s", line, esp_err_to_name(err));
 }
