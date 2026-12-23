@@ -177,6 +177,97 @@ static size_t dir_used_bytes(const char *mount)
 size_t storage_used_bytes_internal(void) { return dir_used_bytes(MOUNT_POINT); }
 size_t storage_cap_bytes_internal(void) { return s_cap; }
 
+static esp_err_t backup_file_ok(const char *name) { return name[0] && !strchr(name, '/') && strcmp(name, "..") != 0 ? ESP_OK : ESP_FAIL; }
+
+esp_err_t storage_backup_stream(storage_sink_fn sink, void *ctx)
+{
+    if (!sink("ARBACKUP1\n", 10, ctx)) return ESP_FAIL;
+    uint8_t *buf = malloc(2048);
+    DIR *d = opendir(MOUNT_POINT);
+    if (!buf || !d) { free(buf); if (d) closedir(d); return ESP_ERR_NO_MEM; }
+    struct dirent *ent;
+    esp_err_t err = ESP_OK;
+    while (err == ESP_OK && (ent = readdir(d)) != NULL) {
+        if (strlen(ent->d_name) >= STORAGE_MAX_NAME || backup_file_ok(ent->d_name) != ESP_OK) continue;
+        char path[300];
+        full_path(path, sizeof(path), ent->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
+        FILE *f = fopen(path, "rb");
+        if (!f) continue;
+        char hdr[64];
+        int hl = snprintf(hdr, sizeof(hdr), "F\t%s\t%u\n", ent->d_name, (unsigned)st.st_size);
+        bool ok = sink(hdr, (size_t)hl, ctx);
+        size_t left = (size_t)st.st_size;
+        while (ok && left > 0) {
+            size_t n = fread(buf, 1, left < 2048 ? left : 2048, f);
+            if (n == 0) { memset(buf, 0, 2048); n = left < 2048 ? left : 2048; }   /* a file that shrank: pad, so the stream stays valid */
+            ok = sink(buf, n, ctx);
+            left -= n;
+        }
+        fclose(f);
+        if (ok) ok = sink("\n", 1, ctx);
+        if (!ok) err = ESP_FAIL;
+    }
+    closedir(d);
+    free(buf);
+    if (err == ESP_OK && !sink("END\n", 4, ctx)) err = ESP_FAIL;
+    return err;
+}
+
+enum { RS_MAGIC = 0, RS_HDR, RS_DATA, RS_NL, RS_DONE, RS_BAD };
+
+void storage_restore_init(storage_restore_t *r) { memset(r, 0, sizeof(*r)); r->state = RS_MAGIC; }
+
+static void restore_close(storage_restore_t *r, bool ok)
+{
+    if (!r->open) return;
+    if (ok) { if (storage_write_end(&r->w) != ESP_OK) r->failed++; else r->files++; }
+    else { storage_write_abort(&r->w); r->failed++; }
+    r->open = false;
+}
+
+esp_err_t storage_restore_feed(storage_restore_t *r, const uint8_t *p, size_t n)
+{
+    while (n > 0 && r->state != RS_BAD && r->state != RS_DONE) {
+        if (r->state == RS_DATA) {
+            size_t k = n < r->remain ? n : r->remain;
+            if (r->open && storage_write_chunk(&r->w, p, k) != ESP_OK) { restore_close(r, false); }
+            r->remain -= k; r->bytes += k; p += k; n -= k;
+            if (r->remain == 0) { restore_close(r, r->open); r->state = RS_NL; }
+            continue;
+        }
+        char c = (char)*p++;
+        n--;
+        if (r->state == RS_NL) { if (c != '\n') r->state = RS_BAD; else r->state = RS_HDR; r->hlen = 0; continue; }
+        if (r->hlen < (int)sizeof(r->hdr) - 1) r->hdr[r->hlen++] = c; else { r->state = RS_BAD; continue; }
+        if (c != '\n') continue;
+        r->hdr[r->hlen - 1] = '\0';
+        r->hlen = 0;
+        if (r->state == RS_MAGIC) { r->state = strcmp(r->hdr, "ARBACKUP1") == 0 ? RS_HDR : RS_BAD; continue; }
+        if (strcmp(r->hdr, "END") == 0) { r->state = RS_DONE; continue; }
+        char *t1 = strchr(r->hdr, '\t');
+        char *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        if (r->hdr[0] != 'F' || !t1 || !t2) { r->state = RS_BAD; continue; }
+        *t2 = '\0';
+        const char *name = t1 + 1;
+        size_t size = (size_t)strtoul(t2 + 1, NULL, 10);
+        if (strlen(name) >= STORAGE_MAX_NAME || backup_file_ok(name) != ESP_OK || size == 0) { r->state = RS_BAD; continue; }
+        snprintf(r->name, sizeof(r->name), "%s", name);
+        r->remain = size;
+        r->open = storage_write_begin_local(r->name, size, &r->w) == ESP_OK;
+        if (!r->open) r->failed++;      /* its bytes are still read past, so the rest restores */
+        r->state = RS_DATA;
+    }
+    return r->state == RS_BAD ? ESP_ERR_INVALID_RESPONSE : ESP_OK;
+}
+
+esp_err_t storage_restore_finish(storage_restore_t *r)
+{
+    restore_close(r, false);
+    return (r->state == RS_DONE && r->failed == 0) ? ESP_OK : ESP_FAIL;
+}
+
 static volatile uint32_t s_generation;
 static float s_write_kbs;                 /* the last big internal write, KB/s; 0 = none yet */
 #define SLOW_WRITE_KBS 40.0f
@@ -187,7 +278,7 @@ bool storage_writes_slow(void) { return s_write_kbs > 0 && s_write_kbs < SLOW_WR
  * circles list (.circles.json), and the like. The Storage table doesn't list them, so a backup made from the table
  * misses them, and a format used to erase them (it took payphone's hunt, 2026-12-24). They're small, so they're kept
  * in memory across the format and written back. */
-#define KEEP_MAX_FILES 8
+#define KEEP_MAX_FILES 16
 #define KEEP_MAX_BYTES (16 * 1024)
 
 esp_err_t storage_format_internal(void)

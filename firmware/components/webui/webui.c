@@ -2868,6 +2868,65 @@ static void regen_task(void *arg)
 
 static bool network_call_up(void);
 
+/* GET /api/storage_backup -- everything in internal storage as one download (storage.h: backup format). The
+ * file name carries the board's name and the date. Streams in 2 KB pieces: nothing is held in memory. */
+static bool backup_sink(const void *data, size_t len, void *ctx)
+{
+    httpd_req_t *req = ctx;
+    g_webui_progress++;
+    return httpd_resp_send_chunk(req, data, (ssize_t)len) == ESP_OK;
+}
+
+static esp_err_t storage_backup_handler(httpd_req_t *req)
+{
+    if (!require_signed_in(req)) return ESP_OK;
+    char name[32], fn[96];
+    board_name_get(name, sizeof(name));
+    for (char *p = name; *p; p++) if (!isalnum((unsigned char)*p)) *p = '-';
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    snprintf(fn, sizeof(fn), "attachment; filename=\"redial-%s-%04d%02d%02d.arbk\"", name,
+             lt.tm_year + 1900 < 2024 ? 0 : lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Content-Disposition", fn);
+    esp_err_t e = storage_backup_stream(backup_sink, req);
+    httpd_resp_send_chunk(req, NULL, 0);
+    ESP_LOGI(TAG, "storage backup sent: %s", esp_err_to_name(e));
+    return ESP_OK;
+}
+
+/* POST /storage_restore -- the body is a backup file (storage.h). Every phone must be idle: it writes flash. */
+static esp_err_t storage_restore_handler(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/plain");
+    for (int l = 0; l < AUDIO_NUM_LINES; l++)
+        if (telephony_state(l) != TEL_IDLE) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
+    storage_restore_t *r = malloc(sizeof(*r));
+    uint8_t *buf = malloc(2048);
+    if (!r || !buf) { free(r); free(buf); return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory"); }
+    storage_restore_init(r);
+    size_t left = req->content_len;
+    esp_err_t pe = ESP_OK;
+    while (left > 0 && pe == ESP_OK) {
+        int n = httpd_req_recv(req, (char *)buf, left < 2048 ? left : 2048);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n <= 0) { pe = ESP_FAIL; break; }
+        g_webui_progress++;
+        left -= (size_t)n;
+        pe = storage_restore_feed(r, buf, (size_t)n);
+    }
+    esp_err_t fe = storage_restore_finish(r);
+    char line[120];
+    snprintf(line, sizeof(line), "%s: %d file(s), %u KB restored%s\n",
+             (pe == ESP_OK && fe == ESP_OK) ? "restored" : "stopped", r->files, (unsigned)(r->bytes / 1024),
+             pe == ESP_ERR_INVALID_RESPONSE ? " (this isn't a backup file)" : (r->failed ? " (some files failed)" : ""));
+    ESP_LOGW(TAG, "%s", line);
+    free(r);
+    free(buf);
+    return httpd_resp_sendstr(req, line);
+}
+
 /* POST /storage_format (confirm=FORMAT) -- erases the internal file system and starts it empty: SPIFFS can end
  * up writing 10-20 times slower after much churn, and this is the cure. Every stored clip and recording goes;
  * settings stay. Refused unless every phone is idle. */
@@ -8812,6 +8871,20 @@ static int append_storage_section(char *buf, size_t cap, int off)
     /* The internal file system writes 10-20 times slower after much churn (installs and deletes): seen on two
      * boards, 13 KB/s against 130-190, which made the 1 MB voice pack take 80 s. Timed for free on every big
      * write (storage_write_kbs()); this says so, and offers the cure. */
+    if (s_viewer_signed_in)
+        off = appendf(buf, cap, off,
+            "<div class=\"card wide\"><h2>Back up and restore</h2>"
+            "<p>One file with everything stored on the board: clips, greetings, recordings, the voice pack and the "
+            "hidden state files (the scavenger hunt's clues). Settings are kept separately and aren't touched by a "
+            "reformat. Make a backup before reformatting, and restore it afterwards.</p>"
+            "<div class=\"toolbar sub\"><a class=\"button\" href=\"/api/storage_backup\">Download backup</a></div>"
+            "<div class=\"toolbar sub\"><input type=\"file\" id=\"bkfile\" accept=\".arbk\"> "
+            "<button type=\"button\" onclick=\"bkRestore()\">Restore from backup</button> <span id=\"bkmsg\"></span></div>"
+            "<script>function bkRestore(){var f=document.getElementById('bkfile').files[0],m=document.getElementById('bkmsg');"
+            "if(!f){m.textContent='Choose a backup file first.';return;}"
+            "if(!confirm('Restore '+f.name+'? Files with the same names are replaced.'))return;m.textContent='restoring...';"
+            "fetch('/storage_restore',{method:'POST',body:f}).then(function(r){return r.text();}).then(function(t){"
+            "m.textContent=t;setTimeout(function(){location.reload();},3000);}).catch(function(e){m.textContent='failed: '+e;});}</script></div>");
     if (storage_writes_slow() && s_viewer_signed_in)
         off = appendf(buf, cap, off,
             "<div class=\"card wide\"><h2>Storage is writing slowly</h2>"
@@ -8819,8 +8892,9 @@ static int append_storage_section(char *buf, size_t cap, int off)
             "Everything still works, but downloads such as the weather voice pack take minutes instead of seconds.</p>"
             "<p class=\"hint\">The cause is the file system, not the flash chip: after many installs and deletes it "
             "slows down. The cure is to reformat it. That <b>erases every stored clip, greeting and recording</b>; "
-            "settings, Wi-Fi, the VoIP keys and the scavenger hunt stay. It takes about a minute. Download anything "
-            "you want to keep from the table below first. The board's built-in recordings keep playing either way.</p>"
+            "settings, Wi-Fi and the VoIP keys stay. It takes about a minute. Press <b>Download backup</b> above first, "
+            "then <b>Restore from backup</b> after the reformat: everything comes back, on a fresh file system. "
+            "The board's built-in recordings keep playing either way.</p>"
             "<p class=\"hint\">%s</p>"
             "<form method=\"POST\" action=\"/storage_format\" class=\"settings-form\" "
             "onsubmit=\"return confirm('Erase all stored clips and recordings?')\">"
@@ -8828,9 +8902,9 @@ static int append_storage_section(char *buf, size_t cap, int off)
             "<div class=\"toolbar sub\"><button type=\"submit\">Reformat storage</button></div></form></div>",
             (double)storage_write_kbs(),
             (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled()) && voip_prov_tts_state() != 0)
-                ? "Afterwards press <b>Update spoken audio</b> on the Dial Codes tab to have the VoIP server make the "
+                ? "Without a backup, afterwards press <b>Update spoken audio</b> on the Dial Codes tab to have the VoIP server make the "
                   "spoken prompts again, and download the voice pack again on the Clock tab."
-                : "Afterwards put back the clips you uploaded (the table below shows what you have now), and download "
+                : "Without a backup, afterwards put back the clips you uploaded (the table below shows what you have now), and download "
                   "the voice pack again on the Clock tab. To upload from a computer: "
                   "<code>curl -X POST -H 'Content-Type: audio/wav' --data-binary @clip.wav http://this-board/media/clip.wav</code>, "
                   "or run <code>firmware/bringup/first_setup.py --host this-board --only audio clips</code> to make and "
@@ -15771,6 +15845,8 @@ esp_err_t webui_start(void)
         { .uri = "/tts_regen_cancel",       .method = HTTP_POST, .handler = tts_regen_cancel_handler },
         { .uri = "/flashbench",             .method = HTTP_POST, .handler = flashbench_handler },
         { .uri = "/storage_format",         .method = HTTP_POST, .handler = storage_format_handler },
+        { .uri = "/storage_restore",        .method = HTTP_POST, .handler = storage_restore_handler },
+        { .uri = "/api/storage_backup",     .method = HTTP_GET,  .handler = storage_backup_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },

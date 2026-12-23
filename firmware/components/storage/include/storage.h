@@ -195,6 +195,29 @@ esp_err_t storage_gc(size_t bytes);
  * writes are timed as they happen. A SPIFFS that has seen much churn can write 10-20 times slower than a
  * fresh one (13 against 130-190 KB/s); a reformat (storage_format_internal) cures it. */
 float storage_write_kbs(void);
+
+/* Backup and restore of everything in internal storage, hidden state files included, as one stream: the web
+ * page downloads it to the computer (GET /api/storage_backup) and posts it back (POST /storage_restore), so a
+ * reformat loses nothing. Format: "ARBACKUP1\n", then per file "F\t<name>\t<size>\n" + the bytes + "\n", then "END\n".
+ * Settings are not in it: they're in NVS, which a reformat never touches. */
+typedef bool (*storage_sink_fn)(const void *data, size_t len, void *ctx);   /* false = stop */
+esp_err_t storage_backup_stream(storage_sink_fn sink, void *ctx);
+
+typedef struct {
+    int      state;          /* parser state, opaque */
+    char     hdr[80];
+    int      hlen;
+    char     name[STORAGE_MAX_NAME];
+    size_t   remain;         /* bytes of the open file still to come */
+    storage_writer_t w;
+    bool     open;
+    int      files;
+    size_t   bytes;
+    int      failed;
+} storage_restore_t;
+void      storage_restore_init(storage_restore_t *r);
+esp_err_t storage_restore_feed(storage_restore_t *r, const uint8_t *data, size_t len);   /* ESP_ERR_INVALID_RESPONSE: not a backup */
+esp_err_t storage_restore_finish(storage_restore_t *r);   /* ESP_OK only if the "END" line arrived and nothing failed */
 /* True when that last measure was under 40 KB/s: the web page then says so and offers the cure. */
 bool  storage_writes_slow(void);
 /* Erases the internal file system and starts it empty again: every clip, greeting and recording in it goes. Settings (NVS) stay. */
