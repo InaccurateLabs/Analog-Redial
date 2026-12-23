@@ -8203,51 +8203,64 @@ static int append_diag_tab(char *buf, size_t cap, int off)
  * open. Cleared on reboot only (no persistence): recomputing after a
  * restart is cheap relative to the flash wear or NVS-slot churn of
  * persisting it. */
-#define WAV_DURATION_CACHE_N 48
+#define WAV_DURATION_CACHE_N 128   /* the built-in clips alone are over 50 files */
+#define DUR_NONE 0xFFFFFFFFu        /* the file isn't a WAV we can measure: remembered too */
+/* 12 bytes an entry: a hash of the name, the size, and the length in tenths of a second. (It held
+ * the name and the text, 100 bytes each, and 48 of them: fewer than the files on a board that has
+ * the weather and speech clips, so every page load missed every file and took 10 s.) A hash clash
+ * could show another file's length: harmless, and the size has to match as well. */
 typedef struct {
-    bool   used;
-    char   name[STORAGE_MAX_NAME];
-    size_t size;
-    char   dur[16];
+    uint32_t hash;   /* 0 = unused */
+    uint32_t size;
+    uint32_t tenths;
 } wav_duration_cache_entry_t;
 static wav_duration_cache_entry_t s_dur_cache[WAV_DURATION_CACHE_N];
 static size_t s_dur_cache_next; /* round-robin eviction cursor */
 
-static bool dur_cache_get(const char *name, size_t size, char *out, size_t out_len)
+static uint32_t dur_name_hash(const char *name)
 {
+    uint32_t h = 2166136261u;   /* FNV-1a */
+    for (; *name; name++) h = (h ^ (uint8_t)*name) * 16777619u;
+    return h ? h : 1;
+}
+
+static bool dur_cache_get(const char *name, size_t size, uint32_t *tenths)
+{
+    uint32_t h = dur_name_hash(name);
     for (size_t i = 0; i < WAV_DURATION_CACHE_N; i++) {
-        if (s_dur_cache[i].used && s_dur_cache[i].size == size &&
-            strcmp(s_dur_cache[i].name, name) == 0) {
-            strncpy(out, s_dur_cache[i].dur, out_len - 1);
-            out[out_len - 1] = '\0';
+        if (s_dur_cache[i].hash == h && s_dur_cache[i].size == size) {
+            *tenths = s_dur_cache[i].tenths;
             return true;
         }
     }
     return false;
 }
 
-static void dur_cache_put(const char *name, size_t size, const char *dur)
+static void dur_cache_put(const char *name, size_t size, uint32_t tenths)
 {
-    /* Overwrite an existing entry for this name (a stale size means the
-     * file changed) if there is one, else claim the next round-robin slot
-     * -- keeps at most one entry per name rather than accumulating dead
-     * ones for files that get re-recorded under the same name. */
+    /* An entry for this name with another size means the file changed: replace it, so there's one
+     * entry per name rather than dead ones for files re-recorded under the same name. */
+    uint32_t h = dur_name_hash(name);
     for (size_t i = 0; i < WAV_DURATION_CACHE_N; i++) {
-        if (s_dur_cache[i].used && strcmp(s_dur_cache[i].name, name) == 0) {
-            s_dur_cache[i].size = size;
-            strncpy(s_dur_cache[i].dur, dur, sizeof(s_dur_cache[i].dur) - 1);
-            s_dur_cache[i].dur[sizeof(s_dur_cache[i].dur) - 1] = '\0';
+        if (s_dur_cache[i].hash == h) {
+            s_dur_cache[i].size = (uint32_t)size;
+            s_dur_cache[i].tenths = tenths;
             return;
         }
     }
     wav_duration_cache_entry_t *e = &s_dur_cache[s_dur_cache_next];
     s_dur_cache_next = (s_dur_cache_next + 1) % WAV_DURATION_CACHE_N;
-    e->used = true;
-    strncpy(e->name, name, sizeof(e->name) - 1);
-    e->name[sizeof(e->name) - 1] = '\0';
-    e->size = size;
-    strncpy(e->dur, dur, sizeof(e->dur) - 1);
-    e->dur[sizeof(e->dur) - 1] = '\0';
+    e->hash = h;
+    e->size = (uint32_t)size;
+    e->tenths = tenths;
+}
+
+static void dur_format(uint32_t tenths, char *out, size_t out_len)
+{
+    if (tenths == DUR_NONE) { out[0] = '\0'; return; }
+    double secs = tenths / 10.0;
+    if (secs >= 60.0) snprintf(out, out_len, "%u:%02u", (unsigned)(secs / 60), (unsigned)secs % 60);
+    else snprintf(out, out_len, "%.1fs", secs);
 }
 
 /* Reads a stored WAV's header to compute its duration, formats it, and
@@ -8277,7 +8290,8 @@ static void dur_cache_put(const char *name, size_t size, const char *dur)
 static void wav_duration_str(const char *name, size_t size, char *out, size_t out_len)
 {
     out[0] = '\0';
-    if (dur_cache_get(name, size, out, out_len)) return;
+    uint32_t cached;
+    if (dur_cache_get(name, size, &cached)) { dur_format(cached, out, out_len); return; }
 
     audio_wav_info_t wav;
     bool ok = false;
@@ -8299,16 +8313,15 @@ static void wav_duration_str(const char *name, size_t size, char *out, size_t ou
          * where got stays 0 < scan_sizes[pass]). */
         if (!ok && short_read) break;
     }
-    if (!ok) return;
+    if (!ok) { dur_cache_put(name, size, DUR_NONE); return; }
 
     double secs = (double)wav.data_bytes /
         ((double)wav.sample_rate * wav.channels * (wav.bits_per_sample / 8));
-    if (secs >= 60.0) {
-        snprintf(out, out_len, "%u:%02u", (unsigned)(secs / 60), (unsigned)secs % 60);
-    } else {
-        snprintf(out, out_len, "%.1fs", secs);
-    }
-    dur_cache_put(name, size, out);
+    uint32_t tenths = (uint32_t)(secs * 10.0 + 0.5);
+    /* Shown as before: seconds to a tenth under a minute, else m:ss (truncated). */
+    if (secs >= 60.0) snprintf(out, out_len, "%u:%02u", (unsigned)(secs / 60), (unsigned)secs % 60);
+    else snprintf(out, out_len, "%.1fs", secs);
+    dur_cache_put(name, size, tenths);
 }
 
 /* Parses a recording filename in telephony.c's rec_name_timestamped()/
@@ -8404,6 +8417,24 @@ static bool storage_table_matches(const char *name, const char *name_prefix)
     return strncmp(name, name_prefix, strlen(name_prefix)) == 0;
 }
 
+/* The built-in clips the board installs by itself (phrases, number words, hunt and coin prompts): the
+ * Storage page folds each kind into one row, so a page isn't 50 rows of clips nobody picked, and
+ * doesn't open every one to read its length. Names only: nothing is read to group them. */
+#define STORAGE_GROUPS 4
+static const struct { const char *id, *label; } STORAGE_GROUP[STORAGE_GROUPS] = {
+    { "ph", "Phone phrases" }, { "num", "Number words" }, { "hunt", "Scavenger hunt clips" }, { "coin", "Payphone coin prompts" },
+};
+static char s_storage_open[8];   /* the group the page was asked to list in full ("" = none) */
+
+static int storage_group_of(const char *name)
+{
+    if (strncmp(name, "ph_", 3) == 0) return 0;
+    if (strcmp(name, "point.wav") == 0 || (name[0] >= '0' && name[0] <= '9' && strcmp(name + 1, ".wav") == 0)) return 1;
+    if (strncmp(name, "hunt_", 5) == 0) return 2;
+    if (strncmp(name, "coin_", 5) == 0) return 3;
+    return -1;
+}
+
 static int append_storage_table(char *buf, size_t cap, int off,
                                 storage_entry_t *entries, size_t n,
                                 const char *name_prefix, bool show_recorded,
@@ -8417,9 +8448,14 @@ static int append_storage_table(char *buf, size_t cap, int off,
             "to see, play, download or delete stored files.</p>");
     }
     size_t shown = 0;
+    bool grouping = !name_prefix || !name_prefix[0];
+    size_t gcount[STORAGE_GROUPS] = { 0 }, gbytes[STORAGE_GROUPS] = { 0 };
+    bool gshown[STORAGE_GROUPS] = { false };
     for (size_t i = 0; i < n; i++) {
         if (!storage_table_matches(entries[i].name, name_prefix)) continue;
         shown++;
+        int g = grouping ? storage_group_of(entries[i].name) : -1;
+        if (g >= 0) { gcount[g]++; gbytes[g] += entries[i].size; }
     }
     if (shown == 0) {
         off = appendf(buf, cap, off,
@@ -8453,6 +8489,22 @@ static int append_storage_table(char *buf, size_t cap, int off,
         i18n_str("storage.col_play", "Play"));
     for (size_t i = 0; i < n && off > 0 && (size_t)off < cap; i++) {
         if (!storage_table_matches(entries[i].name, name_prefix)) continue;
+        int grp = grouping ? storage_group_of(entries[i].name) : -1;
+        if (grp >= 0) {
+            bool is_open = strcmp(s_storage_open, STORAGE_GROUP[grp].id) == 0;
+            if (!gshown[grp]) {
+                gshown[grp] = true;
+                char gsz[16];
+                fmt_bytes(gbytes[grp], gsz, sizeof(gsz));
+                const char *rt = strstr(return_to, "?") ? return_to : "/settings?tab=storage";
+                off = appendf(buf, cap, off,
+                    "<tr><td></td><td colspan=\"5\"><b>%s</b>: %u files, %s (installed by the board) "
+                    "<a href=\"%s%s%s\">%s</a></td><td></td></tr>",
+                    STORAGE_GROUP[grp].label, (unsigned)gcount[grp], gsz, rt, is_open ? "" : "&amp;open=",
+                    is_open ? "" : STORAGE_GROUP[grp].id, is_open ? "hide the files" : "show the files");
+            }
+            if (!is_open) continue;
+        }
         char sz[16];
         char dur[16];
         char play[200];
@@ -8788,9 +8840,11 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
     char checked[8] = "", result[8] = "";
     char created[8] = "", createresult[16] = "";
     char query[144];
+    s_storage_open[0] = '\0';
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
         httpd_query_key_value(query, "tab", tab, sizeof(tab));
         httpd_query_key_value(query, "sub", sub, sizeof(sub));
+        httpd_query_key_value(query, "open", s_storage_open, sizeof(s_storage_open));
         httpd_query_key_value(query, "checked", checked, sizeof(checked));
         httpd_query_key_value(query, "result", result, sizeof(result));
         httpd_query_key_value(query, "created", created, sizeof(created));
