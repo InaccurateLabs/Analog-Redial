@@ -573,6 +573,8 @@ static cJSON *build_status_json(void)
                             (double)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     cJSON_AddBoolToObject(root, "memory_low", webui_memory_low());
     cJSON_AddNumberToObject(root, "storage_used", (double)storage_used_bytes());
+    cJSON_AddNumberToObject(root, "storage_write_kbs", (double)(int)storage_write_kbs());   /* 0 = no big write yet */
+    cJSON_AddBoolToObject(root, "storage_slow", storage_writes_slow());
     cJSON_AddNumberToObject(root, "storage_cap", (double)storage_cap_bytes());
     cJSON_AddBoolToObject(root, "storage_on_sd", storage_using_sd());
 
@@ -2880,6 +2882,7 @@ static esp_err_t storage_format_handler(httpd_req_t *req)
     esp_err_t e = storage_format_internal();
     snprintf(line, sizeof(line), "storage format: %s in %.1f s\n", esp_err_to_name(e), (esp_timer_get_time() - t0) / 1e6);
     ESP_LOGW(TAG, "%s", line);
+    if (httpd_req_get_hdr_value_len(req, "Referer") > 0) return redirect_to(req, "/settings?tab=storage");   /* the page's form */
     return httpd_resp_sendstr(req, line);
 }
 
@@ -5925,14 +5928,15 @@ static const char WEATHER_JS[] =
     ".catch(function(){r.textContent='The search runs in this browser: it needs internet access.';});}"
     "function wxPoll(){var ac=new AbortController();setTimeout(function(){ac.abort();},4000);"
     "fetch('/api/weather',{signal:ac.signal,cache:'no-store'}).then(function(x){return x.json()}).then(function(j){"
-    "var t=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB'+(j.size?' ('+Math.round(100*j.done/j.size)+'%)':'');"
-    "['','2'].forEach(function(k){var e=document.getElementById('wxprog'+k),b=document.getElementById('wxbar'+k);"
-    "if(e)e.textContent=t;if(b&&j.size)b.value=Math.round(100*j.done/j.size);});"
+    "var t='downloading... '+(j.size?Math.round(100*j.done/j.size)+'%':'');"
+    "['','2'].forEach(function(k){var e=document.getElementById('wxprog'+k),b=document.getElementById('wxbar'+k),"
+    "n=document.getElementById('wxnote'+k);if(e)e.textContent=t;if(n)n.textContent='';"
+    "if(b&&j.size)b.value=Math.round(100*j.done/j.size);});"
     "if(j.pack!=2)location.reload();else setTimeout(wxPoll,1500);}).catch(function(){"
     "var p=Math.min(95,Math.round((Date.now()-(window.wxT0=window.wxT0||Date.now()))/400));"
-    "['','2'].forEach(function(k){var e=document.getElementById('wxprog'+k),b=document.getElementById('wxbar'+k);"
-    "if(e)e.textContent='the page is stopped while the board downloads (about '+p+'%, estimated); it comes back by itself';"
-    "if(b)b.value=p;});setTimeout(wxPoll,3000);});}";
+    "['','2'].forEach(function(k){var e=document.getElementById('wxprog'+k),b=document.getElementById('wxbar'+k),"
+    "n=document.getElementById('wxnote'+k);if(e)e.textContent='downloading... about '+p+'%';"
+    "if(n)n.textContent='Page stopped until the download is done.';if(b)b.value=p;});setTimeout(wxPoll,3000);});}";
 
 static int append_weather_card(char *buf, size_t cap, int off)
 {
@@ -5962,10 +5966,9 @@ static int append_weather_card(char *buf, size_t cap, int off)
     if (st.pack_bytes) snprintf(size_kb, sizeof(size_kb), ", %u KB", (unsigned)((st.pack_bytes + 512) / 1024));
     if (st.pack == WEATHER_PACK_INSTALLING) {
         off = appendf(buf, cap, off,
-            "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>downloading: "
-            "<span id=\"wxprog\">starting</span></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span id=\"wxprog\">downloading...</span></div>"
             "<progress id=\"wxbar\" max=\"100\" value=\"0\" style=\"width:100%%\"></progress>"
-            "<script>setTimeout(wxPoll,1000);</script>");
+            "<p class=\"hint\" id=\"wxnote\"></p><script>setTimeout(wxPoll,1000);</script>");
     } else {
         off = appendf(buf, cap, off,
             "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>%s%s%s</span></div>",
@@ -6117,10 +6120,9 @@ static int append_time_card(char *buf, size_t cap, int off, dialplan_entry_info_
     off = appendf(buf, cap, off, "</div><div><h3>Voice pack</h3>");
     if (st.pack == WEATHER_PACK_INSTALLING) {
         off = appendf(buf, cap, off,
-            "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>downloading: "
-            "<span id=\"wxprog2\">starting</span></span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span id=\"wxprog2\">downloading...</span></div>"
             "<progress id=\"wxbar2\" max=\"100\" value=\"0\" style=\"width:100%%\"></progress>"
-            "<script>setTimeout(wxPoll,1000);</script>");
+            "<p class=\"hint\" id=\"wxnote2\"></p><script>setTimeout(wxPoll,1000);</script>");
     } else {
         bool ok = st.pack == WEATHER_PACK_READY && !st.pack_no_clock;
         off = appendf(buf, cap, off,
@@ -8806,6 +8808,25 @@ static int append_storage_section(char *buf, size_t cap, int off)
     char ip[16];
     wifi_get_ip_str(ip, sizeof(ip));
     bool sd = storage_sd_present();
+
+    /* The internal file system writes 10-20 times slower after much churn (installs and deletes): seen on two
+     * boards, 13 KB/s against 130-190, which made the 1 MB voice pack take 80 s. Timed for free on every big
+     * write (storage_write_kbs()); this says so, and offers the cure. */
+    if (storage_writes_slow() && s_viewer_signed_in)
+        off = appendf(buf, cap, off,
+            "<div class=\"card wide\"><h2>Storage is writing slowly</h2>"
+            "<p>The last large file went into internal storage at <b>%.0f KB/s</b>; a healthy board does 100 KB/s or more. "
+            "Everything still works, but downloads such as the weather voice pack take minutes instead of seconds.</p>"
+            "<p class=\"hint\">The cause is the file system, not the flash chip: after many installs and deletes it "
+            "slows down. The cure is to reformat it. That <b>erases every stored clip, greeting and recording</b> "
+            "(settings, Wi-Fi and the VoIP keys stay) and takes about a minute. Download anything you want to keep "
+            "from the table below first. Afterwards press <b>Update spoken audio</b> on the Dial Codes tab and download "
+            "the voice pack again on the Clock tab.</p>"
+            "<form method=\"POST\" action=\"/storage_format\" class=\"settings-form\" "
+            "onsubmit=\"return confirm('Erase all stored clips and recordings?')\">"
+            "<label>Type FORMAT to confirm <input type=\"text\" name=\"confirm\" autocomplete=\"off\" size=\"8\"></label>"
+            "<div class=\"toolbar sub\"><button type=\"submit\">Reformat storage</button></div></form></div>",
+            (double)storage_write_kbs());
 
     /* storage.hint_detail carries its own %s (the board's IP, for the curl
      * example) -- render into its own buffer first, same two-step pattern

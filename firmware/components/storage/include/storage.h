@@ -84,6 +84,9 @@ typedef struct {
     void *file;  /* FILE*, opaque here to keep stdio out of the public header */
     char  path[288];
     bool  sd_held; /* holds the SD card mounted until end/abort */
+    bool  internal;    /* writing to the internal flash (its speed is what storage_write_kbs() reports) */
+    uint32_t bytes;    /* written so far, for the speed measure */
+    int64_t  us;       /* time spent inside the writes, not waiting for the data */
 } storage_writer_t;
 
 esp_err_t storage_write_begin(const char *name, size_t expected_len, storage_writer_t *w);
@@ -188,6 +191,12 @@ size_t   storage_free_bytes_internal(void);
  * in the middle of a write when it runs short of clean blocks, which can make a write 10 to 20 times
  * slower. This does that work now, up to `bytes` (0 = everything it can). Takes seconds. */
 esp_err_t storage_gc(size_t bytes);
+/* Speed of the last file of 64 KB or more written to internal storage, in KB/s (0 = none yet). Free: the
+ * writes are timed as they happen. A SPIFFS that has seen much churn can write 10-20 times slower than a
+ * fresh one (13 against 130-190 KB/s); a reformat (storage_format_internal) cures it. */
+float storage_write_kbs(void);
+/* True when that last measure was under 40 KB/s: the web page then says so and offers the cure. */
+bool  storage_writes_slow(void);
 /* Erases the internal file system and starts it empty again: every clip, greeting and recording in it goes. Settings (NVS) stay. */
 esp_err_t storage_format_internal(void);
 

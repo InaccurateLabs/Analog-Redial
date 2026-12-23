@@ -3,6 +3,7 @@
 #include "storage.h"
 #include "sdcard.h"
 #include "esp_spiffs.h"
+#include "esp_timer.h"
 #include "esp_log.h"
 #include <sys/stat.h>
 #include <dirent.h>
@@ -177,11 +178,16 @@ size_t storage_used_bytes_internal(void) { return dir_used_bytes(MOUNT_POINT); }
 size_t storage_cap_bytes_internal(void) { return s_cap; }
 
 static volatile uint32_t s_generation;
+static float s_write_kbs;                 /* the last big internal write, KB/s; 0 = none yet */
+#define SLOW_WRITE_KBS 40.0f
+float storage_write_kbs(void) { return s_write_kbs; }
+bool storage_writes_slow(void) { return s_write_kbs > 0 && s_write_kbs < SLOW_WRITE_KBS; }
 
 esp_err_t storage_format_internal(void)
 {
     esp_err_t e = esp_spiffs_format("storage");
     s_generation++;
+    s_write_kbs = 0;   /* measured afresh by the next big write */
     return e;
 }
 
@@ -299,8 +305,11 @@ static esp_err_t write_begin_ex(const char *name, size_t expected_len, bool pref
     w->file = NULL;
     w->path[0] = '\0';
     w->sd_held = false;
+    w->bytes = 0;
+    w->us = 0;
     bool sd = prefer_sd && sdcard_acquire();
-    w->sd_held = sd;   /* released by storage_write_end()/_abort(), or below on failure */
+    w->sd_held = sd;
+    w->internal = !sd;   /* released by storage_write_end()/_abort(), or below on failure */
 
     if (sd) {
         /* No eviction on SD -- see storage.h. A card is big enough that
@@ -375,7 +384,9 @@ esp_err_t storage_write_begin_local(const char *name, size_t expected_len, stora
 esp_err_t storage_write_chunk(storage_writer_t *w, const void *data, size_t len)
 {
     if (!w->file) return ESP_ERR_INVALID_STATE;
+    int64_t t0 = w->internal ? esp_timer_get_time() : 0;
     size_t written = fwrite(data, 1, len, (FILE *)w->file);
+    if (w->internal) { w->us += esp_timer_get_time() - t0; w->bytes += (uint32_t)written; }
     return (written == len) ? ESP_OK : ESP_FAIL;
 }
 
@@ -397,7 +408,16 @@ esp_err_t storage_write_end(storage_writer_t *w)
 {
     if (!w->file) return ESP_ERR_INVALID_STATE;
     s_generation++;
+    int64_t t0 = w->internal ? esp_timer_get_time() : 0;
     int rc = fclose((FILE *)w->file);
+    if (w->internal) {
+        w->us += esp_timer_get_time() - t0;
+        if (rc == 0 && w->bytes >= 64 * 1024 && w->us > 0) {
+            s_write_kbs = (w->bytes / 1024.0f) / (w->us / 1e6f);
+            if (s_write_kbs < SLOW_WRITE_KBS) ESP_LOGW(TAG, "internal storage wrote %u KB at %.0f KB/s: slow (a reformat cures it)",
+                                                      (unsigned)(w->bytes / 1024), s_write_kbs);
+        }
+    }
     w->file = NULL;
     writer_drop_sd(w);
     return (rc == 0) ? ESP_OK : ESP_FAIL;
