@@ -188,6 +188,8 @@ size_t   storage_free_bytes_internal(void);
  * in the middle of a write when it runs short of clean blocks, which can make a write 10 to 20 times
  * slower. This does that work now, up to `bytes` (0 = everything it can). Takes seconds. */
 esp_err_t storage_gc(size_t bytes);
+/* Erases the internal file system and starts it empty again: every clip, greeting and recording in it goes. Settings (NVS) stay. */
+esp_err_t storage_format_internal(void);
 
 /* 0 for all three if no card is mounted. uint64_t, not size_t -- a card can
  * exceed 4 GB, which would wrap this chip's 32-bit size_t silently. */

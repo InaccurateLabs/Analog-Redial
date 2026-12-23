@@ -2866,6 +2866,23 @@ static void regen_task(void *arg)
 
 static bool network_call_up(void);
 
+/* POST /storage_format (confirm=FORMAT) -- erases the internal file system and starts it empty: SPIFFS can end
+ * up writing 10-20 times slower after much churn, and this is the cure. Every stored clip and recording goes;
+ * settings stay. Refused unless every phone is idle. */
+static esp_err_t storage_format_handler(httpd_req_t *req)
+{
+    if (!destructive_confirmed(req, "FORMAT")) return ESP_OK;
+    char line[96];
+    httpd_resp_set_type(req, "text/plain");
+    for (int l = 0; l < AUDIO_NUM_LINES; l++)
+        if (telephony_state(l) != TEL_IDLE) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
+    int64_t t0 = esp_timer_get_time();
+    esp_err_t e = storage_format_internal();
+    snprintf(line, sizeof(line), "storage format: %s in %.1f s\n", esp_err_to_name(e), (esp_timer_get_time() - t0) / 1e6);
+    ESP_LOGW(TAG, "%s", line);
+    return httpd_resp_sendstr(req, line);
+}
+
 /* POST /flashbench -- times this board's flash (see flashbench.h) and answers with one line of text.
  * Refused unless every line is on-hook and idle: erasing flash stops the Wi-Fi and the audio for a moment. */
 static esp_err_t flashbench_handler(httpd_req_t *req)
@@ -5908,14 +5925,14 @@ static const char WEATHER_JS[] =
     ".catch(function(){r.textContent='The search runs in this browser: it needs internet access.';});}"
     "function wxPoll(){var ac=new AbortController();setTimeout(function(){ac.abort();},4000);"
     "fetch('/api/weather',{signal:ac.signal,cache:'no-store'}).then(function(x){return x.json()}).then(function(j){"
-    "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
-    "if(e)e.textContent=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB'+(j.size?' ('+Math.round(100*j.done/j.size)+'%)':'');"
-    "if(b&&j.size)b.value=Math.round(100*j.done/j.size);"
+    "var t=Math.round(j.done/1024)+' of '+Math.round(j.size/1024)+' KB'+(j.size?' ('+Math.round(100*j.done/j.size)+'%)':'');"
+    "['','2'].forEach(function(k){var e=document.getElementById('wxprog'+k),b=document.getElementById('wxbar'+k);"
+    "if(e)e.textContent=t;if(b&&j.size)b.value=Math.round(100*j.done/j.size);});"
     "if(j.pack!=2)location.reload();else setTimeout(wxPoll,1500);}).catch(function(){"
-    "var e=document.getElementById('wxprog'),b=document.getElementById('wxbar');"
     "var p=Math.min(95,Math.round((Date.now()-(window.wxT0=window.wxT0||Date.now()))/400));"
+    "['','2'].forEach(function(k){var e=document.getElementById('wxprog'+k),b=document.getElementById('wxbar'+k);"
     "if(e)e.textContent='the page is stopped while the board downloads (about '+p+'%, estimated); it comes back by itself';"
-    "if(b)b.value=p;setTimeout(wxPoll,3000);});}";
+    "if(b)b.value=p;});setTimeout(wxPoll,3000);});}";
 
 static int append_weather_card(char *buf, size_t cap, int off)
 {
@@ -6062,7 +6079,9 @@ static esp_err_t weather_handler(httpd_req_t *req)
     }
     /* Give a quick fetch a moment, so the page shows its result. */
     if (!strcmp(action, "fetch") || !strcmp(action, "save")) vTaskDelay(pdMS_TO_TICKS(2500));
-    return redirect_to(req, "/settings?tab=clock#weather");
+    char to[12] = "";
+    form_field(body, "to", to, sizeof(to));
+    return redirect_to(req, strcmp(to, "timecalls") == 0 ? "/settings?tab=clock#timecalls" : "/settings?tab=clock#weather");
 }
 
 /* GET /api/weather -- the voice pack's download progress, for the card's poll. */
@@ -6074,6 +6093,56 @@ static esp_err_t weather_json_handler(httpd_req_t *req)
              (unsigned)st.pack_done, (unsigned)st.pack_bytes);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
+}
+
+/* The speaking clock (dial 6478 radio-station style, 863 telephone style): what each does, and the voice
+ * pack they speak from (the weather report's pack, so the same download button). */
+static int append_time_card(char *buf, size_t cap, int off, dialplan_entry_info_t *entries, size_t n)
+{
+    weather_status_t st = weather_status();
+    off = appendf(buf, cap, off, "<div class=\"card wide\" id=\"timecalls\"><h2>Time calls</h2><div class=\"threecols\"><div><h3>Radio time station</h3>");
+    for (size_t i = 0; i < n; i++)
+        if (strcmp(entries[i].default_code, "6478") == 0) off = append_guide_row(buf, cap, off, entries[i].code, entries[i].desc, 0);
+    off = append_hint(buf, cap, off,
+        "Like the US time station WWV: a tick every second, a beep at each minute, and a voice before each "
+        "beep saying the time.",
+        "The voice says the 24-hour time in this board's time zone. Press any key or hang up to stop; after "
+        "10 minutes you get the off-hook tone.");
+    off = appendf(buf, cap, off, "</div><div><h3>Telephone time</h3>");
+    for (size_t i = 0; i < n; i++)
+        if (strcmp(entries[i].default_code, "863") == 0) off = append_guide_row(buf, cap, off, entries[i].code, entries[i].desc, 0);
+    off = append_hint(buf, cap, off,
+        "Like the old telephone time service: a voice tells the time every 10 seconds, then a beep.",
+        "The same stopping rules: any key or hanging up, and the off-hook tone after 10 minutes.");
+    off = appendf(buf, cap, off, "</div><div><h3>Voice pack</h3>");
+    if (st.pack == WEATHER_PACK_INSTALLING) {
+        off = appendf(buf, cap, off,
+            "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>downloading: "
+            "<span id=\"wxprog2\">starting</span></span></div>"
+            "<progress id=\"wxbar2\" max=\"100\" value=\"0\" style=\"width:100%%\"></progress>"
+            "<script>setTimeout(wxPoll,1000);</script>");
+    } else {
+        bool ok = st.pack == WEATHER_PACK_READY && !st.pack_no_clock;
+        off = appendf(buf, cap, off,
+            "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>%s</span></div>",
+            ok ? "installed" : (st.pack == WEATHER_PACK_READY ? "installed, but an older one without the clock words" : "not installed"));
+        off = append_hint(buf, cap, off,
+            "The clock speaks the time from the same voice pack as the weather report (about 1 MB, downloaded once "
+            "from the project's GitHub). Without it you hear only the ticks and tones.", NULL);
+        const char *block = weather_pack_blocker();
+        if (!ok && block) off = appendf(buf, cap, off, "<p class=\"hint\"><b>%s</b></p>", block);
+        else if (!ok && s_viewer_signed_in)
+            off = appendf(buf, cap, off,
+                "<form method=\"POST\" action=\"/weather\" class=\"settings-form\"><input type=\"hidden\" name=\"to\" value=\"timecalls\">"
+                "<div class=\"toolbar sub\"><button type=\"submit\" name=\"action\" value=\"install\" class=\"primary\">%s</button></div></form>",
+                st.pack == WEATHER_PACK_READY ? "Update voice pack" : "Download voice pack");
+        if (st.pack_msg[0] && strncmp(st.pack_msg, "Failed", 6) == 0) {
+            char em[sizeof(st.pack_msg) * 6];
+            html_escape(st.pack_msg, em, sizeof(em));
+            off = appendf(buf, cap, off, "<p class=\"hint\"><b>%s</b></p>", em);
+        }
+    }
+    return appendf(buf, cap, off, "</div></div></div>");
 }
 
 /* Timer (dial 846): what it asks, and what it says when it's up. */
@@ -8967,6 +9036,7 @@ static esp_err_t settings_page_handler(httpd_req_t *req)
     }
     else if (strcmp(tab, "clock") == 0) {
         off = append_timer_tab(buf, cap, off, entries, n);
+        off = append_time_card(buf, cap, off, entries, n);
         off = append_alarm_tab(buf, cap, off, entries, n);
         off = append_weather_card(buf, cap, off);
     }
@@ -15671,6 +15741,7 @@ esp_err_t webui_start(void)
         { .uri = "/api/busy",               .method = HTTP_GET,  .handler = busy_status_handler },
         { .uri = "/tts_regen_cancel",       .method = HTTP_POST, .handler = tts_regen_cancel_handler },
         { .uri = "/flashbench",             .method = HTTP_POST, .handler = flashbench_handler },
+        { .uri = "/storage_format",         .method = HTTP_POST, .handler = storage_format_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },

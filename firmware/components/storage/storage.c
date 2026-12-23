@@ -176,6 +176,15 @@ static size_t dir_used_bytes(const char *mount)
 size_t storage_used_bytes_internal(void) { return dir_used_bytes(MOUNT_POINT); }
 size_t storage_cap_bytes_internal(void) { return s_cap; }
 
+static volatile uint32_t s_generation;
+
+esp_err_t storage_format_internal(void)
+{
+    esp_err_t e = esp_spiffs_format("storage");
+    s_generation++;
+    return e;
+}
+
 esp_err_t storage_gc(size_t bytes)
 {
     size_t total = 0, used = 0;

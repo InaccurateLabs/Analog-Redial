@@ -641,8 +641,10 @@ details.card.dg > :last-child { margin-bottom: 16px; }
 .side-group { margin: 0 0 14px; }
 .side-head { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px 10px; }
 .side-link { display: block; padding: 6px 10px; border-radius: 8px; text-decoration: none; color: var(--text); font-size: 14px; border: 1px solid transparent; }
+/* a:visited (above) is more specific than .side-link: without these, every visited page turns orange. */
+.side-link:visited { color: var(--text); }
 .side-link:hover { background: var(--panel2); }
-.side-link.active { background: var(--accent-bg); border-color: var(--border); color: var(--accent); font-weight: 600; }
+.side-link.active, .side-link.active:visited { background: var(--accent-bg); border-color: var(--border); color: var(--accent); font-weight: 600; }
 button.linkbtn { background: none; border: none; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
 button.linkbtn:hover { color: var(--accent); }
 /* Beside the sidebar, two cards a row at most: three left each one too narrow. */
