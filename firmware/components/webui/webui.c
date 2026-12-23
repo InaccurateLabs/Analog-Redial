@@ -2897,11 +2897,19 @@ static esp_err_t storage_backup_handler(httpd_req_t *req)
 }
 
 /* POST /storage_restore -- the body is a backup file (storage.h). Every phone must be idle: it writes flash. */
+/* Storage jobs (restore, format, flash timing) wait for a quiet phone. A line left off hook and sounding its
+ * off-hook tone (a bench line, or a handset someone forgot) is not a call, so it doesn't count. */
+static bool storage_line_busy(int l)
+{
+    tel_state_t st = telephony_state(l);
+    return st != TEL_IDLE && st != TEL_OFFHOOK_ALERT;
+}
+
 static esp_err_t storage_restore_handler(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/plain");
     for (int l = 0; l < AUDIO_NUM_LINES; l++)
-        if (telephony_state(l) != TEL_IDLE) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
+        if (storage_line_busy(l)) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
     storage_restore_t *r = malloc(sizeof(*r));
     uint8_t *buf = malloc(2048);
     if (!r || !buf) { free(r); free(buf); return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory"); }
@@ -2936,7 +2944,7 @@ static esp_err_t storage_format_handler(httpd_req_t *req)
     char line[96];
     httpd_resp_set_type(req, "text/plain");
     for (int l = 0; l < AUDIO_NUM_LINES; l++)
-        if (telephony_state(l) != TEL_IDLE) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
+        if (storage_line_busy(l)) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
     int64_t t0 = esp_timer_get_time();
     esp_err_t e = storage_format_internal();
     snprintf(line, sizeof(line), "storage format: %s in %.1f s\n", esp_err_to_name(e), (esp_timer_get_time() - t0) / 1e6);
@@ -2951,7 +2959,7 @@ static esp_err_t flashbench_handler(httpd_req_t *req)
 {
     char line[180];
     bool idle = true;
-    for (int l = 0; l < AUDIO_NUM_LINES; l++) if (telephony_state(l) != TEL_IDLE) idle = false;
+    for (int l = 0; l < AUDIO_NUM_LINES; l++) if (storage_line_busy(l)) idle = false;
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     if (!idle || network_call_up()) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
