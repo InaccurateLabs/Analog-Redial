@@ -28,6 +28,7 @@
 #include "sdcard.h"
 #include "idle_power.h"
 #include "homecall.h"
+#include "localcall.h"
 #include "voip_prov.h"
 #include "weather.h"
 #include "autoupdate.h"
@@ -309,6 +310,7 @@ void app_main(void)
     prompts_init();   /* after storage: the prompt texts are a file there */
     phrases_init();   /* after storage and the dial plan (telephony_start): texts in files, codes in the dial plan */
     hunt_init();
+    localcall_init(); /* its dial codes join the dial plan like the phrase lists' */
     hunt_set_ring_handler(telephony_ring_clip);
     if (board_hw_config_get().has_microsd) {
         /* microSD configured (line 2 traded for the SD card, board.h): mount

@@ -20,6 +20,7 @@
 #include "rtp.h"
 #include "voip_prov.h"
 #include "homecall.h"
+#include "localcall.h"
 #include "autoupdate.h"
 #include "bt_companion.h"
 #include "bt401.h"
@@ -5047,6 +5048,85 @@ static esp_err_t home_refresh_handler(httpd_req_t *req)
     return redirect_to(req, "/settings?tab=voip#homepeers");
 }
 
+/* ---- local call targets (localcall.h): a dial code that calls an address on this network ---- */
+static char s_lc_msg[140];
+static bool s_lc_ok;
+
+static int append_local_targets_card(char *buf, size_t cap, int off)
+{
+    off = appendf(buf, cap, off,
+        "<div class=\"card wide\"><h2 id=\"localcall\">Local call targets</h2>"
+        "<p class=\"hint\">A dial code that calls an address on your own network: no VoIP server, nothing leaves the "
+        "house. For a voice assistant running on a home server (the AI phone), a local Asterisk, or any SIP phone. "
+        "Give each target the server's address (an IP address such as 192.168.1.20, or a name such as "
+        "server.local), the extension to ask for, and the dial code that reaches it (digits, not starting with 9 or "
+        "555). Calls work like any other VoIP call: a rotary dial or keypad works during them. The line needs a "
+        "board-to-board number above (boards pick one themselves).</p>"
+        "<form method=\"POST\" action=\"/localcall_set\" class=\"settings-form\">"
+        "<table><tr><th>Name</th><th>Address</th><th>Port</th><th>Extension</th><th>Dial code</th></tr>");
+    for (int i = 0; i < LOCALCALL_MAX; i++) {
+        localcall_target_t t = {0};
+        localcall_get(i, &t);
+        char n[20 * 6], h[40 * 6], u[16 * 6], c[12 * 6];
+        html_escape(t.name, n, sizeof(n));
+        html_escape(t.host, h, sizeof(h));
+        html_escape(t.user, u, sizeof(u));
+        html_escape(t.code, c, sizeof(c));
+        char port[8] = "";
+        if (t.port && t.port != LOCALCALL_PORT_DEFAULT) snprintf(port, sizeof(port), "%u", (unsigned)t.port);
+        off = appendf(buf, cap, off,
+            "<tr><td><input name=\"n%d\" value=\"%s\" maxlength=\"19\" size=\"12\" placeholder=\"Assistant\"></td>"
+            "<td><input name=\"h%d\" value=\"%s\" maxlength=\"39\" size=\"20\" placeholder=\"192.168.1.20\"></td>"
+            "<td><input name=\"p%d\" value=\"%s\" maxlength=\"5\" size=\"5\" inputmode=\"numeric\" placeholder=\"5060\"></td>"
+            "<td><input name=\"u%d\" value=\"%s\" maxlength=\"15\" size=\"8\" placeholder=\"4000\"></td>"
+            "<td><input name=\"c%d\" value=\"%s\" maxlength=\"10\" size=\"8\" inputmode=\"numeric\" placeholder=\"275\"></td></tr>",
+            i, n, i, h, i, port, i, u, i, c);
+    }
+    off = appendf(buf, cap, off,
+        "</table><div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>");
+    if (s_lc_msg[0]) off = append_prov_result(buf, cap, off, "localcallres", s_lc_ok, s_lc_msg);
+    return appendf(buf, cap, off, "</form></div>");
+}
+
+static void trim_in_place(char *s)
+{
+    char *a = s;
+    while (*a == ' ') a++;
+    size_t n = strlen(a);
+    while (n && a[n - 1] == ' ') a[--n] = 0;
+    if (a != s) memmove(s, a, n + 1);
+}
+
+/* POST /localcall_set -- n0..n3 name, h0.. address, p0.. port, u0.. extension, c0.. dial code. */
+static esp_err_t localcall_set_handler(httpd_req_t *req)
+{
+    char body[1024];
+    READ_FORM_OR_RETURN(req, body);
+    localcall_target_t t[LOCALCALL_MAX];
+    memset(t, 0, sizeof(t));
+    s_lc_msg[0] = 0;
+    for (int i = 0; i < LOCALCALL_MAX; i++) {
+        char key[4], port[8] = {0};
+        snprintf(key, sizeof(key), "n%d", i); form_field(body, key, t[i].name, sizeof(t[i].name));
+        snprintf(key, sizeof(key), "h%d", i); form_field(body, key, t[i].host, sizeof(t[i].host));
+        snprintf(key, sizeof(key), "p%d", i); form_field(body, key, port, sizeof(port));
+        snprintf(key, sizeof(key), "u%d", i); form_field(body, key, t[i].user, sizeof(t[i].user));
+        snprintf(key, sizeof(key), "c%d", i); form_field(body, key, t[i].code, sizeof(t[i].code));
+        trim_in_place(t[i].name); trim_in_place(t[i].host); trim_in_place(port);
+        trim_in_place(t[i].user); trim_in_place(t[i].code);
+        long pv = atol(port);
+        if (port[0] && (pv < 1 || pv > 65535 || strspn(port, "0123456789") != strlen(port))) {
+            snprintf(s_lc_msg, sizeof(s_lc_msg), "Row %d: the port must be a number from 1 to 65535", i + 1);
+            s_lc_ok = false;
+            return redirect_to(req, "/settings?tab=voip#localcall");
+        }
+        t[i].port = (uint16_t)pv;
+    }
+    s_lc_ok = localcall_set(t, LOCALCALL_MAX, s_lc_msg, sizeof(s_lc_msg)) == ESP_OK;
+    activity_log("Local call targets: %s", s_lc_msg);
+    return redirect_to(req, "/settings?tab=voip#localcall");
+}
+
 /* The last /voip_pt save's result, shown once on the Dialing mode card. */
 static char s_pt_msg[256];
 static bool s_pt_ok;
@@ -5150,6 +5230,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
         snprintf(srv_text, sizeof(srv_text), "%s", srv_esc);
     }
     off = append_home_calls_card(buf, cap, off);
+    off = append_local_targets_card(buf, cap, off);
 
     off = append_feature_bar(buf, cap, off, "VoIP server", voip_is_enabled(), "/voip_enable",
         "Calls through your own SIP server (Asterisk): each line becomes an extension there, "
@@ -15708,7 +15789,7 @@ esp_err_t webui_start(void)
      * ESP_ERR_HTTPD_HANDLERS_FULL). Leaving real headroom this time instead
      * of matching the count exactly. (Blown through again at 96 with 97
      * routes, losing the catch-all route -- each slot is only a few bytes.) */
-    config.max_uri_handlers = 168;
+    config.max_uri_handlers = 172;
     /* Default httpd task stack is 4 KB. Our page handlers stack a few
      * storage_entry_t[32]/dialplan_entry_info_t[40] arrays and then descend
      * into SPIFFS readdir -> esp_flash_read, which is itself stack-hungry;
@@ -15866,6 +15947,7 @@ esp_err_t webui_start(void)
         { .uri = "/api/storage_backup",     .method = HTTP_GET,  .handler = storage_backup_handler },
         { .uri = "/autoupdate_set",         .method = HTTP_POST, .handler = autoupdate_set_handler },
         { .uri = "/home_number",            .method = HTTP_POST, .handler = home_number_handler },
+        { .uri = "/localcall_set",          .method = HTTP_POST, .handler = localcall_set_handler },
         { .uri = "/home_refresh",           .method = HTTP_POST, .handler = home_refresh_handler },
         { .uri = "/api/prompt_requests",    .method = HTTP_GET,  .handler = prompt_requests_json_handler },
         { .uri = "/bt_enable_set",           .method = HTTP_POST, .handler = bt_enable_set_handler },

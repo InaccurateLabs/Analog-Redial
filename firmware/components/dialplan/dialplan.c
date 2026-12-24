@@ -753,6 +753,7 @@ static int extra_match(const char *buf, dialplan_extra_t *out)
 
 /* True if `code` equals or shares a prefix with a code another owner holds
  * (owner < 0: any owner). */
+static int s_clash_owner;      /* which owner the last extra_conflicts_which() hit belonged to */
 static bool extra_conflicts_which(const char *code, int owner, bool exact, char *other, size_t other_len)
 {
     bool hit = false;
@@ -763,6 +764,7 @@ static bool extra_conflicts_which(const char *code, int owner, bool exact, char 
         size_t el = strlen(s_extra[i].e.code);
         if (exact ? strcmp(s_extra[i].e.code, code) == 0 : strncmp(s_extra[i].e.code, code, cl < el ? cl : el) == 0) {
             hit = true;
+            s_clash_owner = s_extra[i].owner;
             if (other) snprintf(other, other_len, "%s", s_extra[i].e.code);
         }
     }
@@ -972,7 +974,8 @@ dialplan_action_t dialplan_timeout(dialplan_collector_t *c, int line)
 static dialplan_group_t group_for(dialplan_action_kind_t k)
 {
     switch (k) {
-    case ACT_CALL_LINE:       return DIALPLAN_GROUP_CALLS;
+    case ACT_CALL_LINE:
+    case ACT_LOCAL_CALL:      return DIALPLAN_GROUP_CALLS;
     case ACT_PI_DIGITS:
     case ACT_TIMER:
     case ACT_ALARM:
@@ -1180,7 +1183,9 @@ const char *dialplan_code_problem(const char *code, int owner)
     }
     char oc[16];
     if (extra_conflicts_which(code, owner, true, oc, sizeof(oc)))
-        return why_clash(code, owner == DIALPLAN_OWNER_HUNT ? "the phrase list code" : "the scavenger hunt number", oc, "");
+        return why_clash(code, s_clash_owner == DIALPLAN_OWNER_PHRASES ? "the phrase list code"
+                               : s_clash_owner == DIALPLAN_OWNER_HUNT ? "the scavenger hunt number"
+                                                                      : "the local call target's code", oc, "");
     portENTER_CRITICAL(&s_home_lock);
     bool own = false;
     char ownnum[DIALPLAN_HOME_NUM_MAX] = "";

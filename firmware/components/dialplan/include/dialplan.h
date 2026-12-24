@@ -44,6 +44,7 @@ typedef enum {
     ACT_HUNT,           /* arg = scavenger-hunt clue index (hunt.h) */
     ACT_WIFI_METER,     /* dial 744 (SIG): beeps whose pitch follows the Wi-Fi signal, until hang-up */
     ACT_CLOCK,          /* arg 0: dial 6478 (NIST), the WWV-style time; arg 1: dial 863 (TOD), the telephone clock (timeclock.h) */
+    ACT_LOCAL_CALL,     /* arg = local call target (localcall.h): a direct SIP call to an address on this network */
 } dialplan_action_kind_t;
 
 typedef enum {
@@ -313,7 +314,8 @@ size_t    dialplan_list_clip_entries(dialplan_clip_entry_t *out, size_t max);
  * start clue can take over 0 (the operator) while the hunt is on. */
 #define DIALPLAN_OWNER_PHRASES 0
 #define DIALPLAN_OWNER_HUNT    1
-#define DIALPLAN_OWNERS        2
+#define DIALPLAN_OWNER_LOCALCALL 2
+#define DIALPLAN_OWNERS        3
 #define DIALPLAN_EXTRA_MAX     48
 
 typedef struct {

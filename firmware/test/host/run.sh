@@ -68,3 +68,8 @@ TC="$HERE/../../components/timeclock"
 cp "$TC/clk_sched.c" "$TC/include/clk_sched.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_clk_sched.c clk_sched.c -o run_test_clk_sched
 ./run_test_clk_sched
+LC="$HERE/../../components/localcall"
+cp "$LC/localcall_check.c" "$LC/include/localcall.h" "$OUT/"
+cp -r "$HERE/shim_localcall" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -Ishim_localcall -I. test_localcall.c localcall_check.c -o run_test_localcall
+./run_test_localcall

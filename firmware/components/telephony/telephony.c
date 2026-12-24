@@ -1,5 +1,6 @@
 #include "weather.h"
 #include "timeclock.h"
+#include "localcall.h"
 #include "phrases.h"
 #include "hunt.h"
 #include "wifi.h"
@@ -756,6 +757,7 @@ static bool action_needs_coin(const dialplan_action_t *a, const char *dialed)
         case ACT_VOIP_DIAL:
         case ACT_BT_DIAL:
         case ACT_HOME_CALL:
+        case ACT_LOCAL_CALL:
             return true;
         default:
             return !payphone_code_free(dialed);
@@ -765,7 +767,7 @@ static bool action_needs_coin(const dialplan_action_t *a, const char *dialed)
 static bool action_is_call(const dialplan_action_t *a)
 {
     return a->kind == ACT_CALL_LINE || a->kind == ACT_VOIP_DIAL ||
-           a->kind == ACT_BT_DIAL || a->kind == ACT_HOME_CALL;
+           a->kind == ACT_BT_DIAL || a->kind == ACT_HOME_CALL || a->kind == ACT_LOCAL_CALL;
 }
 
 static void clip_done_cb(int line, void *ctx);
@@ -2460,6 +2462,30 @@ static void handle_action(int line, const dialplan_action_t *a)
                                  : !homecall_number(line)[0]
                                  ? "Line %d: can't call %s: give this line a board-to-board number first"
                                  : "Line %d: can't call %s right now", line, a->number);
+                play_persistent(line, TONE_REORDER, TEL_REORDER);
+            }
+            break;
+        }
+
+        case ACT_LOCAL_CALL: {
+            /* A target from Settings -> VOIP -> Local call targets (localcall.h): a direct SIP call to an address
+             * on this network, then the same path as any VoIP call. */
+            localcall_target_t t;
+            char ip[16];
+            esp_err_t r = localcall_get(a->arg, &t) ? localcall_resolve(a->arg, ip, sizeof(ip)) : ESP_ERR_NOT_FOUND;
+            if (r == ESP_OK) r = voip_dial_target(line, ip, t.port, t.user);
+            if (r == ESP_OK) {
+                strncpy(s_line[line].last_number, t.user, sizeof(s_line[line].last_number) - 1);
+                voip_progress_start(line);
+                s_line[line].state = TEL_RINGBACK;
+                s_line[line].peer = PEER_VOIP;
+                activity_log("Line %d: calling %s (%s:%u), local call target", line, t.name[0] ? t.name : t.user, ip,
+                             (unsigned)t.port);
+            } else {
+                ESP_LOGW(TAG, "line %d: local call target %d -> %s (reorder)", line, a->arg, esp_err_to_name(r));
+                activity_log(r == ESP_ERR_NOT_FOUND ? "Line %d: can't find that local call target on the network"
+                             : !homecall_number(line)[0] ? "Line %d: give this line a board-to-board number first"
+                             : "Line %d: can't call that target right now", line);
                 play_persistent(line, TONE_REORDER, TEL_REORDER);
             }
             break;

@@ -2252,7 +2252,7 @@ int voip_last_cause(int line)
     return (line >= 0 && line < NLINES) ? s_l[line].last_cause : 0;
 }
 
-static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
+static esp_err_t dial_local_locked(int line, const char *ip, uint16_t port, const char *number)
 {
     if (line < 0 || line >= NLINES || !ip || !number) return ESP_ERR_INVALID_ARG;
     if (s_sock < 0) return ESP_ERR_INVALID_STATE;
@@ -2260,10 +2260,11 @@ static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
     if (L->state != CALL_IDLE || !L->home[0]) return ESP_ERR_INVALID_STATE;
     memset(&L->dest, 0, sizeof(L->dest));
     L->dest.sin_family = AF_INET;
-    L->dest.sin_port = htons(SIP_PORT);
+    L->dest.sin_port = htons(port ? port : SIP_PORT);
     L->dest.sin_addr.s_addr = inet_addr(ip);
     L->local_call = true;
-    snprintf(L->dial_uri, sizeof(L->dial_uri), "sip:%s@%s", number, ip);
+    if (!port || port == SIP_PORT) snprintf(L->dial_uri, sizeof(L->dial_uri), "sip:%s@%s", number, ip);
+    else snprintf(L->dial_uri, sizeof(L->dial_uri), "sip:%s@%s:%u", number, ip, (unsigned)port);
     strncpy(L->remote_uri, L->dial_uri, sizeof(L->remote_uri) - 1);
     rand_hex(L->call_id, sizeof(L->call_id));
     rand_hex(L->from_tag, sizeof(L->from_tag));
@@ -2283,7 +2284,15 @@ static esp_err_t dial_local_locked(int line, const char *ip, const char *number)
 esp_err_t voip_dial_local(int line, const char *ip, const char *number)
 {
     lock();
-    esp_err_t r = dial_local_locked(line, ip, number);
+    esp_err_t r = dial_local_locked(line, ip, SIP_PORT, number);
+    unlock();
+    return r;
+}
+
+esp_err_t voip_dial_target(int line, const char *ip, uint16_t port, const char *user)
+{
+    lock();
+    esp_err_t r = dial_local_locked(line, ip, port, user);
     unlock();
     return r;
 }

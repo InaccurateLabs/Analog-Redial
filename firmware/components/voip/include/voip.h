@@ -125,6 +125,9 @@ esp_err_t     voip_pt_set_fallback(bool on);
 /* Home-network calls (see voip.c's header comment): call another board's
  * home number at its address, no server involved. */
 esp_err_t voip_dial_local(int line, const char *ip, const char *number);
+/* The same, to any SIP address on this network: a server or a phone that answers an INVITE without registration
+ * (localcall.h). `port` 0 = 5060; `user` is the extension asked for. Needs a home number on the line, like voip_dial_local(). */
+esp_err_t voip_dial_target(int line, const char *ip, uint16_t port, const char *user);
 /* The number this line answers to on the home network ("" = none). Set by
  * the homecall component; starts the SIP task if it wasn't running. */
 void      voip_set_home_number(int line, const char *number);
