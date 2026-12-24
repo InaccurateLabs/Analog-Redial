@@ -253,3 +253,13 @@ What it would take:
   choice saved with the text in NVS.
 - Voices that are not Kokoro's own (for example a BART-style station voice) need a different engine (voice cloning or a
   fine-tuned Piper model); only add one if the recordings it comes from are ones we may use and share.
+
+## Local AI phone (2026-12-24)
+
+A dial code (suggested 275, "ASK") that talks to a voice assistant running on the home server: speech to text,
+a local Ollama model, and Kokoro to speak, with no paid API. The model sits behind a SIP extension on Asterisk
+(AudioSocket to a small agent); the board needs no change to reach it (`555` + extension), and a later "call a SIP
+address directly" code would keep the audio on the LAN. Home Assistant (Ollama, Assist, Voice over IP) is an
+alternative and a later tool for house control. Plan, options, latency numbers and phases:
+[LOCAL_AI_PHONE.md](LOCAL_AI_PHONE.md).
+
