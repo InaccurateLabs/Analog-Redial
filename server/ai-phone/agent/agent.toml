@@ -1,0 +1,14 @@
+# AI phone agent settings. Everything here is on the same machine (loopback).
+[services]
+ollama = "http://127.0.0.1:11434"
+stt = "http://127.0.0.1:8190"
+stt_model = "Systran/faster-whisper-base.en"     # small.en is a bit more accurate and ~0.5 s slower
+models_dir = "models"                             # Kokoro: kokoro-v1.0.onnx and voices-v1.0.bin
+personas_dir = "personas"
+
+[home_assistant]
+url = "http://127.0.0.1:8123"
+# A long-lived access token (Home Assistant: your profile > Security > Long-lived access tokens) saved in a file
+# readable only by you. Leave empty to switch house control off.
+token_file = ""
+agent_id = "conversation.home_assistant"           # its built-in commands; no model involved

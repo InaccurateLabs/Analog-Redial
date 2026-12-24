@@ -1,12 +1,10 @@
 # Local AI phone: dial a code, talk to a model that runs at home
 
-Status (2026-12-24): decided, and partly installed. The language model (Ollama), speech-to-text and text-to-speech
-services run on the home server and are measured; the agent, the Asterisk extension, the Home Assistant link and the
-board's local call targets are not built. How it works, how to run it and the measured speeds:
-[server/ai-phone/README.md](../server/ai-phone/README.md). Wanted: a dial code that connects the phone to a
-voice assistant running on a home server, with no paid API. Inspired by
-[The Party Line](https://github.com/zachurban/The-Party-Line) (a rotary phone that calls AI characters
-through OpenAI's Realtime API; its Intel NUC "backup design" does the same fully offline).
+Status (2026-12-24, later): built and tested end to end with a simulated phone: Ollama, speech to text, the agent
+(a container, one persona per extension, interruptible, Home Assistant house control behind a token), the Asterisk
+files, and the board's "local call targets" setting (built, not yet loaded on a board). Asterisk's one-time install
+needs root and hasn't been done. About 2 s from the end of speech to the first reply audio. How it works, how to run
+it, the measurements and what's left: [server/ai-phone/README.md](../server/ai-phone/README.md).
 
 ## Decisions (2026-12-24)
 

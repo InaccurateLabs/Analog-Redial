@@ -1,0 +1,13 @@
+# Runs the AI phone agent next to Ollama and the speech-to-text container. Host networking: it reaches those on
+# 127.0.0.1 and listens on 127.0.0.1:9100+ for Asterisk (loopback only: nothing on the network can talk to it).
+services:
+  agent:
+    build: .
+    container_name: ai-phone-agent
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./agent.toml:/app/agent.toml:ro
+      - ./personas:/app/personas:ro
+      - ./models:/app/models:ro          # kokoro-v1.0.onnx and voices-v1.0.bin
+      - ./secrets:/secrets:ro            # optional: the Home Assistant token (agent.toml token_file = "/secrets/ha_token")

@@ -1,0 +1,11 @@
+name = "Assistant"
+port = 9100                        # Asterisk extension 4000 sends its calls here
+voice = "af_sarah"
+model = "qwen3:8b"
+house_control = true               # only does anything when Home Assistant is set up (agent.toml)
+greeting = "Hello, this is the assistant. How can I help?"
+max_minutes = 10
+prompt = """
+You are a friendly, knowledgeable voice assistant reached by telephone. Be warm and direct. If you don't know \
+something, say so instead of guessing.
+"""

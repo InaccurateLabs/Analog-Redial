@@ -3,48 +3,52 @@
 Dial a code on an Analog Redial phone and talk to a language model that runs on your own server: no cloud, no
 API credits, and the call never leaves your network. Plan and reasoning: [archive/LOCAL_AI_PHONE.md](../../archive/LOCAL_AI_PHONE.md).
 
-**Status (2026-12-24).** The language model, speech-to-text and text-to-speech services are installed and measured.
-The agent that ties them to a phone call, the Asterisk extension that feeds it, the board's "local call target"
-setting and the Home Assistant link are **not built yet** (see [What's left](#whats-left)).
+**Status (2026-12-24).** Built and tested end to end with a simulated phone: the models and speech services, the
+agent (running as a container), the Asterisk files, and the board's new "local call targets" setting. **Not yet
+tried on a real phone:** Asterisk needs its one-time install (needs root), and the new firmware hasn't been loaded
+on a board. Home Assistant's house control is written and tested against a fake server, and waits for an access token.
 
 ## How a call works
 
 ```
- analog phone ─ Analog Redial board ──SIP/RTP (G.711, LAN only)──► Asterisk on the home server
-                                                                        │ AudioSocket (8 kHz audio + key presses)
-                                                                        ▼
-                                                                   the agent (to be written)
+ analog phone ─ Analog Redial board ──SIP/RTP (G.711, LAN only)──► Asterisk on the home server (extension 4000)
+   dial code 275                                                        │ AudioSocket (8 kHz audio + key presses)
+   "local call target"                                                  ▼
+                                                                   the agent (a container, port 9100)
    speech to text ◄── what you said ──┤                                │
-   (faster-whisper)                   │   language model (Ollama) ◄────┤  one persona per extension
-                                      │        │                       │  (system prompt, voice)
-   text to speech  ◄── what to say ───┘        └─ asks Home Assistant ─┘  for house commands (optional)
-   (Kokoro)
+   (faster-whisper)                   │    language model (Ollama) ◄───┤  one persona per extension
+                                      │         │                      │  (system prompt, voice, model)
+   text to speech  ◄── what to say ───┘         └─ house commands ─────┘  to Home Assistant (optional)
+   (Kokoro, in the agent)
 ```
 
-Per turn: the agent listens until you stop talking, turns the audio into text, gives the text to the model with the
-persona's instructions, and speaks the reply sentence by sentence as the model writes it, so the first sentence plays
-while the rest is still being written. If you start talking while it speaks, it stops and listens. `#` ends the
-call. The board needs nothing special: to it, the agent is just a phone number.
+Per turn: the agent listens until you stop talking (0.7 s of quiet), turns the audio into text, gives the text to the
+model with the persona's instructions, and speaks the reply sentence by sentence as the model writes it, so the first
+sentence plays while the rest is still being written. If you start talking while it speaks, it stops after about
+0.4 s and listens. `#` hangs up, `*` starts the conversation over, ten minutes ends the call, and a second caller
+while one call is going hears "I'm on another call right now". The board needs nothing special: to it, the agent is
+a phone number it calls directly.
 
-**Chatbot or commands?** Both, decided by the persona. Most personas only chat (the text goes to the model).
-A persona with house control on first passes the text to Home Assistant, which matches "turn off the kitchen light"
-to your devices and answers; anything else goes to the model. Only Home Assistant knows your devices, so house
-control exists only where Home Assistant is set up.
+**Chatbot or commands?** Both, decided by the persona. Most personas only chat (the text goes to the model). A
+persona with `house_control = true` first passes the text to Home Assistant's own conversation engine, which matches
+"turn off the kitchen light" to your devices, acts and answers; anything it doesn't understand goes to the model.
+Only Home Assistant knows your devices, so house control exists only where Home Assistant is set up and the agent has a
+token. Mabel, for instance, has it off.
 
 ## What runs where
 
-All on the home server, in Docker, each service reachable from that machine only (loopback), following the
-server's `~/docker/<project>/` layout.
+All on the home server, in Docker, each service reachable from that machine only (loopback), following the server's
+`~/docker/<project>/` layout.
 
 | Service | Folder (on the server) | Address | Notes |
 |---|---|---|---|
-| Ollama (language models) | `~/docker/ollama/` | `127.0.0.1:11434` | Uses the GPU, shared with other services; one model loaded, one request at a time |
+| Ollama (language models) | `~/docker/ollama/` | `127.0.0.1:11434` | GPU, shared with other services; one model loaded, one request at a time |
 | Speech to text | `~/docker/ai-phone/stt/` | `127.0.0.1:8190` | faster-whisper on the CPU, OpenAI-style `/v1/audio/transcriptions` |
-| Text to speech | the provisioner's `redial-tts` service | `127.0.0.1:8078` | Kokoro `af_sarah`; `POST /synthesize {"text": ...}` returns an 8 kHz phone WAV |
-| Asterisk | the server's own install | UDP 5060 | The call's front door; the AI extensions are not added yet |
-| The agent | `~/docker/ai-phone/agent/` | `127.0.0.1:9000+` | Not written yet |
+| The agent | `~/docker/ai-phone/agent/` | `127.0.0.1:9100` (Assistant), `9101` (Mabel) | Kokoro text to speech runs inside it, on the CPU |
+| Asterisk | the server's own install | UDP 5060 | Receives the board's call and hands it to the agent ([install](#asterisk-one-time-needs-root)) |
 
-The compose files are in this folder (`ollama/`, `stt/`); copy each to `~/docker/<name>/` and run `docker compose up -d`.
+The compose files are in this folder (`ollama/`, `stt/`, `agent/`); copy each to `~/docker/<name>/` and run
+`docker compose up -d` (the agent: `docker compose up -d --build`).
 
 ## Set it up
 
@@ -57,24 +61,95 @@ cd ~/docker/ollama && docker compose up -d && ./pull-models.sh      # the models
 mkdir -p ~/docker/ai-phone/stt/hf-cache && cp server/ai-phone/stt/docker-compose.yml ~/docker/ai-phone/stt/
 cd ~/docker/ai-phone/stt && docker compose up -d
 for m in base.en small.en; do curl -X POST http://127.0.0.1:8190/v1/models/Systran/faster-whisper-$m; done
+
+mkdir -p ~/docker/ai-phone/agent/models ~/docker/ai-phone/agent/secrets && cp -r server/ai-phone/agent/* ~/docker/ai-phone/agent/
+cp kokoro-v1.0.onnx voices-v1.0.bin ~/docker/ai-phone/agent/models/   # Kokoro's model files (see firmware/bringup/gen_prompt.py)
+cd ~/docker/ai-phone/agent && docker compose up -d --build
 ```
 
 Create `hf-cache` yourself, as the user that runs Docker: if Docker creates it, it belongs to root and the model
-download fails with a server error. Ports 8000 and 8001 were already in use on this server, hence 8190.
+download fails with a server error. Ports 8000, 8001 and 9000 were already in use on this server, hence 8190 and 9100.
 
 **Keeping it up to date:**
 
 ```sh
 cd ~/docker/ollama && docker compose pull && docker compose up -d        # Ollama itself
-docker exec ollama ollama pull qwen3:4b-instruct                           # a model, to its newest version
+docker exec ollama ollama pull qwen3:8b                                    # a model, to its newest version
 cd ~/docker/ai-phone/stt && docker compose pull && docker compose up -d   # speech to text
-docker exec ollama ollama list                                             # what's installed
+cd ~/docker/ai-phone/agent && docker compose up -d --build                 # the agent, after changing its code or personas
+docker logs -f ai-phone-agent                                              # what it is doing (no transcripts)
 ```
+
+## Personas
+
+A persona is a TOML file in `agent/personas/`: a system prompt, a voice, a model, and a few limits. Each one has its
+own port, and its own Asterisk extension sends calls there, so the extension dialed decides who answers. Shipped:
+**Assistant** (port 9100, extension 4000, house control on) and **Mabel**, a 1925 switchboard operator (port 9101,
+extension 4001, house control off). Edit a file and `docker compose up -d --build` to change it.
+
+```toml
+name = "Mabel"
+port = 9101               # the AudioSocket port Asterisk sends this extension's calls to
+voice = "bf_emma"         # any Kokoro voice: af_*, am_*, bf_*, bm_*
+model = "qwen3:8b"
+house_control = false
+greeting = "Number, please?"
+max_minutes = 10
+endpoint_ms = 800         # how long a pause means "your turn" (default 700)
+prompt = """You are Mabel, a switchboard operator in 1925. ..."""
+```
+
+The agent adds the telephone rules to every prompt (short spoken answers, no lists or markdown, say it again if you
+didn't understand). To add a persona: a new file, a new port, and a new extension in the Asterisk file.
+
+## Asterisk (one time, needs root)
+
+Asterisk 22 on this server already has the AudioSocket modules. `asterisk/install.sh` adds a LAN-only endpoint
+(recognized by the boards' address, G.711 u-law only) and one extension per persona, as two separate files with one
+`#include` line in each of `pjsip.conf` and `extensions.conf` (it keeps `.bak` copies and `--remove` undoes it):
+
+```sh
+sudo server/ai-phone/asterisk/install.sh 192.168.1.0/24      # the address or subnet your boards are on
+```
+
+It prints the existing address-matched endpoints first so you can check nothing overlaps. It has been checked for
+syntax only; it hasn't been run. To change a persona's extension or port, edit `ai-phone-extensions.conf` here and
+run the installer again.
+
+## On the board: local call targets
+
+New firmware (Settings → VOIP → **Local call targets**): up to four rows, each a name, the server's address (an IP
+address, or a name such as `server.local`), a port (default 5060), the extension to ask for, and a dial code.
+Suggested: address of this server, extension `4000`, dial code `275` ("ASK" on the keypad); and `4001` / `276` for Mabel.
+Dialing the code places a direct call, with no registration and no VoIP server, like a board-to-board call, and a
+rotary dial or keypad works during it (digits reach the agent as key presses: `#` hangs up). The line needs a
+board-to-board number (boards choose one themselves). The codes can't start with 9 or 555 and can't clash with other
+codes; the page says what clashes. The calls count as calls for the payphone coin rule.
+
+Until the new firmware is on a board, one board can be pointed at this server's Asterisk in its SIP server setting for
+a first test, which only needs the endpoint's address match to include that board.
+
+## Home Assistant
+
+House control: the agent sends the caller's words to Home Assistant's conversation API, which understands commands
+for the devices you have exposed to Assist. The agent needs a **long-lived access token**: Home Assistant → your
+profile (bottom left) → Security → Long-lived access tokens → Create. Save it where only you can read it, then point
+`token_file` in `agent.toml` at it:
+
+```sh
+install -m 600 /dev/null ~/docker/ai-phone/agent/secrets/ha_token && nano ~/docker/ai-phone/agent/secrets/ha_token
+# in agent.toml:  token_file = "/secrets/ha_token"      then: docker compose up -d --build
+```
+
+The token never goes in this repository. With no token, house control is simply off. (Separately, Home Assistant can
+use the same Ollama server for its own Assist chat: Settings → Devices & services → Ollama → Add conversation agent.
+Set **Keep alive** to 300 seconds there: its default is to keep the model in GPU memory forever. Context window 4096,
+"Think before responding" off.)
 
 ## Sharing the GPU
 
-Ollama has no priority setting, and the GPU shares its time between programs rather than ranking them. So the
-model is kept small and short-lived, set in `ollama/docker-compose.yml`:
+Ollama has no priority setting, and the GPU shares its time between programs rather than ranking them. So the model
+is kept small and short-lived, set in `ollama/docker-compose.yml`:
 
 | Setting | Value | Why |
 |---|---|---|
@@ -83,14 +158,28 @@ model is kept small and short-lived, set in `ollama/docker-compose.yml`:
 | `OLLAMA_CONTEXT_LENGTH` | 4096 | a phone conversation is short; a long context costs GPU memory |
 | `OLLAMA_KEEP_ALIVE` | 5m | the model leaves the GPU 5 minutes after the last call |
 
-The first call after the model has left takes longer to answer (see below): the agent starts loading it when the
-call connects and plays a greeting meanwhile. Speech to text and text to speech run on the CPU, which has room.
-If another service is busy on the GPU during a call, the replies are slower; it shouldn't slow that service.
+The agent starts loading the model as soon as a call connects and plays the greeting meanwhile, so only the very
+first question after a long idle can be slow (up to a few seconds more; the model loads from disk). Speech to text and
+text to speech run on the CPU, which has room. If another service is busy on the GPU during a call, the replies are
+slower; it shouldn't slow that service.
 
 ## How fast it is
 
-Measured on 2026-12-24 on the home server (12-core Ryzen, Quadro RTX 4000 8 GB shared, nothing else heavy running),
-with `bench/llm_bench.py` (four short questions after a cold start) and 4096 tokens of context.
+Measured 2026-12-24 on the home server (12-core Ryzen, Quadro RTX 4000 8 GB shared) with `agent/tools/call_sim.py`,
+a stand-in for Asterisk that speaks to the agent and times the reply. Six questions in one call, `qwen3:8b`, warm
+(the numbers are from the end of the caller's speech to the first audio of the reply):
+
+| | Time |
+|---|---|
+| Fastest / slowest | 1.7 s / 2.9 s |
+| **Median** | **2.0 s** |
+| Parts, typical | wait for you to stop 0.7, speech to text 0.3-0.7, model's first sentence 0.2-0.6, voice's first sentence 0.5-1.0 |
+| Talking over the agent | it stops 0.36 s after the caller starts |
+| First question after the model was idle | up to about 4.6 s (it was still loading) |
+
+The test speech is clean synthetic speech sent straight to the agent; a real handset and phone line will be noisier,
+and real calls add the board's and Asterisk's small delays. Individual models (`bench/llm_bench.py`, cold start and
+four questions each, 4096 tokens of context):
 
 | Model | On the GPU | Speed | First sentence (median) | Load from unloaded |
 |---|---|---|---|---|
@@ -100,118 +189,45 @@ with `bench/llm_bench.py` (four short questions after a cold start) and 4096 tok
 | `llama3.1:8b` | 5.6 GB, 14% on the CPU | 46 tokens/s | 0.52 s | 5.0 s |
 | `qwen3:8b` | 6.0 GB, 18% on the CPU | 36 tokens/s | 0.50 s | 15.8 s |
 
-The first load of a model after it was downloaded took 29 s (the disk was busy with the other downloads), so
-"load from unloaded" is 1-30 s depending on whether the file is in the disk cache. Speech is about 4 tokens a
-second, so even the 8B model is far faster than needed: **the model is not the slow part of a call**.
+The first load of a model after it was downloaded took 29 s (the disk was busy), so "load from unloaded" is 1-30 s
+depending on whether the file is in the disk cache. Speech is about 4 tokens a second, so even the 8B models are far
+faster than needed: the model is not the slow part of a call.
 
-| Stage | Time | Measured with |
-|---|---|---|
-| Wait for you to stop talking | 0.6-0.7 s | typical for voice detection (not measured here) |
-| Speech to text | base.en 0.4-0.75 s, small.en 0.9-1.2 s | 4.5-6.6 s of clean synthetic phone-quality speech |
-| Model, first sentence | 0.1-0.5 s | `llm_bench.py` |
-| Text to speech, first sentence | 0.7-1.3 s for a 3-5 s sentence | the `redial-tts` service |
-| **Expected, end of speech to first audio** | **about 2-3.5 s** | the sum; not measured end to end |
+**Quality.** With the "Mabel" test persona all of `qwen3:4b-instruct`, `gemma3:4b`, `llama3.1:8b` and `qwen3:8b` stayed in
+character and short, for example "My stars, dear, I've never heard of a 'smartphone' before. Is it a kind of telephone
+that can do many things?" Facts were fine on easy questions. The personas use `qwen3:8b` (being tried; the 4B is
+about half a second faster and uses half the GPU memory: change `model` in a persona file). `qwen3:8b` fills most of
+the free GPU memory while loaded (6.7 GB of 8 GB with the other services); if Immich's machine learning starts
+failing during a call, use the 4B. `gemma3` can't call tools in Ollama, as far as I know. `bench/persona_test.py`
+reruns the comparison.
 
-That is within the 3-5 s limit, but not by a wide margin, and real handsets will be noisier than the test audio.
-Ways to shave it: a shorter first spoken chunk (split at the first comma), a shorter end-of-turn wait, text to
-speech on the GPU.
+## Testing without a phone
 
-**Quality.** With the "Mabel" test persona (1925 switchboard operator) all of `qwen3:4b-instruct`, `gemma3:4b` and
-`llama3.1:8b` stayed in character and short, for example "My stars, dear, I've never heard of a 'smartphone'
-before. Is it a kind of telephone that can do many things?" Facts were fine on easy questions. `qwen3:4b-instruct`
-is the fast choice (small, can call tools). **Being tried (2026-12-24): `qwen3:8b`** (thinking off), about half a second
-slower per reply and it fills most of the free GPU memory while loaded (6.7 GB of 8 GB used with the other
-services); if Immich's machine learning starts failing while it is loaded, go back to the 4B. `llama3.1:8b` is the
-other 8B option. `gemma3` can't call tools in Ollama, as far as I know, so it can't drive Home Assistant.
-`bench/persona_test.py` reruns the comparison.
-
-## Personas and dial codes
-
-A persona is a system prompt, a voice and a few limits. Each one is its own Asterisk extension (the board has a
-dial code for each), and the agent decides who it is by the extension's port. Planned examples: a general
-assistant (house control on), Mabel the switchboard operator (house control off, 1925 manner), a storyteller.
-Planned format, one small file each:
-
-```toml
-name = "Mabel"
-extension = 4001
-voice = "af_nicole"
-model = "qwen3:4b-instruct"
-house_control = false
-greeting = "Number, please?"
-prompt = "You are Mabel, a switchboard operator in 1925. ..."
+```sh
+python3 agent/tools/call_sim.py --port 9100 --script "wait|say:What is the capital of France?|wait|dtmf:#"
+python3 agent/tools/call_sim.py --port 9100 --script "wait|ask:Tell me a long story.|barge:3:Stop. What is two plus two?|dtmf:#"
+python3 -m unittest discover agent/tests        # the pure parts: voice detection, sentence splitting, framing, personas, Home Assistant
 ```
 
-## House control with Home Assistant
-
-Home Assistant on this server has no Ollama or voice settings yet. To try it:
-
-1. Settings → Devices & services → Add integration → **Ollama**. URL `http://127.0.0.1:11434` (Home Assistant runs on
-   the host network, so it reaches the loopback address). **Leave the API key empty**: that field is for an Ollama
-   server that requires authentication, and this one doesn't (it can't be reached from the network at all). It is not
-   an ollama.com account key.
-2. On the Ollama card, **Add conversation agent**: model `qwen3:8b` (or `qwen3:4b-instruct`). Set the context window
-   to **4096** (Home Assistant's default is larger, and it overrides Ollama's setting, which costs GPU memory and
-   pushes more of the 8B model onto the CPU), leave "think before responding" **off** (Qwen3 would otherwise write a
-   long reasoning passage first), and turn on its **Assist / device control** option.
-3. Settings → Voice assistants: add an assistant that uses that agent (no speech-to-text or text-to-speech for now:
-   typing is enough to test). Settings → Voice assistants → Expose: choose which devices it may control.
-4. Try it in the browser (the Assist button, top right): "turn on the porch light", "why is the sky blue?" The
-   first message after the model has been idle takes up to 16 s while it loads.
-
-Later the agent will send house requests to Home Assistant's conversation API with a long-lived access token that
-stays in the agent's configuration on the server, never in this repository.
-
-## Asterisk side (draft, not applied)
-
-Asterisk 22.5.2 runs on this server; changing it needs root. A LAN-only endpoint and one extension per persona,
-each handing the call to the agent over AudioSocket on its own port (the protocol carries only a call UUID, so the
-port tells the agent who was dialed). Untested, from the AudioSocket documentation:
-
-```
-; pjsip: accept calls from the LAN only, G.711 u-law only
-[ai-lan]
-type=endpoint
-context=ai-phone
-disallow=all
-allow=ulaw
-direct_media=no
-[ai-lan]
-type=identify
-endpoint=ai-lan
-match=<your LAN subnet, e.g. 192.168.1.0/24>
-
-; extensions
-[ai-phone]
-exten => 4000,1,Answer()
- same => n,AudioSocket(${SHELL(uuidgen | tr -d '\n')},127.0.0.1:9000)
- same => n,Hangup()
-exten => 4001,1,Answer()
- same => n,AudioSocket(${SHELL(uuidgen | tr -d '\n')},127.0.0.1:9001)
- same => n,Hangup()
-```
-
-Check first that AudioSocket is loaded: `asterisk -rx "module show like audiosocket"`.
+`call_sim.py` plays Asterisk: it connects over AudioSocket, speaks (with the text-to-speech service), listens, presses
+keys, and prints the delays; the replies are saved as WAV files. Run it on the server (it uses the existing
+`redial-tts` service for the caller's voice).
 
 ## What's left
 
-1. **The agent**: voice detection and end-of-turn, the three services above, barge-in, `#` to hang up, one call at a
-   time, a 10-minute limit, the greeting while the model loads, personas from files. Can be developed and tested
-   on a computer with recorded audio before it touches a phone.
-2. **Asterisk** extensions and the LAN endpoint (above), applied by someone with root.
-3. **Board firmware**: Settings → local call targets (address, port, extension) and a dial code for each, so a call
-   goes straight to the server on the LAN and never to the internet VoIP server. To test before that exists, point
-   one board's SIP server setting at this server's Asterisk.
-4. **Home Assistant** steps above, then the agent's house-control link.
-5. Later: other voices (Kokoro has many; Ollama's own speech models, Phonon, run on Apple Silicon Macs only for now),
-   caller memory, a switchboard persona that connects you to the others.
+1. **Run `asterisk/install.sh`** (root), then load the new firmware on a board, add the target and dial 275.
+2. **Home Assistant token** for house control; then try "turn on the porch light" on the Assistant extension.
+3. Tuning with a real phone: the voice-detection levels (`agent/vad.py`) and the interruption threshold are set for
+   a quiet digital line; an analog handset's noise and echo may need them adjusted.
+4. Later: other voices (Kokoro has many; Ollama's own speech models, Phonon, run on Apple Silicon Macs only for now),
+   caller memory, a switchboard persona that connects you to the others, speech-to-text on the GPU.
 
 ## Files
 
 | Path | What |
 |---|---|
-| `ollama/docker-compose.yml` | Ollama container: GPU, loopback only, the settings above |
-| `ollama/pull-models.sh` | downloads the four models that were compared |
-| `stt/docker-compose.yml` | speech-to-text container |
-| `bench/llm_bench.py` | cold start and per-question timing for a model: `python3 llm_bench.py qwen3:4b-instruct` |
-| `bench/persona_test.py` | the persona and general-question comparison |
+| `agent/` | the agent: `agent.py` (calls), `audiosocket.py`, `vad.py`, `text.py` (sentence splitting), `stt.py`, `llm.py`, `tts.py`, `ha.py`, `persona.py`; `agent.toml`, `personas/`, `Dockerfile`, `docker-compose.yml`; `tests/`, `tools/call_sim.py` |
+| `asterisk/` | `ai-phone-pjsip.conf`, `ai-phone-extensions.conf`, `install.sh` |
+| `ollama/` | Ollama container (GPU, loopback only, the settings above) and `pull-models.sh` |
+| `stt/` | speech-to-text container |
+| `bench/` | `llm_bench.py` (cold start and speed of a model) and `persona_test.py` (a persona against general questions) |
