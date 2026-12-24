@@ -5055,15 +5055,20 @@ static bool s_lc_ok;
 static int append_local_targets_card(char *buf, size_t cap, int off)
 {
     off = appendf(buf, cap, off,
-        "<div class=\"card wide\"><h2 id=\"localcall\">Local call targets</h2>"
-        "<p class=\"hint\">A dial code that calls an address on your own network: no VoIP server, nothing leaves the "
-        "house. For a voice assistant running on a home server (the AI phone), a local Asterisk, or any SIP phone. "
-        "Give each target the server's address (an IP address such as 192.168.1.20, or a name such as "
-        "server.local), the extension to ask for, and the dial code that reaches it (digits, not starting with 9 or "
-        "555). Calls work like any other VoIP call: a rotary dial or keypad works during them. The line needs a "
-        "board-to-board number above (boards pick one themselves).</p>"
+        "<div class=\"card wide\"><h2 id=\"localcall\">Dial codes for a SIP server on your network</h2>"
+        "<p class=\"hint\">Each row ties a <b>dial code</b> to one <b>extension on a SIP server</b> in your own house "
+        "(an Asterisk server, an AI voice assistant, or any SIP phone). Pick up the phone, dial the code, and the "
+        "board calls that extension directly: no VoIP account, nothing leaves your network. Example: a home "
+        "server at 192.168.1.20 answers extension 4000 with an AI assistant; give it the dial code 275 and dialing "
+        "275 talks to it. The rotary dial or keypad keeps working during the call. Setup steps for the "
+        "assistant are in <a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/ai-phone.md\" "
+        "target=\"_blank\" rel=\"noopener\">the AI phone guide</a>.</p>"
+        "<p class=\"hint\">Name: just a label. SIP server address: the server's IP address (192.168.1.20) or name "
+        "(server.local). Port: leave empty for 5060. SIP extension: the number the server should connect you to. "
+        "Dial code: digits you dial here, not starting with 9 or 555. The line needs a board-to-board number "
+        "above (boards pick one themselves).</p>"
         "<form method=\"POST\" action=\"/localcall_set\" class=\"settings-form\">"
-        "<table><tr><th>Name</th><th>Address</th><th>Port</th><th>Extension</th><th>Dial code</th></tr>");
+        "<table><tr><th>Name</th><th>SIP server address</th><th>Port</th><th>SIP extension</th><th>Dial code</th></tr>");
     for (int i = 0; i < LOCALCALL_MAX; i++) {
         localcall_target_t t = {0};
         localcall_get(i, &t);
@@ -5076,7 +5081,7 @@ static int append_local_targets_card(char *buf, size_t cap, int off)
         if (t.port && t.port != LOCALCALL_PORT_DEFAULT) snprintf(port, sizeof(port), "%u", (unsigned)t.port);
         off = appendf(buf, cap, off,
             "<tr><td><input name=\"n%d\" value=\"%s\" maxlength=\"19\" size=\"12\" placeholder=\"Assistant\"></td>"
-            "<td><input name=\"h%d\" value=\"%s\" maxlength=\"39\" size=\"20\" placeholder=\"192.168.1.20\"></td>"
+            "<td><input name=\"h%d\" value=\"%s\" maxlength=\"39\" size=\"14\" placeholder=\"192.168.1.20\"></td>"
             "<td><input name=\"p%d\" value=\"%s\" maxlength=\"5\" size=\"5\" inputmode=\"numeric\" placeholder=\"5060\"></td>"
             "<td><input name=\"u%d\" value=\"%s\" maxlength=\"15\" size=\"8\" placeholder=\"4000\"></td>"
             "<td><input name=\"c%d\" value=\"%s\" maxlength=\"10\" size=\"8\" inputmode=\"numeric\" placeholder=\"275\"></td></tr>",

@@ -36,12 +36,12 @@ the server.
 Board-to-board calls keep working if the server is down, and need no account
 anywhere else.
 
-**To a server or phone of your own on the network, with a dial code.** Settings → VOIP → **Local call targets**
-takes up to four rows: a name, the address (an IP address such as `192.168.1.20`, or a name such as `server.local`),
-a port (default 5060), the extension to ask for, and a dial code. Dialing the code places a direct call like a
+**To a server or phone of your own on the network, with a dial code.** Settings → VOIP → **Dial codes for a SIP server on your network**
+takes up to four rows: a name, the SIP server address (an IP address such as `192.168.1.20`, or a name such as `server.local`),
+a port (default 5060), the SIP extension to ask for, and a dial code. Dialing the code places a direct call like a
 board-to-board one: no registration, no VoIP server, nothing leaving the house, and a rotary dial or keypad works
 during the call (digits arrive as RFC 4733 key presses). It suits a voice assistant running on a home server
-([server/ai-phone](https://github.com/InaccurateLabs/Analog-Redial/tree/main/server/ai-phone)), a local Asterisk or a
+([setup guide](ai-phone.md)), a local Asterisk or a
 softphone. The far end must accept an INVITE without a login (an Asterisk endpoint identified by the board's address,
 G.711 u-law). The line needs a board-to-board number, which boards pick on their own. The dial code is digits, not
 starting with 9 or 555, and the page names any code it clashes with.

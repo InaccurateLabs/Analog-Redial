@@ -52,6 +52,9 @@ The compose files are in this folder (`ollama/`, `stt/`, `agent/`); copy each to
 
 ## Set it up
 
+Short version: `./setup.sh` in this folder does everything below except Asterisk; the step-by-step guide for
+newcomers is [docs/ai-phone.md](../../docs/ai-phone.md).
+
 Needs Docker with the NVIDIA container runtime (for the GPU) and Docker Compose.
 
 ```sh
@@ -112,8 +115,7 @@ Asterisk 22 on this server already has the AudioSocket modules. `asterisk/instal
 sudo server/ai-phone/asterisk/install.sh 192.168.1.0/24      # the address or subnet your boards are on
 ```
 
-It prints the existing address-matched endpoints first so you can check nothing overlaps. It has been checked for
-syntax only; it hasn't been run. To change a persona's extension or port, edit `ai-phone-extensions.conf` here and
+It prints the existing address-matched endpoints first so you can check nothing overlaps. It has been run on the home server. To change a persona's extension or port, edit `ai-phone-extensions.conf` here and
 run the installer again.
 
 ## On the board: local call targets

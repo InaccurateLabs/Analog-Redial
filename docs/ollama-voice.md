@@ -7,7 +7,9 @@ firmware for this. The phone call goes to your Asterisk server over VoIP, the
 same as any other call, and a small program on the server does the listening,
 thinking and speaking.
 
-> **Status:** a recipe, not yet tested end to end on an Analog Redial setup.
+> **Superseded:** the working, tested version of this is the [AI phone guide](ai-phone.md), with a setup script. This page keeps the original recipe.
+>
+> **Status of this page:** a recipe, not yet tested end to end on an Analog Redial setup.
 > Each piece (Asterisk AudioSocket, Whisper, Ollama, Kokoro) is standard; the
 > bridge program below ties them together.
 
