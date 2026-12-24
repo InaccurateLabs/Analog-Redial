@@ -109,7 +109,7 @@ static void test_phone(void)
     int16_t *b = render_minute(CLK_STYLE_PHONE, minute_start(5, 17), 60);
     for (int s = 0; s < 60; s++) {
         size_t o = (size_t)s * SR;
-        if (s % 10 == 0) {
+        if (s % 20 == 0) {
             CHECK(peak(b, o + 100, o + 23800) > 4000, "s%d: no beep", s);
             double f = freq(b, o + 2400, o + 21600);
             CHECK(f > 985 && f < 1015, "s%d beep %.0f Hz", s, f);
@@ -126,8 +126,8 @@ static void test_marks(void)
     int64_t t = minute_start(5, 17) * 1000000LL;
     CHECK(clk_next_mark_s(CLK_STYLE_WWV, t + 30500000) == minute_start(5, 18), "next minute");
     CHECK(clk_next_mark_s(CLK_STYLE_WWV, t) == minute_start(5, 18), "on a mark: the next one");
-    CHECK(clk_next_mark_s(CLK_STYLE_PHONE, t + 34200000) == minute_start(5, 17) + 40, "next 10 s");
-    CHECK(clk_next_mark_s(CLK_STYLE_PHONE, t + 59999999) == minute_start(5, 18), "10 s mark at the minute");
+    CHECK(clk_next_mark_s(CLK_STYLE_PHONE, t + 34200000) == minute_start(5, 17) + 40, "next 20 s");
+    CHECK(clk_next_mark_s(CLK_STYLE_PHONE, t + 59999999) == minute_start(5, 18), "20 s mark at the minute");
 }
 
 static void names(const clk_plan_t *p, char *out, size_t len)
@@ -176,23 +176,23 @@ static void test_choose_form(void)
 {
     const int64_t M = 600LL * 1000000, LEAD = 150000;
     int64_t st = 0;
-    /* telephone clock, 10 s cycle: a sentence 8.341 s long starts 8.991 s before the beep, right after the last one */
-    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 9990000, LEAD, 8341, 7435, &st) == CLK_FORM_FULL && st == M - 8991000,
+    /* telephone clock, 20 s cycle, voice ends 1 s before the beep: a sentence 8.341 s long starts 9.491 s before it */
+    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 19990000, LEAD, 8341, 7435, &st) == CLK_FORM_FULL && st == M - 9491000,
           "phone full, start %lld", (long long)(st - M));
     /* a sentence so long it would start inside the last beep says the short form */
-    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 9990000, LEAD, 8810, 7904, &st) == CLK_FORM_SHORT && st == M - 8554000,
+    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 19990000, LEAD, 18500, 17000, &st) == CLK_FORM_SHORT && st == M - 18150000,
           "phone long sentence goes short, start %lld", (long long)(st - M));
     /* picked up part-way: short if it still fits, else wait for the next beep */
-    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 8300000, LEAD, 8341, 7435, &st) == CLK_FORM_SHORT && st == M - 8085000,
-          "joined 1.7 s in: short form");
+    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 8300000, LEAD, 8341, 7435, &st) == CLK_FORM_SHORT && st == M - 8300000,
+          "joined 1.7 s in: short form, now");
     CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 7000000, LEAD, 8341, 7435, &st) == CLK_FORM_NONE, "joined late: none");
     /* a little late (under 0.4 s): started at once */
-    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 8800000, LEAD, 8341, 7435, &st) == CLK_FORM_FULL && st == M - 8800000,
+    CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 9200000, LEAD, 8341, 7435, &st) == CLK_FORM_FULL && st == M - 9200000,
           "slightly late starts now");
     /* WWV: one form, in the last seconds of the minute */
-    CHECK(clk_choose_form(CLK_STYLE_WWV, M, M - 12000000, LEAD, 6300, 3000, &st) == CLK_FORM_FULL && st == M - 6950000,
+    CHECK(clk_choose_form(CLK_STYLE_WWV, M, M - 12000000, LEAD, 6300, 3000, &st) == CLK_FORM_FULL && st == M - 7450000,
           "WWV start %lld", (long long)(st - M));
-    CHECK(clk_choose_form(CLK_STYLE_WWV, M, M - 6700000, LEAD, 6300, 3000, &st) == CLK_FORM_FULL && st == M - 6700000, "WWV a bit late");
+    CHECK(clk_choose_form(CLK_STYLE_WWV, M, M - 7200000, LEAD, 6300, 3000, &st) == CLK_FORM_FULL && st == M - 7200000, "WWV a bit late");
     CHECK(clk_choose_form(CLK_STYLE_WWV, M, M - 6400000, LEAD, 6300, 3000, &st) == CLK_FORM_NONE, "WWV too late: no short form");
     CHECK(clk_choose_form(CLK_STYLE_WWV, M, M - 12000000, LEAD, 15000, -1, &st) == CLK_FORM_NONE, "WWV never starts before :46");
     CHECK(clk_choose_form(CLK_STYLE_PHONE, M, M - 9000000, LEAD, -1, -1, &st) == CLK_FORM_NONE, "no clips: none");

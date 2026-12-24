@@ -72,7 +72,7 @@ static void classify(voice_t *v, clk_style_t style, int sec, int minute, int bg_
     v->hz = 0;
     if (style == CLK_STYLE_PHONE) {
         uint32_t beep = sr / 2;   /* 0.5 s */
-        if (sec % 10 == 0 && p < beep) {
+        if (sec % CLK_PERIOD_S(CLK_STYLE_PHONE) == 0 && p < beep) {
             v->hz = 1000; v->amp = Q15(CLK_AMP_BEEP); v->idx = p; v->rem = beep - p; v->fade = sr / 1000;
         }
         return;

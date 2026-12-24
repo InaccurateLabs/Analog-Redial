@@ -219,8 +219,8 @@ void timeclock_tick(int line)
     if (c->started) return;
     int64_t mark_us = mark_s * 1000000;
     if (!c->planned) {
-        /* A minute's sentence is planned in the last 15 s; the telephone clock's, the whole 10 s. */
-        int64_t window = c->style == CLK_STYLE_WWV ? 15000000 : 10000000;
+        /* A minute's sentence is planned in the last 15 s; the telephone clock's, the whole 20 s. */
+        int64_t window = c->style == CLK_STYLE_WWV ? 15000000 : (int64_t)CLK_PERIOD_S(c->style) * 1000000;
         if (mark_us - now > window) return;
         plan_voice(c, mark_s, now);
         c->planned = true;
