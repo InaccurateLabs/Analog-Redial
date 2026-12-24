@@ -1,0 +1,15 @@
+# Speech to text for the AI phone: faster-whisper behind an OpenAI-style /v1/audio/transcriptions endpoint.
+# Loopback only. CPU for now (the GPU is shared with Immich, Obico and the language model).
+services:
+  stt:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    container_name: ai-phone-stt
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8190:8000"
+    volumes:
+      - ./hf-cache:/home/ubuntu/.cache/huggingface/hub
+    environment:
+      - WHISPER__INFERENCE_DEVICE=cpu
+      - WHISPER__COMPUTE_TYPE=int8
+      - WHISPER__TTL=-1

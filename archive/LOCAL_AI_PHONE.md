@@ -1,9 +1,26 @@
 # Local AI phone: dial a code, talk to a model that runs at home
 
-Status: idea and plan, nothing built (2026-12-24). Wanted: a dial code that connects the phone to a
+Status (2026-12-24): decided, and partly installed. The language model (Ollama), speech-to-text and text-to-speech
+services run on the home server and are measured; the agent, the Asterisk extension, the Home Assistant link and the
+board's local call targets are not built. How it works, how to run it and the measured speeds:
+[server/ai-phone/README.md](../server/ai-phone/README.md). Wanted: a dial code that connects the phone to a
 voice assistant running on a home server, with no paid API. Inspired by
 [The Party Line](https://github.com/zachurban/The-Party-Line) (a rotary phone that calls AI characters
 through OpenAI's Realtime API; its Intel NUC "backup design" does the same fully offline).
+
+## Decisions (2026-12-24)
+
+- **Our own agent** (option B), not Home Assistant's pipeline; Home Assistant only for house control. (AVA,
+  [hkjarral/AVA-AI-Voice-Agent-for-Asterisk](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk), is an
+  active, full Asterisk voice-agent platform with an Ollama pipeline and tools, about 1,300 stars; an earlier version
+  of this note said no such thing existed, which was wrong. Its repository doesn't state a license, so we'd only
+  borrow ideas. Revisit it if building our own drags.)
+- **LAN only.** No AI calls through the internet VoIP server and no hosted models. The board gets a setting for
+  local call targets (address, port, extension), each bound to a dial code.
+- **One dial code per persona**, each its own extension: a general assistant, "Mabel" the 1925 switchboard
+  operator, others. House control only on personas that turn it on, and only where Home Assistant is set up.
+- **Ollama runs in Docker, loopback only, small and short-lived** on the shared GPU; no GPU priority exists.
+- **Voices stay pluggable.** Kokoro now; Ollama's Phonon text-to-speech (announced 2026-10-24) is macOS-only so far.
 
 ## Where the model connects
 
@@ -26,7 +43,7 @@ Asterisk is the front door on the server side: it handles SIP, NAT, codecs and D
 | GPU | NVIDIA Quadro RTX 4000, 8 GB; Immich and Obico use about 2 GB, so about 6 GB is free |
 | Asterisk | 22.5.2 on UDP 5060 and TLS 5061. AudioSocket should be there; check `module show like audiosocket` |
 | Home Assistant | 2026.12.3 in Docker (host network). No Ollama, VoIP or Wyoming speech integrations yet; Assist uses its built-in conversation agent |
-| Ollama | not installed |
+| Ollama | installed 2026-12-24: Docker, loopback only, four models downloaded (see the README) |
 | Text to speech | Kokoro (af_sarah), already used for the voice pack and the provisioner's TTS |
 
 The internet server (2 GB, Asterisk 20.6) is too small to host a model and shouldn't. The model stays at home.
@@ -70,11 +87,12 @@ Loop on the call's 8 kHz audio:
 7. **Limits**: one call at a time (a second caller gets busy), 10 minutes then a goodbye, a short "hmm" or a soft
    tone while the model is slow, and no transcripts logged by default.
 
-Latency, to be measured here. The Party Line's offline build on a CPU-only NUC (Qwen3-4B Q4, faster-whisper
-base.en, Kokoro) measured about **3.1-3.8 s** from the end of speech to the first audio (median; 8 s at p95),
-with the model at about 8 tokens a second. This server has a GPU and many more cores, so the model should be
-several times faster; the speech stages (about 0.6 s to transcribe, about 1 s for the first spoken sentence on
-their CPU) will matter more than the model. Goal: first audio within 2 s.
+Latency, measured 2026-12-24 (details in [the README](../server/ai-phone/README.md)): the model is not the slow part.
+`qwen3:4b-instruct` starts its first sentence in about 0.1 s and writes about 100 tokens a second; even the 8B model
+manages 46. Speech to text (0.4-1.2 s) and text to speech (0.7-1.3 s for a sentence) plus the wait for you to stop
+talking (0.6-0.7 s) make up most of the delay: expect **2-3.5 s from the end of speech to the first audio**
+(estimated from the parts, not yet measured end to end). For comparison, The Party Line's offline build on a
+CPU-only NUC measured about 3.1-3.8 s (median) with the model at 8 tokens a second.
 
 Models to try (Ollama, 4-8B instruct, Q4): Qwen3-4B-Instruct-2507 (The Party Line's default), Llama 3.1 8B,
 Gemma 3. An 8B at Q4 is about 5 GB, which is tight beside the other GPU users; a 4B leaves room for Whisper on the
