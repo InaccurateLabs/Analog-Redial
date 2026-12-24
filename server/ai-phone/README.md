@@ -98,6 +98,7 @@ with `bench/llm_bench.py` (four short questions after a cold start) and 4096 tok
 | `llama3.2:3b` | 2.6 GB | 127 tokens/s | 0.28 s | 2.9 s |
 | `gemma3:4b` | 2.9 GB | 89 tokens/s | 0.17 s | 15.6 s |
 | `llama3.1:8b` | 5.6 GB, 14% on the CPU | 46 tokens/s | 0.52 s | 5.0 s |
+| `qwen3:8b` | 6.0 GB, 18% on the CPU | 36 tokens/s | 0.50 s | 15.8 s |
 
 The first load of a model after it was downloaded took 29 s (the disk was busy with the other downloads), so
 "load from unloaded" is 1-30 s depending on whether the file is in the disk cache. Speech is about 4 tokens a
@@ -118,8 +119,10 @@ speech on the GPU.
 **Quality.** With the "Mabel" test persona (1925 switchboard operator) all of `qwen3:4b-instruct`, `gemma3:4b` and
 `llama3.1:8b` stayed in character and short, for example "My stars, dear, I've never heard of a 'smartphone'
 before. Is it a kind of telephone that can do many things?" Facts were fine on easy questions. `qwen3:4b-instruct`
-is the starting choice (fast, small, can call tools); `llama3.1:8b` is the "better answers" option if the extra
-half second is acceptable. `gemma3` can't call tools in Ollama, as far as I know, so it can't drive Home Assistant.
+is the fast choice (small, can call tools). **Being tried (2026-12-24): `qwen3:8b`** (thinking off), about half a second
+slower per reply and it fills most of the free GPU memory while loaded (6.7 GB of 8 GB used with the other
+services); if Immich's machine learning starts failing while it is loaded, go back to the 4B. `llama3.1:8b` is the
+other 8B option. `gemma3` can't call tools in Ollama, as far as I know, so it can't drive Home Assistant.
 `bench/persona_test.py` reruns the comparison.
 
 ## Personas and dial codes
@@ -144,11 +147,17 @@ prompt = "You are Mabel, a switchboard operator in 1925. ..."
 Home Assistant on this server has no Ollama or voice settings yet. To try it:
 
 1. Settings → Devices & services → Add integration → **Ollama**. URL `http://127.0.0.1:11434` (Home Assistant runs on
-   the host network, so it reaches the loopback address).
-2. Add a conversation agent for `qwen3:4b-instruct` and turn on its Home Assistant control (Assist) option.
-3. Settings → Voice assistants: add an assistant that uses it. Settings → Voice assistants → Expose: choose which
-   devices it may control.
-4. Try it in the browser (the Assist button): "turn on the porch light", "why is the sky blue?"
+   the host network, so it reaches the loopback address). **Leave the API key empty**: that field is for an Ollama
+   server that requires authentication, and this one doesn't (it can't be reached from the network at all). It is not
+   an ollama.com account key.
+2. On the Ollama card, **Add conversation agent**: model `qwen3:8b` (or `qwen3:4b-instruct`). Set the context window
+   to **4096** (Home Assistant's default is larger, and it overrides Ollama's setting, which costs GPU memory and
+   pushes more of the 8B model onto the CPU), leave "think before responding" **off** (Qwen3 would otherwise write a
+   long reasoning passage first), and turn on its **Assist / device control** option.
+3. Settings → Voice assistants: add an assistant that uses that agent (no speech-to-text or text-to-speech for now:
+   typing is enough to test). Settings → Voice assistants → Expose: choose which devices it may control.
+4. Try it in the browser (the Assist button, top right): "turn on the porch light", "why is the sky blue?" The
+   first message after the model has been idle takes up to 16 s while it loads.
 
 Later the agent will send house requests to Home Assistant's conversation API with a long-lived access token that
 stays in the agent's configuration on the server, never in this repository.
