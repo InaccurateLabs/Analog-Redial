@@ -32,6 +32,8 @@ typedef enum { CLK_STYLE_WWV = 0, CLK_STYLE_PHONE = 1 } clk_style_t;
 #define CLK_AMP_TICK 0.30f
 #define CLK_AMP_BEEP 0.25f
 #define CLK_AMP_TONE 0.12f
+/* The telephone clock's tick on the seconds between its beep and the voice: quiet and short. */
+#define CLK_AMP_SOFT_TICK 0.08f
 
 /* The seconds between beeps, and how long before one the voice should be over. */
 #define CLK_PERIOD_S(style)  ((style) == CLK_STYLE_PHONE ? 20 : 60)
@@ -48,6 +50,8 @@ int clk_bg_tone_hz(int utc_hour, int utc_minute);
 /* Adds the style's ticks, beeps and tones to buf: n mono samples at sr Hz, the first one playing at
  * t_us (UTC microseconds since 1970). Clips instead of wrapping. No state: any frame can be made alone. */
 void clk_render(clk_style_t style, int64_t t_us, uint32_t sr, int16_t *buf, size_t n);
+/* Same, and the telephone clock's soft ticks stop at tick_end_us (where the voice begins). */
+void clk_render_ticks(clk_style_t style, int64_t t_us, uint32_t sr, int16_t *buf, size_t n, int64_t tick_end_us);
 
 /* The next beep after t_us, in whole UTC seconds since 1970. */
 int64_t clk_next_mark_s(clk_style_t style, int64_t t_us);

@@ -67,13 +67,15 @@ typedef struct {
     uint32_t idx, rem, fade;
 } voice_t;
 
-static void classify(voice_t *v, clk_style_t style, int sec, int minute, int bg_hz, uint32_t p, uint32_t sr)
+static void classify(voice_t *v, clk_style_t style, int sec, int minute, int bg_hz, uint32_t p, uint32_t sr, bool soft_tick)
 {
     v->hz = 0;
     if (style == CLK_STYLE_PHONE) {
         uint32_t beep = sr / 2;   /* 0.5 s */
         if (sec % CLK_PERIOD_S(CLK_STYLE_PHONE) == 0 && p < beep) {
             v->hz = 1000; v->amp = Q15(CLK_AMP_BEEP); v->idx = p; v->rem = beep - p; v->fade = sr / 1000;
+        } else if (soft_tick && sec % CLK_PERIOD_S(CLK_STYLE_PHONE) != 0 && p < sr * 4 / 1000) {
+            v->hz = 1000; v->amp = Q15(CLK_AMP_SOFT_TICK); v->idx = p; v->rem = sr * 4 / 1000 - p; v->fade = sr / 2000;
         }
         return;
     }
@@ -104,6 +106,11 @@ static void classify(voice_t *v, clk_style_t style, int sec, int minute, int bg_
 
 void clk_render(clk_style_t style, int64_t t_us, uint32_t sr, int16_t *buf, size_t n)
 {
+    clk_render_ticks(style, t_us, sr, buf, n, INT64_MAX);
+}
+
+void clk_render_ticks(clk_style_t style, int64_t t_us, uint32_t sr, int16_t *buf, size_t n, int64_t tick_end_us)
+{
     if (!buf || !n || !sr || t_us < 0) return;
     int64_t es = t_us / 1000000;
     uint32_t p = (uint32_t)((uint64_t)(t_us - es * 1000000) * sr / 1000000);
@@ -124,7 +131,7 @@ void clk_render(clk_style_t style, int64_t t_us, uint32_t sr, int16_t *buf, size
             }
         }
         voice_t v;
-        classify(&v, style, sec, minute, bg_hz, p, sr);
+        classify(&v, style, sec, minute, bg_hz, p, sr, es * 1000000 < tick_end_us);
         if (!v.hz) continue;
         if (v.hz != cur_hz) {
             cur_hz = v.hz;

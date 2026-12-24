@@ -115,10 +115,21 @@ static void test_phone(void)
             CHECK(f > 985 && f < 1015, "s%d beep %.0f Hz", s, f);
             CHECK(peak(b, o + 24100, o + SR) == 0, "s%d: sound after a 0.5 s beep", s);
         } else {
-            CHECK(peak(b, o, o + SR) == 0, "s%d: something besides the beep (%d)", s, peak(b, o, o + SR));
+            /* a soft 4 ms tick, then silence */
+            int pk = peak(b, o, o + 250);
+            CHECK(pk > 800 && pk < 3200, "s%d: soft tick level %d", s, pk);
+            CHECK(peak(b, o + 300, o + SR) == 0, "s%d: sound after the soft tick (%d)", s, peak(b, o + 300, o + SR));
         }
     }
     free(b);
+    /* the ticks stop where the voice starts */
+    int16_t *c = calloc((size_t)SR, 2);
+    int64_t t0 = (minute_start(5, 17) + 6) * 1000000LL;
+    clk_render_ticks(CLK_STYLE_PHONE, t0, SR, c, SR, (minute_start(5, 17) + 6) * 1000000LL);
+    CHECK(peak(c, 0, SR) == 0, "no soft tick at or after the voice's start");
+    clk_render_ticks(CLK_STYLE_PHONE, t0, SR, c, SR, (minute_start(5, 17) + 7) * 1000000LL);
+    CHECK(peak(c, 0, 250) > 800, "soft tick before the voice's start");
+    free(c);
 }
 
 static void test_marks(void)

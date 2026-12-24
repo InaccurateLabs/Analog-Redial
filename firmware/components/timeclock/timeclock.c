@@ -38,6 +38,8 @@ typedef struct {
     int64_t     mark_s;      /* the beep the current sentence is for */
     bool        planned, started;
     int64_t     start_us;
+    volatile int64_t tick_end_us;      /* the soft ticks stop where the voice for tick_end_mark_s begins */
+    volatile int64_t tick_end_mark_s;
     int64_t     lat_est_us;  /* how long the player really takes to start: learned from each sentence */
     int64_t     play_start_us;
     int64_t     plan_dur_us; /* what the planner expects the sentence to last */
@@ -73,7 +75,8 @@ static void clk_overlay(int line, int16_t *buf, size_t n, void *ctx)
         if (err > 40000 || err < -40000) c->pos_us = now;
         else c->pos_us += err / 64;
     }
-    clk_render(c->style, c->pos_us, sr, buf, n);
+    int64_t tick_end = c->tick_end_mark_s == clk_next_mark_s(c->style, c->pos_us / 1000000 * 1000000) ? c->tick_end_us : INT64_MAX;
+    clk_render_ticks(c->style, c->pos_us, sr, buf, n, tick_end);
     c->pos_us += (int64_t)n * 1000000 / sr;
 }
 
@@ -141,6 +144,7 @@ static void plan_voice(clk_t *c, int64_t mark_s, int64_t now)
     if (form == CLK_FORM_FULL) { build_segs(c, &lt, z, dst, false); c->plan_dur_us = (int64_t)full_ms * 1000; }
     else if (form == CLK_FORM_SHORT) { build_segs(c, &lt, z, dst, true); c->plan_dur_us = (int64_t)short_ms * 1000; }
     else c->nsegs = 0;
+    if (c->nsegs) { c->tick_end_mark_s = mark_s; c->tick_end_us = c->start_us; }
     ESP_LOGD(TAG, "sentence for %lld: full %d ms, short %d ms -> form %d", (long long)mark_s, full_ms, short_ms, (int)form);
 }
 

@@ -13,6 +13,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "aec.h"
+#include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -26,9 +27,12 @@ static const char *TAG = "weather";
 
 #define NVS_NS           "weather"
 #define CFG_VERSION      1
-#define REFRESH_US       (60LL * 60 * 1000000)    /* fetch the forecast this often */
+/* How often the forecast is fetched (daytime only: see tick()): every 2 hours if the current conditions are read out,
+ * else every 4. A forecast older than that plus an hour isn't read out; a call for one then fetches it at once. */
+#define REFRESH_NOW_US   (2LL * 3600 * 1000000)
+#define REFRESH_DAY_US   (4LL * 3600 * 1000000)
+#define STALE_EXTRA_US   (3600LL * 1000000)
 #define RETRY_US         (5LL * 60 * 1000000)     /* after a failed fetch */
-#define STALE_US         (3LL * 3600 * 1000000)   /* older than this isn't read out */
 #define TICK_US          (60LL * 1000000)
 /* A forecast fetch: with mbedTLS sizing its buffers per record (sdkconfig.defaults) it no longer needs a
  * 16 KB block in one piece (the biggest record Open-Meteo sends is 3.4 KB), but it still uses about 38 KB
@@ -71,6 +75,8 @@ typedef struct {
 } forecast_t;
 
 static portMUX_TYPE  s_lock = portMUX_INITIALIZER_UNLOCKED;
+static int64_t refresh_us(uint8_t parts) { return (parts & WEATHER_PART_NOW) ? REFRESH_NOW_US : REFRESH_DAY_US; }
+
 static weather_cfg_t s_cfg = { .parts = WEATHER_PART_NOW | WEATHER_PART_TODAY | WEATHER_PART_TOMORROW };
 static forecast_t    s_fc;
 static weather_status_t s_st;
@@ -667,9 +673,10 @@ static void tick(void *arg)
     if (!c.enabled || !have_place(&c) || !wifi_is_connected()) return;
     int64_t now = esp_timer_get_time();
     taskENTER_CRITICAL(&s_lock);
-    bool due = !s_fc.valid || now - s_fc.fetched_us >= REFRESH_US;
+    bool due = !s_fc.valid || now - s_fc.fetched_us >= refresh_us(c.parts);
     taskEXIT_CRITICAL(&s_lock);
-    if (due && (s_last_try_us == 0 || now - s_last_try_us >= RETRY_US)) {
+    /* Not at night: the quiet hours leave the radio and the forecast alone (a call still fetches one). */
+    if (due && !board_quiet_hours_active() && (s_last_try_us == 0 || now - s_last_try_us >= RETRY_US)) {
         s_want_fetch = true;
         kick();
     }
@@ -816,7 +823,7 @@ static bool fresh(forecast_t *out)
     taskENTER_CRITICAL(&s_lock);
     *out = s_fc;
     taskEXIT_CRITICAL(&s_lock);
-    return out->valid && esp_timer_get_time() - out->fetched_us < STALE_US;
+    return out->valid && esp_timer_get_time() - out->fetched_us < refresh_us(weather_cfg().parts) + STALE_EXTRA_US;
 }
 
 /* Words for the text version (numbers are written as digits). */
