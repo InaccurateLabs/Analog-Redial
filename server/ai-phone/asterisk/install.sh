@@ -45,7 +45,7 @@ grep -q "^#include ai-phone-extensions.conf" "$AST/extensions.conf" || printf '\
 asterisk -rx "module reload res_pjsip.so" >/dev/null
 asterisk -rx "dialplan reload" >/dev/null
 echo
-asterisk -rx "pjsip show endpoint ai-lan" | head -12
+asterisk -rx "pjsip show identifies" | grep -E "Identify:|Match:"
 asterisk -rx "dialplan show ai-phone" | head -14
 echo
 echo "Done. Backups: $AST/pjsip.conf.bak-$stamp and $AST/extensions.conf.bak-$stamp."
