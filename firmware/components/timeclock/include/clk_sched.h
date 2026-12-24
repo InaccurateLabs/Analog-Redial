@@ -37,7 +37,7 @@ typedef enum { CLK_STYLE_WWV = 0, CLK_STYLE_PHONE = 1 } clk_style_t;
 
 /* The seconds between beeps, and how long before one the voice should be over. */
 #define CLK_PERIOD_S(style)  ((style) == CLK_STYLE_PHONE ? 20 : 60)
-#define CLK_VOICE_END_MARGIN_MS 1000
+#define CLK_VOICE_END_MARGIN_MS 1500
 /* The earliest a sentence may start, in ms after the previous beep: after the telephone clock's 0.5 s beep, and
  * after the WWV tones end (second 45; the voice is then 14 s from the next beep at most). */
 #define CLK_VOICE_EARLIEST_MS(style) ((style) == CLK_STYLE_PHONE ? 700 : 46000)
