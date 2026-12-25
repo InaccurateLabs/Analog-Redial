@@ -26,7 +26,7 @@ In order of risk, lowest first. Each one: build, run on phone.local, compare `he
 
 1. **Console task stack 4096 → 3072.** Its measured use (~360 B) was only from boards where no console command had run. Run a batch of commands over USB (selftest, wifi, coin capture, bt commands), then read its `stack_free_min` before cutting.
 2. **Compile for size: `CONFIG_COMPILER_OPTIMIZATION_SIZE=y` (-Os instead of -Og).** Frees IRAM (shared with DRAM on the C6) and shrinks stack frames; estimated 5-15 KB. Needs `-Wno-error=format-truncation` (jerub's branch adds it in `firmware/CMakeLists.txt`). Cost: harder step-by-step debugging. Test: a VoIP call, DTMF, tones, a clip, a day of running.
-3. **`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16`** (was 32), matching the RX cap. No saving at idle; caps peak use on weak Wi-Fi (up to ~25 KB). Low risk.
+3. **`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16`** (was 32). **Done:** in the tracked config.
 4. **Wi-Fi code out of IRAM: `CONFIG_ESP_WIFI_IRAM_OPT`, `_EXTRA_IRAM_OPT`, `_RX_IRAM_OPT` all off.** The biggest saving (estimated 30-40 KB) and the riskiest: Wi-Fi code in flash can't run while the flash is written, so call audio may break up during a SPIFFS write, an answering-machine recording, an audio upload or an OTA. Test a VoIP call while each of those happens; keep it only if the audio stays clean.
 5. **Log buffer 8 KB → 4 KB** (`LOGBUF_SIZE` in `components/logbuf/logbuf.c`). Halves the web UI log history. 6 KB is a middle ground. Only if still short after the rest.
 
