@@ -1525,13 +1525,13 @@ static const char *WIFI_SCAN_JS =
  * waiting to update once it fires. */
 static const char *RECORDING_RELOAD_JS =
     "(function(){"
-    "var wasRecording=false;"
-    "setInterval(function(){"
+    "var wasRecording=false,b=0;"
+    "setInterval(function(){if(b)return;b=1;"
     "fetch('/api/status').then(function(r){return r.json();}).then(function(d){"
     "var recording=(d.lines||[]).some(function(l){return l.state==='RECORDING';});"
     "if(wasRecording&&!recording){location.reload();}"
     "wasRecording=recording;"
-    "}).catch(function(){});"
+    "}).catch(function(){}).then(function(){b=0;});"
     "},2000);"
     "})();";
 
@@ -3982,8 +3982,8 @@ static int append_spare_outputs_card(char *buf, size_t cap, int off, bool wide)
         "fetch('/auxpin_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
         "body:'id='+b.dataset.id+'&level='+(on?1:0)}).then(function(r){return r.json();}).then(show)"
         ".catch(function(){msg.textContent='The board did not answer.';b.disabled=false;});});"
-        "var auxOn=arLiveBox('aux',function(){});setInterval(function(){if(document.hidden||!auxOn())return;fetch('/api/auxpins').then(function(r){return r.json();})"
-        ".then(show).catch(function(){});},2000);})();</script>");
+        "var auxOn=arLiveBox('aux',function(){});var ab=0;setInterval(function(){if(ab||document.hidden||!auxOn())return;ab=1;fetch('/api/auxpins').then(function(r){return r.json();})"
+        ".then(show).catch(function(){}).then(function(){ab=0;});},2000);})();</script>");
 }
 
 static esp_err_t auxpins_json_handler(httpd_req_t *req)
@@ -4207,13 +4207,15 @@ static int append_ha_codes_card(char *buf, size_t cap, int off)
 /* Is a dial code's audio file on the board, and does it look playable? Looks
  * the same way telephony's play_clip_any_ext() does: the name, or the same
  * name with .wav/.mp3 swapped. `actual` gets the file found (what plays);
- * `info` a short description: length and size, or what's wrong. */
+ * `info` a short description: length and size, or what's wrong; `convert` is set
+ * when it isn't the format uploads are stored in (8 kHz mono mu-law WAV). */
 typedef enum { CLIP_FILE_OK = 0, CLIP_FILE_MISSING, CLIP_FILE_BAD } clip_file_state_t;
 
 static clip_file_state_t clip_file_check(const char *name, char *actual, size_t actual_len,
-                                         char *info, size_t info_len)
+                                         char *info, size_t info_len, bool *convert)
 {
     snprintf(actual, actual_len, "%s", name);
+    *convert = true;
     storage_reader_t r;
     esp_err_t err = storage_read_open(actual, &r);
     size_t n = strlen(name);
@@ -4252,6 +4254,7 @@ static clip_file_state_t clip_file_check(const char *name, char *actual, size_t 
         audio_wav_info_t wav;
         if (audio_wav_parse(head, got, &wav) && wav.sample_rate && wav.channels &&
             wav.bits_per_sample >= 8 && wav.data_bytes) {
+            *convert = !(wav.audio_format == 7 && wav.channels == 1 && wav.sample_rate == 8000);
             double secs = (double)wav.data_bytes /
                           ((double)wav.sample_rate * wav.channels * (wav.bits_per_sample / 8));
             if (secs >= 60.0) snprintf(info, info_len, "%u:%02u, %u KB", (unsigned)(secs / 60),
@@ -4279,7 +4282,7 @@ static clip_file_state_t clip_file_check(const char *name, char *actual, size_t 
  * often doesn't have (three of four boards on 2026-12-25), so new ones aren't made.
  * "Convert" does the same for a file already on the board. */
 static const char DC_JS[] =
-    "var dcCur,dcA,dcMade;"
+    "var dcCur,dcA,dcMade,dcBusy;"
     "function dcG(i){return document.getElementById(i);}"
     "function dcPlay(b){if(!dcA)dcA=new Audio();var on=b.classList.contains('playing');"
     "document.querySelectorAll('.dcplay.playing').forEach(function(x){x.classList.remove('playing');x.innerHTML='&#9654;';});"
@@ -4289,7 +4292,7 @@ static const char DC_JS[] =
     "var p=dcA.play();if(p)p.catch(function(e){if(e.name=='AbortError')return;off();dcNote('This browser could not play that clip ('+e.name+').');});}"
     "function dcNote(t){var n=dcG('dcnote');n.textContent=t;n.style.display=t?'':'none';}"
     /* What an upload became, shown above the table once the page has reloaded. */
-    "function dcDone(){try{if(dcMade)sessionStorage.setItem('dcnote',dcMade);}catch(e){}location.reload();}"
+    "function dcDone(){window.onbeforeunload=null;try{if(dcMade)sessionStorage.setItem('dcnote',dcMade);}catch(e){}location.reload();}"
     "function dcTold(){try{var t=sessionStorage.getItem('dcnote');if(t){sessionStorage.removeItem('dcnote');dcNote(t);"
     "dcG('dcnote').scrollIntoView({block:'center'});}}catch(e){}}"
     "function dcEdit(b){var d=b.dataset,clip=d.kind=='clip',key=d.kind=='key';dcCur=d;"
@@ -4299,13 +4302,25 @@ static const char DC_JS[] =
     "dcG('dcfixnote').textContent=key?'One key: 0-9, * or #. Clear the box to put the original key back.':"
     "'2\u201310 digits, * or #. Clear the box to put the original code back.';"
     "dcG('dcrm').style.display=clip&&d.builtin!='1'?'':'none';"
-    "dcG('dcshr').style.display=clip&&(d.where=='flash'||d.where=='sd')?'':'none';"
+    "dcG('dcshr').style.display=clip&&d.conv=='1'&&(d.where=='flash'||d.where=='sd')?'':'none';"
     "if(clip){dcG('dcdesc').value=d.desc;dcG('dcfile').value=d.file;dcG('dcup').value='';}"
     "dcG('dcmsg').textContent='';dcG('dcdlg').showModal();}"
     "function dcChk(r){if(!r.ok)return r.text().then(function(t){throw new Error(t||r.status);});}"
     "function dcPost(u,o){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
     "body:new URLSearchParams(o).toString()}).then(dcChk);}"
-    "function dcUp(bl,name,dest){return fetch('/media/'+encodeURIComponent(name)+'?dest='+dest,{method:'POST',body:bl}).then(dcChk);}"
+    /* Sent in 16 KB pieces: storage that has slowed down (11 KB/s seen) takes minutes for a long
+     * clip, and Safari gives up on a request after 60 s ("Load failed", 2026-12-25). The one web
+     * server also answers others between pieces: with 64 KB ones, status requests that had timed
+     * out piled up and took the free memory to 2 KB. A failed upload removes what was sent. */
+    "function dcUp(bl,name,dest,m){var at=0,n=bl.size,u='/media/'+encodeURIComponent(name);"
+    "function go(){if(at>=n)return;m.textContent='Uploading '+Math.round(n/1024)+' KB: '+Math.floor(at*100/n)+'%. Keep this page open.';"
+    "return fetch(u+'?dest='+dest+'&at='+at+'&total='+n,{method:'POST',body:bl.slice(at,at+16384)}).then(dcChk)"
+    ".then(function(){at+=16384;return go();});}"
+    "return Promise.resolve().then(go).catch(function(e){if(!at)throw e;"
+    "return dcDel(name).then(function(){throw e;});});}"
+    "function dcDel(name){return fetch('/media_delete/'+encodeURIComponent(name),{method:'POST'}).catch(function(){});}"
+    "function dcStart(){dcBusy=1;dcMade='';window.onbeforeunload=function(){return '';};}"
+    "function dcFail(m){return function(e){dcBusy=0;window.onbeforeunload=null;m.textContent='Failed: '+e.message;};}"
     "function dcRender(buf,rate){var C=window.OfflineAudioContext||window.webkitOfflineAudioContext;"
     "var c=new C(1,Math.max(1,Math.ceil(buf.duration*rate)),rate),s=c.createBufferSource();"
     "s.buffer=buf;s.connect(c.destination);s.start();return c.startRendering();}"
@@ -4332,7 +4347,7 @@ static const char DC_JS[] =
     "if(window.console)console.log('convert failed',e);throw new Error('this browser can\\'t read that audio file. Try an MP3 or WAV');})"
     ".then(function(b){if(b.size>2097152)throw new Error('too long: '+Math.round(b.size/8000)+' seconds, and 260 is the most');return b;});}"
     "function dcPrep(f,base,m){m.textContent='Converting...';"
-    "return dcConv(f).then(function(b){m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';"
+    "return dcConv(f).then(function(b){"
     "dcSaid(f.name,b);return {blob:b,name:base+'.wav'};});}"
     "function dcSaid(from,b){var s=Math.round(b.size/8000);"
     "dcMade=from+': converted to WAV ('+Math.floor(s/60)+':'+('0'+s%60).slice(-2)+', '+Math.round(b.size/1024)+' KB).';}"
@@ -4341,45 +4356,48 @@ static const char DC_JS[] =
     "function dcAfter(d,code,desc,file,up){var q=Promise.resolve();"
     "if(desc!=d.desc)q=q.then(function(){return dcPost('/dialcode_set_desc',{code:d.code,desc:desc});});"
     "if(file!=d.file){q=q.then(function(){return dcPost('/dialcode_set_file',{code:d.code,file:file});});"
-    "if(up&&!dcShared(d))q=q.then(function(){return fetch('/media_delete/'+encodeURIComponent(d.file),{method:'POST'}).catch(function(){});});}"
+    "if(up&&!dcShared(d))q=q.then(function(){return dcDel(d.file);});}"
     "if(code!=d.code)q=q.then(function(){return dcPost('/dialcode_set_code',{old_code:d.code,new_code:code});});"
     "return q;}"
     "function dcBase(n){return n.replace(/\\.[^.]*$/,'');}"
-    "function dcSave(){dcMade='';var d=dcCur,m=dcG('dcmsg'),code=dcG('dccode').value.trim(),p;"
+    "function dcSave(){if(dcBusy)return;dcStart();var d=dcCur,m=dcG('dcmsg'),code=dcG('dccode').value.trim(),p;"
     "if(d.kind=='key'){m.textContent='Saving...';p=dcPost('/fx_key_set',{fx:d.fx,key:code});}"
     "else if(d.kind!='clip'){m.textContent='Saving...';p=dcPost('/fixed_code_set',{def:d.def,new_code:code});}"
     "else{var desc=dcG('dcdesc').value,file=dcG('dcfile').value.trim(),f=dcG('dcup').files[0],"
     "dest=document.querySelector('input[name=clipdest]:checked').value;"
-    "if(f)p=dcPrep(f,dcBase(file||d.file),m).then(function(u){file=u.name;dcMade+=' Dial code '+code+' plays it, saved as '+file+'.';return dcUp(u.blob,u.name,dest);});"
+    "if(f)p=dcPrep(f,dcBase(file||d.file),m).then(function(u){file=u.name;dcMade+=' Dial code '+code+' plays it, saved as '+file+'.';return dcUp(u.blob,u.name,dest,m);});"
     "else{m.textContent='Saving...';p=Promise.resolve();}"
     "p=p.then(function(){return dcAfter(d,code,desc,file,!!f);});}"
-    "p.then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
+    "p.then(function(){dcDone();}).catch(dcFail(m));}"
     /* The name another clip's file has already: song.mp3 must not become a song.wav that a second code plays. */
     "function dcFree(n,d){while(n!=d.file&&Array.prototype.some.call(document.querySelectorAll('#audiofiles option'),"
-    "function(o){return o.value==n;}))n=dcBase(n).slice(0,25)+'_'+Math.floor(Math.random()*10)+'.wav';return n;}"
-    "function dcConvNow(){var d=dcCur,m=dcG('dcmsg'),old=0;m.textContent='Converting...';"
+    "function(o){return o.value==n;}))n=dcBase(n).slice(0,23)+'_'+Math.floor(Math.random()*1000)+'.wav';return n;}"
+    "function dcConvNow(){if(dcBusy)return;dcStart();var d=dcCur,m=dcG('dcmsg'),old=0;m.textContent='Converting...';"
     "fetch('/media/'+encodeURIComponent(d.file)+'?inline=1').then(function(r){if(!r.ok)throw new Error('could not read the file');return r.blob();})"
     ".then(function(b){old=b.size;return dcConv(new File([b],d.file));})"
     ".then(function(b){if(/\\.wav$/i.test(d.file)&&b.size>=old)throw new Error('nothing to do: it is already in the board\\'s own format');"
-    "var name=dcFree(dcBase(d.file)+'.wav',d);m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';"
-    "dcSaid(d.file,b);dcMade+=' Saved as '+name+'.';return dcUp(b,name,d.where=='sd'?'sd':'flash').then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
-    ".then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
+    "var name=dcFree(dcBase(d.file)+'.wav',d);"
+    "dcSaid(d.file,b);dcMade+=' Saved as '+name+'.';return dcUp(b,name,d.where=='sd'?'sd':'flash',m).then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
+    ".then(function(){dcDone();}).catch(dcFail(m));}"
     /* Saves on click, so say so beside the box: "Saved" for 2 s, or put it back and say why. */
     "function ppFree(c){var m=c.nextSibling;if(!m||!m.className||m.className!=='ppfm'){m=document.createElement('span');m.className='ppfm';"
     "m.style.cssText='font-size:.8em;margin-left:4px;opacity:.75';c.parentNode.insertBefore(m,c.nextSibling);}"
     "function done(ok){m.textContent=ok?'Saved':'Not saved';clearTimeout(m.t);m.t=setTimeout(function(){m.textContent='';},ok?2000:5000);}"
     "m.textContent='...';fetch('/payphone_free_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c.dataset.code)+'&free='+(c.checked?1:0)})"
     ".then(function(r){if(!r.ok){c.checked=!c.checked;}done(r.ok);}).catch(function(){c.checked=!c.checked;done(false);});}"
-    "function dcAdd(fm){var f=fm.elements.file.files[0],m=dcG('dcaddmsg');if(!f)return false;"
-    "dcPrep(f,dcBase(f.name),m).then(function(u){var fd=new FormData();dcMade+=' Dial code '+fm.elements.new_code.value+' plays it.';"
-    "fd.append('new_code',fm.elements.new_code.value);fd.append('desc',fm.elements.desc.value);fd.append('file',u.blob,u.name);"
-    "return fetch('/dialcode_upload',{method:'POST',body:fd}).then(dcChk);})"
-    ".then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
+    "function dcAdd(fm){var f=fm.elements.file.files[0],m=dcG('dcaddmsg'),c=fm.elements.new_code.value,name;if(!f||dcBusy)return false;"
+    "dcStart();m.textContent='Checking...';"
+    /* No file yet: only asks whether the code can be used, before a long upload. */
+    "dcPost('/dialcode_add',{new_code:c}).then(function(){return dcPrep(f,'',m);}).then(function(u){"
+    "name=dcFree(dcBase(f.name).replace(/[^A-Za-z0-9_-]/g,'_').slice(0,27)+'.wav',{});"
+    "dcMade+=' Dial code '+c+' plays it, saved as '+name+'.';return dcUp(u.blob,name,'flash',m);})"
+    ".then(function(){return dcPost('/dialcode_add',{new_code:c,desc:fm.elements.desc.value,file:name})"
+    ".catch(function(e){return dcDel(name).then(function(){throw e;});});})"
+    ".then(function(){dcDone();}).catch(dcFail(m));return false;}"
     /* The operator message's form (append_operator_tab()), same conversion. */
-    "function dcOper(fm){var f=fm.elements.file.files[0],m=dcG('opmsg');if(!f)return false;"
-    "dcPrep(f,'operator',m).then(function(u){var fd=new FormData();fd.append('file',u.blob,u.name);"
-    "return fetch('/operator_upload',{method:'POST',body:fd}).then(dcChk);})"
-    ".then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
+    "function dcOper(fm){var f=fm.elements.file.files[0],m=dcG('opmsg');if(!f||dcBusy)return false;dcStart();"
+    "dcPrep(f,'operator',m).then(function(u){return dcUp(u.blob,'operator.wav','flash',m);})"
+    ".then(function(){dcDone();}).catch(dcFail(m));return false;}"
     "function dcRemove(){if(!confirm('Remove dial code '+dcCur.code+'?'))return;"
     "dcPost('/dialcode_delete/'+encodeURIComponent(dcCur.code),{}).then(function(){location.reload();})"
     ".catch(function(e){dcG('dcmsg').textContent='Failed: '+e.message;});}";
@@ -4486,8 +4504,9 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         html_escape(clips[i].desc, edesc, sizeof(edesc));
         html_escape(clips[i].filename, fname_h, sizeof(fname_h));
         char actual[STORAGE_MAX_NAME], info[96], actual_h[STORAGE_MAX_NAME * 6], info_h[96 * 6];
+        bool convert;
         clip_file_state_t fs = clip_file_check(clips[i].filename, actual, sizeof(actual),
-                                               info, sizeof(info));
+                                               info, sizeof(info), &convert);
         html_escape(actual, actual_h, sizeof(actual_h));
         html_escape(info, info_h, sizeof(info_h));
         off = appendf(buf, cap, off,
@@ -4526,8 +4545,8 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         }
         off = appendf(buf, cap, off,
             "</td>%s<td class=\"act\"><button type=\"button\" onclick=\"dcEdit(this)\" data-kind=\"clip\" "
-            "data-code=\"%s\" data-desc=\"%s\" data-file=\"%s\" data-builtin=\"%d\" data-where=\"%s\">%s</button></td></tr>",
-            free_cell(fc, sizeof(fc), clips[i].code, ppfree, true, allfree), clips[i].code, edesc, fname_h, clips[i].builtin ? 1 : 0,
+            "data-code=\"%s\" data-desc=\"%s\" data-file=\"%s\" data-builtin=\"%d\" data-conv=\"%d\" data-where=\"%s\">%s</button></td></tr>",
+            free_cell(fc, sizeof(fc), clips[i].code, ppfree, true, allfree), clips[i].code, edesc, fname_h, clips[i].builtin ? 1 : 0, convert ? 1 : 0,
             wh == STORAGE_WHERE_SD ? "sd" : wh == STORAGE_WHERE_INTERNAL ? "flash" :
             wh == STORAGE_WHERE_BUNDLED ? "builtin" : "",
             i18n_str("dialcodes.edit", "edit"));
@@ -7776,10 +7795,10 @@ static int append_callcap_card(char *buf, size_t cap, int off)
     static const char *const cs[] = { "idle", "armed", "recording", "saving" };
     return appendf(buf, cap, off,
         "<script>(function(){var st='%s',last='%s';var capOn=arLiveBox('cap',function(){});"
-        "setInterval(function(){if(document.hidden||!capOn())return;"
+        "var cb=0;setInterval(function(){if(cb||document.hidden||!capOn())return;cb=1;"
         "fetch('/api/status').then(function(r){return r.json();}).then(function(j){"
         "if(j.callcap!==st||(j.callcap_last||'')!==last)location.reload();"
-        "}).catch(function(){});},3000);})();</script></div>",
+        "}).catch(function(){}).then(function(){cb=0;});},3000);})();</script></div>",
         cs[st & 3], callcap_last_name());
 }
 
@@ -11560,7 +11579,7 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(x){}document.body.removeChild(a);done();};"
         "if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(done,fb);else fb();};"
         "var lastHv=-1,fall=0,e0=null;"
-        "function tick(f){if(!f&&(document.hidden||!cbOn()))return;fetch('/api/payphone').then(function(r){return r.json();})"
+        "function tick(f){if(tick.b||(!f&&(document.hidden||!cbOn())))return;tick.b=1;fetch('/api/payphone').then(function(r){return r.json();})"
         ".then(function(j){var d=j.board;if(!d)return;"
         "var bus=function(){return !d.sda||!d.scl?'<br>I2C lines at the main board: SDA '+(d.sda?'high':'LOW')+', SCL '+(d.scl?'high':'LOW')+'. A line held LOW means something on the Coin Return board or its cable is pulling it down: unplug the cable at J11 and see if it goes high.':'<br>Both I2C lines are idle (high), so nothing is answering: check VIO, GND, SDA and SCL at the JST.';};"
         "if(!d.enabled)$('cbr0').innerHTML=chip('','not enabled');else if(!d.io_ok)$('cbr0').innerHTML=chip('fail','not answering')+bus();"
@@ -11601,7 +11620,7 @@ static int append_coinboard_bringup_card(char *buf, size_t cap, int off)
         "if(idle&&d.hv_mv>=0){if(lastHv>=0&&d.hv_mv<lastHv-200)fall++;else if(d.hv_mv>=lastHv)fall=0;"
         "$('cbr6').innerHTML='HV '+V(d.hv_mv)+(d.hv_mv<=d.rail_mv+1000?' '+chip('pass','back to the idle level'):fall>2?' '+chip('pass','falling'):'');}"
         "if(d.ft&&d.ft!==lastft&&d.ft.length){lastft=d.ft;try{plot(d);}catch(e){}}"
-        "lastHv=d.hv_mv;}).catch(function(){});}"
+        "lastHv=d.hv_mv;}).catch(function(){}).then(function(){tick.b=0;});}"
         "var cbOn=arLiveBox('cb',tick);tick(1);setInterval(function(){tick();},1000);})();</script>");
 }
 
@@ -12058,12 +12077,12 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "Updates by itself.</p></div>"
         "<script>(function(){var t=document.getElementById('pplog'),c=document.getElementById('ppcredit');"
         "function esc(s){return String(s).replace(/[&<>\"]/g,function(x){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[x];});}"
-        "function tick(f){if(!f&&(document.hidden||!lgOn()))return;fetch('/api/payphone').then(function(r){return r.json();}).then(function(j){"
+        "function tick(f){if(tick.b||(!f&&(document.hidden||!lgOn())))return;tick.b=1;fetch('/api/payphone').then(function(r){return r.json();}).then(function(j){"
         "var h='<tr><th>Time</th><th>Line</th><th>Event</th></tr>';"
         "j.log.forEach(function(e){h+='<tr><td>'+esc(e.time)+'</td><td>'+(e.line<0?'-':e.line)+'</td><td>'+esc(e.msg)+'</td></tr>';});"
         "if(!j.log.length)h+='<tr><td colspan=\"3\">No coins yet.</td></tr>';t.innerHTML=h;"
         "c.innerHTML='Credit now: '+j.credit.map(function(v,i){return 'line '+i+': <b>'+v+' c</b>';}).join(', ');"
-        "}).catch(function(){});}var lgOn=arLiveBox('coins',tick);setInterval(function(){tick();},2000);})();</script>",
+        "}).catch(function(){}).then(function(){tick.b=0;});}var lgOn=arLiveBox('coins',tick);setInterval(function(){tick();},2000);})();</script>",
         PAYPHONE_LOG_N);
     }   /* pane 1 */
 
@@ -13399,6 +13418,16 @@ static esp_err_t dialcode_set_desc_handler(httpd_req_t *req)
 
 /* POST /dialcode_set_file -- code=..&file=name.wav : which file a code plays.
  * Lets a built-in code move to a newer clip without removing the code. */
+/* A dial code's file name: letters, digits, _ - . ending in .wav or .mp3. */
+static bool clip_name_ok(const char *file)
+{
+    size_t n = strlen(file);
+    if (n <= 4 || (strcasecmp(file + n - 4, ".wav") && strcasecmp(file + n - 4, ".mp3"))) return false;
+    for (const char *c = file; *c; c++)
+        if (!isalnum((unsigned char)*c) && *c != '_' && *c != '-' && *c != '.') return false;
+    return true;
+}
+
 static esp_err_t dialcode_set_file_handler(httpd_req_t *req)
 {
     char body[WIFI_FORM_MAX_BODY];
@@ -13407,14 +13436,7 @@ static esp_err_t dialcode_set_file_handler(httpd_req_t *req)
     form_field(body, "code", code, sizeof(code));
     dialplan_code_normalize(code);
     form_field(body, "file", file, sizeof(file));
-    size_t n = strlen(file);
-    bool ok = n > 4 && (!strcasecmp(file + n - 4, ".wav") || !strcasecmp(file + n - 4, ".mp3"));
-    for (size_t i = 0; ok && i < n; i++) {
-        char c = file[i];
-        ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-             c == '_' || c == '-' || c == '.';
-    }
-    if (!ok) {
+    if (!clip_name_ok(file)) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
                             "The file name must be letters, digits, _ - . and end in .wav or .mp3");
         return ESP_OK;
@@ -13426,6 +13448,33 @@ static esp_err_t dialcode_set_file_handler(httpd_req_t *req)
     }
     activity_log("Dial code %s now plays %s", code, file);
     return redirect_to(req, "/settings?tab=dialcodes");
+}
+
+/* POST /dialcode_add -- new_code=&desc=&file=<a file already uploaded to /media>. Without
+ * file it only answers whether the code could be added (the page asks before uploading). */
+static esp_err_t dialcode_add_handler(httpd_req_t *req)
+{
+    char body[WIFI_FORM_MAX_BODY];
+    READ_FORM_OR_RETURN(req, body);
+    char code[24] = {0}, desc[64] = {0}, file[STORAGE_MAX_NAME] = {0};
+    form_field(body, "new_code", code, sizeof(code));
+    form_field(body, "desc", desc, sizeof(desc));
+    form_field(body, "file", file, sizeof(file));
+    dialplan_code_normalize(code);
+    if (file[0] && !clip_name_ok(file)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad file name");
+        return ESP_OK;
+    }
+    esp_err_t err = dialplan_clip_check_new(code);
+    if (err == ESP_OK && file[0]) err = dialplan_clip_add(code, file, desc[0] ? desc : file);
+    if (err != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            err == ESP_ERR_INVALID_ARG ? "code must be 2-10 digits, * or #" :
+                            err == ESP_ERR_INVALID_STATE ? code_clash_text() : "dial code limit reached");
+        return ESP_OK;
+    }
+    httpd_resp_sendstr(req, "ok\n");
+    return ESP_OK;
 }
 
 /* POST /fixed_code_set -- def=<default code>&new_code=<code, or empty to reset> */
@@ -14807,22 +14856,35 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
      * here doesn't work for real prompt clips (a few seconds of 48kHz 16-bit
      * mono is already a few hundred KB, more than fits alongside WiFi/httpd
      * in free heap). */
-    /* ?dest=sd (the dial code's "upload new" box) puts it on the microSD card
+    /* ?at=<offset>&total=<bytes>: one piece of a file sent in several requests (dcUp()).
+     * ?dest=sd (the dial code's "upload new" box) puts it on the microSD card
      * instead of internal flash. */
     bool want_sd = false;
+    size_t at = 0, whole = total;
     {
-        char q[48], dv[8];
-        if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
-            httpd_query_key_value(q, "dest", dv, sizeof(dv)) == ESP_OK && !strcmp(dv, "sd"))
-            want_sd = true;
+        char q[64], v[12];
+        if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+            want_sd = httpd_query_key_value(q, "dest", v, sizeof(v)) == ESP_OK && !strcmp(v, "sd");
+            if (httpd_query_key_value(q, "at", v, sizeof(v)) == ESP_OK) at = strtoul(v, NULL, 10);
+            if (httpd_query_key_value(q, "total", v, sizeof(v)) == ESP_OK) whole = strtoul(v, NULL, 10);
+        }
+    }
+    if (whole > MEDIA_UPLOAD_MAX_BYTES || at > whole || total > whole - at) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad piece, or the file is too big");
+        return ESP_OK;
     }
     if (want_sd && !storage_sd_present()) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no microSD card in this board");
         return ESP_OK;
     }
     storage_writer_t w;
-    esp_err_t err = want_sd ? storage_write_begin(name, total, &w)
-                            : storage_write_begin_local(name, total, &w);
+    esp_err_t err = at ? storage_write_continue(name, at, want_sd, &w)
+                  : want_sd ? storage_write_begin(name, whole, &w)
+                            : storage_write_begin_local(name, whole, &w);
+    if (at && err == ESP_ERR_INVALID_SIZE) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "the upload was interrupted; try again");
+        return ESP_OK;
+    }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "upload '%s': write_begin failed: %s", name, esp_err_to_name(err));
         if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE) {
@@ -14865,7 +14927,16 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
         received += (size_t)r;
     }
     free(chunk);
-    storage_write_end(&w);
+    bool last = at + total >= whole;
+    w.more = !last;
+    if (storage_write_end(&w) != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
+    }
+    if (!last) {
+        httpd_resp_sendstr(req, "ok\n");
+        return ESP_OK;
+    }
 
     /* This is the generic "write any named file to storage" endpoint --
      * gen_prompt.py --upload uses it for prompt/clip WAVs, and
@@ -14878,7 +14949,7 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
     if (is_wav_name(name) || is_mp3_name(name)) {
         prompts_mark_generated(name);
     }
-    ESP_LOGI(TAG, "uploaded '%s' (%u bytes)", name, (unsigned)received);
+    ESP_LOGI(TAG, "uploaded '%s' (%u bytes)", name, (unsigned)whole);
     httpd_resp_sendstr(req, "ok\n");
     return ESP_OK;
 }
@@ -15940,6 +16011,7 @@ esp_err_t webui_start(void)
         { .uri = "/record_max_ms",   .method = HTTP_POST, .handler = record_max_ms_handler },
         { .uri = "/dialcode_set_code",      .method = HTTP_POST, .handler = dialcode_set_code_handler },
         { .uri = "/dialcode_set_desc",      .method = HTTP_POST, .handler = dialcode_set_desc_handler },
+        { .uri = "/dialcode_add",           .method = HTTP_POST, .handler = dialcode_add_handler },
         { .uri = "/dialcode_set_file",      .method = HTTP_POST, .handler = dialcode_set_file_handler },
         { .uri = "/dialcode_delete/*",      .method = HTTP_POST, .handler = dialcode_delete_handler },
         { .uri = "/fixed_code_set",         .method = HTTP_POST, .handler = fixed_code_set_handler },

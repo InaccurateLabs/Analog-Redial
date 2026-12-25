@@ -87,6 +87,7 @@ typedef struct {
     bool  internal;    /* writing to the internal flash (its speed is what storage_write_kbs() reports) */
     uint32_t bytes;    /* written so far, for the speed measure */
     int64_t  us;       /* time spent inside the writes, not waiting for the data */
+    bool     more;     /* one piece of a longer upload, not the last: storage_write_end() reports no speed yet */
     size_t   budget;   /* growing writes to internal flash: bytes it may reach before more room is made; 0 = fixed length */
 } storage_writer_t;
 
@@ -106,6 +107,11 @@ esp_err_t storage_write_begin_growing(const char *name, size_t first_len, storag
  * 211's prompt/beep with it. Real recordings (recorder.c) should keep using
  * storage_write_begin() -- those are the thing the card is *for*. */
 esp_err_t storage_write_begin_local(const char *name, size_t expected_len, storage_writer_t *w);
+
+/* The next piece of a file sent in several requests: adds to the end of it. Fails with
+ * ESP_ERR_INVALID_SIZE unless the file is exactly `offset` bytes long so far. The room was
+ * made by the first piece (storage_write_begin*() with the whole length). */
+esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, storage_writer_t *w);
 
 esp_err_t storage_write_chunk(storage_writer_t *w, const void *data, size_t len);
 esp_err_t storage_write_end(storage_writer_t *w);

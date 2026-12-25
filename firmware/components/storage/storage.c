@@ -466,6 +466,7 @@ static esp_err_t write_begin_ex(const char *name, size_t expected_len, bool pref
     w->sd_held = false;
     w->bytes = 0;
     w->us = 0;
+    w->more = false;
     w->budget = 0;
     bool sd = prefer_sd && sdcard_acquire();
     w->sd_held = sd;
@@ -548,6 +549,30 @@ esp_err_t storage_write_begin_local(const char *name, size_t expected_len, stora
     return write_begin_ex(name, expected_len, false, false, w);
 }
 
+static int64_t s_pieces_us;   /* time spent writing the earlier pieces of the upload in progress */
+
+esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, storage_writer_t *w)
+{
+    memset(w, 0, sizeof(*w));
+    if (on_sd && !sdcard_acquire()) return ESP_ERR_INVALID_STATE;
+    w->sd_held = on_sd;
+    w->internal = !on_sd;
+    if (on_sd) sd_full_path(w->path, sizeof(w->path), name);
+    else       full_path(w->path, sizeof(w->path), name);
+    struct stat st;
+    esp_err_t err = (stat(w->path, &st) == 0 && (size_t)st.st_size == offset) ? ESP_OK : ESP_ERR_INVALID_SIZE;
+    FILE *f = err == ESP_OK ? fopen(w->path, "ab") : NULL;
+    if (!f) {
+        if (on_sd) { sdcard_release(); w->sd_held = false; }
+        return err == ESP_OK ? ESP_FAIL : err;
+    }
+    w->file = f;
+    w->bytes = (uint32_t)offset;
+    w->us = s_pieces_us;
+    if (w->internal) open_add(w->path);
+    return ESP_OK;
+}
+
 esp_err_t storage_write_chunk(storage_writer_t *w, const void *data, size_t len)
 {
     if (!w->file) return ESP_ERR_INVALID_STATE;
@@ -584,7 +609,8 @@ esp_err_t storage_write_end(storage_writer_t *w)
     int rc = fclose((FILE *)w->file);
     if (w->internal) {
         w->us += esp_timer_get_time() - t0;
-        if (rc == 0 && w->bytes >= 64 * 1024 && w->us > 0) {
+        if (w->more) s_pieces_us = w->us;
+        else if (rc == 0 && w->bytes >= 64 * 1024 && w->us > 0) {
             s_write_kbs = (w->bytes / 1024.0f) / (w->us / 1e6f);
             if (s_write_kbs < SLOW_WRITE_KBS) ESP_LOGW(TAG, "internal storage wrote %u KB at %.0f KB/s: slow (a reformat cures it)",
                                                       (unsigned)(w->bytes / 1024), s_write_kbs);

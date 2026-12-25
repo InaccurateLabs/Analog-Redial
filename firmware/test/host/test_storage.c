@@ -89,5 +89,18 @@ int main(void)
 
     reset();
     puts("storage: all passed");
+    /* A file sent in pieces: each one adds to the end; a piece out of place is refused. */
+    reset();
+    assert(storage_write_begin_local("parts.wav", 5000, &w) == ESP_OK);
+    w.more = true;
+    assert(storage_write_chunk(&w, "abc", 3) == ESP_OK && storage_write_end(&w) == ESP_OK);
+    assert(storage_write_continue("parts.wav", 7, false, &w) == ESP_ERR_INVALID_SIZE);
+    assert(storage_write_continue("nothere.wav", 3, false, &w) == ESP_ERR_INVALID_SIZE);
+    assert(storage_write_continue("parts.wav", 3, false, &w) == ESP_OK);
+    assert(storage_write_chunk(&w, "defg", 4) == ESP_OK && storage_write_end(&w) == ESP_OK);
+    char back[16] = {0};
+    size_t blen = 0;
+    assert(storage_read("parts.wav", back, sizeof(back) - 1, &blen) == ESP_OK && blen == 7 && !strcmp(back, "abcdefg"));
+
     return 0;
 }
