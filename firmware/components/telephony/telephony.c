@@ -157,7 +157,7 @@ typedef struct {
     uint16_t             seq_i;
     int64_t              seq_next_us;
     bool                 seq_playing;
-    /* Timer (dial 846). timer_digits/timer_n: the minutes being entered;
+    /* Timer (dial 852). timer_digits/timer_n: the minutes being entered;
      * timer_wait_until_us: give up waiting for a first digit at this time.
      * timer_end_us: when the running timer goes off (0 = none); it rings
      * timer_rounds more times, timer_next_us apart. Kept in RAM only. */
@@ -1527,7 +1527,7 @@ void telephony_check_clip_files(void)
 }
 
 /* ---- dial action dispatch ---- */
-/* ---- timer (dial 846) ---------------------------------------------------- */
+/* ---- timer (dial 852) ---------------------------------------------------- */
 #define TIMER_FIRST_DIGIT_WAIT_US  (10LL * 1000000)  /* after the prompt, for the first digit */
 #define TIMER_SECOND_DIGIT_WAIT_MS 4000              /* wait this long for a second digit (not the 15 s dial-plan timeout);
                                                         a rotary 0 takes about 3 s to wind and pulse back */

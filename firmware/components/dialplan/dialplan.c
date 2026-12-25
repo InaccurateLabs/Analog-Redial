@@ -81,8 +81,9 @@ static const entry_t TABLE[] = {
      * the web UI's inter-phone card/tab drop out with them, same observable
      * behavior as when this used to be #if CONFIG_BOARD_NUM_LINES > 1. */
     { "314", ACT_PI_DIGITS, 0, 0, "Read pi aloud (first 100 decimals)", true },
-    /* 846 spells TIM on the keypad. */
-    { "846", ACT_TIMER, 0, 0, "Timer: say how many minutes (1-99, a single 0 cancels); the phone rings when it's up", true },
+    /* 852: the keypad's middle column, top to bottom (was 846, TIM, until 2026-12-24: 8463 spells TIME and can't
+     * share its start with a code that reads digits after it). */
+    { "852", ACT_TIMER, 0, 0, "Timer: say how many minutes (1-99, a single 0 cancels); the phone rings when it's up", true },
     /* 256 spells ALM. */
     { "256", ACT_ALARM, 0, 0, "Alarm: dial the time as four digits on a 24 hour clock (0730 = 7:30 am; 99 cancels); the phone rings then", true },
     /* 1212, the end of the old weather lines' numbers (WE6-1212). Not 932
@@ -128,11 +129,14 @@ static const entry_t TABLE[] = {
 
     /* 6478 spells NIST, the US time station: a tick every second, a beep each minute, and a voice saying the time
      * before it. 863 spells TOD (time of day): the old telephone clock, a voice every 10 seconds and a beep.
-     * Neither starts with 9 (Bluetooth dial-out) or is the start of another code (846 timer: not 8463). */
+     * 8463 spells TIME: the same telephone clock as 863. None starts with 9 (Bluetooth dial-out) or is the start of
+     * another code (852 timer). */
     { "6478", ACT_CLOCK, 0, 0,
       "Time, WWV style: a tick every second, a beep each minute and a voice saying the time before it (the voice needs the weather voice pack); hang up to stop", true },
     { "863", ACT_CLOCK, 1, 0,
-      "Time, telephone-clock style: every 10 seconds a voice says the time, then a beep (needs the weather voice pack); hang up to stop", true },
+      "Time, telephone-clock style: every 20 seconds a voice says the time, then a beep (needs the weather voice pack); hang up to stop", true },
+    { "8463", ACT_CLOCK, 1, 0,
+      "Time (TIME on the keypad): the same telephone clock as 863", true },
 };
 #define TABLE_N (sizeof(TABLE) / sizeof(TABLE[0]))
 
@@ -141,6 +145,11 @@ static const entry_t TABLE[] = {
 #define FIXED_NVS_NS "dialfixed"
 static char s_fixed_code[TABLE_N][DIALPLAN_CODE_MAX_DIGITS + 2];
 static const char *fcode(size_t i) { return s_fixed_code[i]; }
+
+/* A built-in whose default code changed in an update: the code a user's saved change was stored under before. */
+static const char *old_default(const char *code) { return strcmp(code, "852") == 0 ? "846" : NULL; }
+/* What a built-in answers to when a code of the user's own took its default (see yield_to_user_codes()). */
+#define YIELDED_CODE "-"
 
 static void fixed_load(void)
 {
@@ -152,7 +161,13 @@ static void fixed_load(void)
         char key[16], val[sizeof(s_fixed_code[i])];
         size_t len = sizeof(val);
         snprintf(key, sizeof(key), "f%s", TABLE[i].code);
-        if (nvs_get_str(h, key, val, &len) == ESP_OK && val[0]) {
+        esp_err_t e = nvs_get_str(h, key, val, &len);
+        if (e == ESP_ERR_NVS_NOT_FOUND && old_default(TABLE[i].code)) {
+            snprintf(key, sizeof(key), "f%s", old_default(TABLE[i].code));
+            len = sizeof(val);
+            e = nvs_get_str(h, key, val, &len);
+        }
+        if (e == ESP_OK && val[0]) {
             snprintf(s_fixed_code[i], sizeof(s_fixed_code[i]), "%s", val);
         }
     }
@@ -427,6 +442,37 @@ static void pins_load(void)
 
 static void clips_add_new_defaults(void);
 
+/* An update can add a built-in code (or move one) that a user already gave to something of their own on the Dial
+ * Codes page. The user's code wins: the built-in lets go of its default and shows "-" until a code is chosen for
+ * it there. Only a built-in still on its default code can be affected: one the user moved has a code they picked,
+ * and the page refuses to let that clash. Equal codes clash, and so does a user's code that begins with a code
+ * that reads digits after it (timer, alarm), since that could never be dialed. */
+static bool user_code_in_way(const char *user, const char *code, bool takes_digits)
+{
+    return user[0] && (strcmp(user, code) == 0 ||
+                       (takes_digits && strlen(user) > strlen(code) && strncmp(user, code, strlen(code)) == 0));
+}
+
+static void yield_to_user_codes(void)
+{
+    for (size_t i = 0; i < TABLE_N; i++) {
+        if (strcmp(s_fixed_code[i], TABLE[i].code) != 0) continue;
+        bool takes = TABLE[i].kind == ACT_TIMER || TABLE[i].kind == ACT_ALARM;
+        const char *who = NULL;
+        for (int k = 0; k < DIALPLAN_MAX_CLIP_ENTRIES && !who; k++)
+            if (user_code_in_way(s_clips[k].code, TABLE[i].code, takes)) who = s_clips[k].code;
+        for (int k = 0; k < DIALPLAN_MAX_PIN_ACTIONS && !who; k++)
+            if (user_code_in_way(s_pin_actions[k].code, TABLE[i].code, takes)) who = s_pin_actions[k].code;
+        for (size_t k = 0; k < TABLE_N && !who; k++)
+            if (k != i && strcmp(s_fixed_code[k], TABLE[k].code) != 0 && user_code_in_way(s_fixed_code[k], TABLE[i].code, takes))
+                who = s_fixed_code[k];
+        if (!who) continue;
+        ESP_LOGW(TAG, "built-in %s (%s) gives way to your code %s: pick another code for it on the Dial Codes page",
+                 TABLE[i].code, TABLE[i].desc, who);
+        snprintf(s_fixed_code[i], sizeof(s_fixed_code[i]), "%s", YIELDED_CODE);
+    }
+}
+
 void dialplan_init(void)
 {
     memset(&s_modes, 0, sizeof(s_modes));
@@ -437,6 +483,7 @@ void dialplan_init(void)
     pins_load();
     sip_load();
     clips_add_new_defaults();
+    yield_to_user_codes();
     ESP_LOGI(TAG, "loaded %u fixed codes", (unsigned)TABLE_N);
 }
 
@@ -1038,7 +1085,15 @@ esp_err_t dialplan_fixed_set_code(const char *default_code, const char *new_code
     if (err != ESP_OK) return err;
     char key[16];
     snprintf(key, sizeof(key), "f%s", TABLE[idx].code);
-    if (is_default) { nvs_erase_key(h, key); err = ESP_OK; }
+    if (is_default) {
+        nvs_erase_key(h, key);
+        if (old_default(TABLE[idx].code)) {
+            char ok[16];
+            snprintf(ok, sizeof(ok), "f%s", old_default(TABLE[idx].code));
+            nvs_erase_key(h, ok);
+        }
+        err = ESP_OK;
+    }
     else            err = nvs_set_str(h, key, want);
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);

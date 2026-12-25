@@ -49,7 +49,7 @@ Every event is a POST with a small JSON body:
 | `ring` | A phone starts ringing | The caller: `name <number>`, `line N`, or `Bluetooth <number>` |
 | `answering_machine` | The answering machine picked up | `VoIP` or `other line` |
 | `recording` | A recording was saved | `message`, `voicemail` or `greeting`, then the file name |
-| `timer` | A timer (dial 846) went off | `done` |
+| `timer` | A timer (dial 852) went off | `done` |
 | `alarm` | An alarm (dial 256) rang | `ring` |
 | `coin` | A coin was detected (Settings → Payphone, experimental) | The cents: `5`, `10` or `25` |
 | `power` | The board restarted after its power supply dipped (a brownout), sent shortly after it starts | `restarted after a brownout` |

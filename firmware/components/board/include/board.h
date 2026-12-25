@@ -213,7 +213,7 @@ esp_err_t board_alarm_quiet_override_set(bool on);
 uint8_t   board_icon_get(void);
 esp_err_t board_icon_set(uint8_t v);
 
-/* How the alarm (dial 256) and the timer (dial 846) ring: `count` bursts of
+/* How the alarm (dial 256) and the timer (dial 852) ring: `count` bursts of
  * `on_ms`, `off_ms` apart, repeated a few times until someone answers. Each
  * has its own, saved; out-of-range values are clamped by the setter. */
 typedef enum { BOARD_RING_ALARM = 0, BOARD_RING_TIMER = 1 } board_ring_use_t;

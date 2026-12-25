@@ -54,7 +54,7 @@ typedef enum {
                                 * rather than just returning to dial tone */
     TEL_RECORD_BEEP,           /* beep tone playing, recording starts
                                 * when it finishes */
-    TEL_TIMER_ENTRY,           /* dial 846: asking how many minutes (up to 2 digits) */
+    TEL_TIMER_ENTRY,           /* dial 852: asking how many minutes (up to 2 digits) */
     TEL_BT_PASSTHROUGH,        /* off-hook while the Bluetooth companion
                                 * (bt_companion.c) owns this line's audio --
                                 * silent, no dial tone, no digit collection,

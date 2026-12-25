@@ -34,7 +34,7 @@ typedef enum {
     ACT_GPIO_OUT,       /* arg = GPIO number, arg2 = seconds high (0 = toggle) */
     ACT_PI_DIGITS,      /* dial 314: read the first 100 decimals of pi aloud */
     ACT_HOME_CALL,      /* number[] is another phone's home-network number (homecall) */
-    ACT_TIMER,          /* dial 846: ask how many minutes (1-99), then ring when it's up */
+    ACT_TIMER,          /* dial 852: ask how many minutes (1-99), then ring when it's up */
     ACT_ALARM,          /* dial 256 (ALM): ask for a 24-hour time, then ring at that time */
     ACT_WEATHER,        /* dial 1212: read the weather forecast (weather.h) */
     ACT_MESSAGES,       /* dial 674 (MSG): play the answering machine's messages; 1 again, 3 deletes, 5 next */

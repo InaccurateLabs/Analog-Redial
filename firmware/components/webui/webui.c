@@ -6307,7 +6307,7 @@ static int append_timer_tab(char *buf, size_t cap, int off,
     /* One wide card in three columns: what it does, the question, the message. */
     off = appendf(buf, cap, off, "<div class=\"card wide\" id=\"timer\"><h2>Timer</h2><div class=\"threecols\"><div>");
     for (size_t i = 0; i < n; i++) {
-        if (strcmp(entries[i].default_code, "846") != 0) continue;
+        if (strcmp(entries[i].default_code, "852") != 0) continue;
         off = append_guide_row(buf, cap, off, entries[i].code, entries[i].desc, 0);
     }
     off = append_hint(buf, cap, off,

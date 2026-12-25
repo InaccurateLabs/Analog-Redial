@@ -144,7 +144,7 @@ again carries on with the question that wasn't answered.
 **Choosing numbers.** A step's number needs at least two digits (only 0 may be
 shorter). It can't be the same as one of the board's other dial codes, and it
 can't start with 555, with 9 (Bluetooth dial-out keeps it), or with the timer
-and alarm codes 846 and 256, which read the digits dialled after them. It may
+and alarm codes 852 and 256, which read the digits dialled after them. It may
 start the same way as another code: 12 works alongside the weather's 1212.
 When the digits dialled so far already make a complete number but a longer one
 starts the same way, the phone waits 4 seconds for more digits before playing

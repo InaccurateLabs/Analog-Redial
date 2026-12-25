@@ -542,6 +542,10 @@ static bool heap_ok_pack(void)
  * memory dips under the gate for a moment and a fetch that would have fitted is refused. So: give that a
  * moment to finish, and if memory is still short with no call running, hand back the echo cancellers'
  * buffers (about 13 KB for two lines) for the download and take them again afterwards. */
+static bool (*s_web_pause)(void);
+static bool (*s_web_resume)(void);
+void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
+
 static const char *with_memory(const char *(*job)(void), const char *short_msg)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
@@ -554,7 +558,15 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     }
+    /* The TLS handshake takes some 45 KB at its peak. With the web page's task and a page being sent still in
+     * memory, electrical (two lines, 54 KB free when idle) went down to 652 bytes free during a forecast fetch
+     * (2026-12-24) and the handshake failed. Not roomy: stop the web page for the few seconds the fetch takes. */
+    bool web_paused = false;
+    if (s_web_pause && !(heap_caps_get_free_size(MALLOC_CAP_8BIT) >= ROOMY_FREE &&
+                         heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= ROOMY_BLOCK))
+        web_paused = s_web_pause();
     const char *err = job();
+    if (web_paused && s_web_resume) s_web_resume();
     if (err && !heap_ok()) {   /* failed and memory still short: say how much */
         static char m[96];
         snprintf(m, sizeof(m), "%s (%u KB free, needs %u)", short_msg,
@@ -568,10 +580,6 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
 
 /* The voice pack download, with the same care as the forecast: give the click's page a moment to finish, then,
  * if memory is still short and no call is running, hand back the echo cancellers' buffers for the download. */
-static bool (*s_web_pause)(void);
-static bool (*s_web_resume)(void);
-void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
-
 static const char *with_memory_pack(const char *base)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));

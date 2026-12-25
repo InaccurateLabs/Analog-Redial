@@ -73,7 +73,7 @@ pins all work at once. On v4 and v5 the J5 jumpers pick one of the three:
   code a different number. 
   	- Play an audio file after dialing a number: **412** plays dial-up modem sounds
   	- Respond to any number: **314** reads pi aloud.
-  	- A kitchen timer: dial **846**, then the number of minutes, and the phone rings when time is up.
+  	- A kitchen timer: dial **852**, then the number of minutes, and the phone rings when time is up.
   	- An alarm clock: dial **256**, then the time (0730), and the phone rings at that time.
   	- A weather line: dial **1212** for the forecast, read out like the old time-and-temperature numbers.
   	- Optional digit readback speaks each digit you dial (**822**
