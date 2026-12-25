@@ -2471,7 +2471,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
         i18n_str("general.wifi.scanning", "Scanning for nearby networks"),
         i18n_str("general.wifi.ssid_label", "SSID"),
         i18n_str("general.wifi.enter_network", "Enter network name"),
-        i18n_str("general.wifi.rescan", "Rescan"),
+        i18n_str("general.wifi.rescan", "Scan for Wi-Fi networks"),
         i18n_str("general.wifi.ssid_label", "SSID"), ssid_esc,
         i18n_str("general.wifi.password_label", "Password"),
         i18n_str("general.wifi.password_placeholder", "leave blank for an open network"),
