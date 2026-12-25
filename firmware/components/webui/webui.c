@@ -4279,12 +4279,19 @@ static clip_file_state_t clip_file_check(const char *name, char *actual, size_t 
  * often doesn't have (three of four boards on 2026-12-25), so new ones aren't made.
  * "Convert" does the same for a file already on the board. */
 static const char DC_JS[] =
-    "var dcCur,dcA;"
+    "var dcCur,dcA,dcMade;"
     "function dcG(i){return document.getElementById(i);}"
     "function dcPlay(b){if(!dcA)dcA=new Audio();var on=b.classList.contains('playing');"
     "document.querySelectorAll('.dcplay.playing').forEach(function(x){x.classList.remove('playing');x.innerHTML='&#9654;';});"
-    "dcA.pause();if(on)return;dcA.src=b.dataset.src;dcA.play();b.classList.add('playing');b.innerHTML='&#9632;';"
-    "dcA.onended=function(){b.classList.remove('playing');b.innerHTML='&#9654;';};}"
+    "dcA.pause();if(on)return;function off(){b.classList.remove('playing');b.innerHTML='&#9654;';}"
+    "dcA.src=b.dataset.src;b.classList.add('playing');b.innerHTML='&#9632;';dcA.onended=off;"
+    /* AbortError: another clip was started, or this one stopped, before it loaded. */
+    "var p=dcA.play();if(p)p.catch(function(e){if(e.name=='AbortError')return;off();dcNote('This browser could not play that clip ('+e.name+').');});}"
+    "function dcNote(t){var n=dcG('dcnote');n.textContent=t;n.style.display=t?'':'none';}"
+    /* What an upload became, shown above the table once the page has reloaded. */
+    "function dcDone(){try{if(dcMade)sessionStorage.setItem('dcnote',dcMade);}catch(e){}location.reload();}"
+    "function dcTold(){try{var t=sessionStorage.getItem('dcnote');if(t){sessionStorage.removeItem('dcnote');dcNote(t);"
+    "dcG('dcnote').scrollIntoView({block:'center'});}}catch(e){}}"
     "function dcEdit(b){var d=b.dataset,clip=d.kind=='clip',key=d.kind=='key';dcCur=d;"
     "dcG('dct').textContent=clip?'Dial code '+d.code:key?'During a call: '+d.desc:'Built-in: '+d.desc;"
     "dcG('dccode').value=d.code;dcG('dcclip').style.display=clip?'':'none';"
@@ -4325,7 +4332,10 @@ static const char DC_JS[] =
     "if(window.console)console.log('convert failed',e);throw new Error('this browser can\\'t read that audio file. Try an MP3 or WAV');})"
     ".then(function(b){if(b.size>2097152)throw new Error('too long: '+Math.round(b.size/8000)+' seconds, and 260 is the most');return b;});}"
     "function dcPrep(f,base,m){m.textContent='Converting...';"
-    "return dcConv(f).then(function(b){m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';return {blob:b,name:base+'.wav'};});}"
+    "return dcConv(f).then(function(b){m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';"
+    "dcSaid(f.name,b);return {blob:b,name:base+'.wav'};});}"
+    "function dcSaid(from,b){var s=Math.round(b.size/8000);"
+    "dcMade=from+': converted to WAV ('+Math.floor(s/60)+':'+('0'+s%60).slice(-2)+', '+Math.round(b.size/1024)+' KB).';}"
     "function dcShared(d){return Array.prototype.some.call(document.querySelectorAll('[data-kind=clip]'),"
     "function(b){return b.dataset.code!=d.code&&b.dataset.file==d.file;});}"
     "function dcAfter(d,code,desc,file,up){var q=Promise.resolve();"
@@ -4335,15 +4345,15 @@ static const char DC_JS[] =
     "if(code!=d.code)q=q.then(function(){return dcPost('/dialcode_set_code',{old_code:d.code,new_code:code});});"
     "return q;}"
     "function dcBase(n){return n.replace(/\\.[^.]*$/,'');}"
-    "function dcSave(){var d=dcCur,m=dcG('dcmsg'),code=dcG('dccode').value.trim(),p;"
+    "function dcSave(){dcMade='';var d=dcCur,m=dcG('dcmsg'),code=dcG('dccode').value.trim(),p;"
     "if(d.kind=='key'){m.textContent='Saving...';p=dcPost('/fx_key_set',{fx:d.fx,key:code});}"
     "else if(d.kind!='clip'){m.textContent='Saving...';p=dcPost('/fixed_code_set',{def:d.def,new_code:code});}"
     "else{var desc=dcG('dcdesc').value,file=dcG('dcfile').value.trim(),f=dcG('dcup').files[0],"
     "dest=document.querySelector('input[name=clipdest]:checked').value;"
-    "if(f)p=dcPrep(f,dcBase(file||d.file),m).then(function(u){file=u.name;return dcUp(u.blob,u.name,dest);});"
+    "if(f)p=dcPrep(f,dcBase(file||d.file),m).then(function(u){file=u.name;dcMade+=' Dial code '+code+' plays it, saved as '+file+'.';return dcUp(u.blob,u.name,dest);});"
     "else{m.textContent='Saving...';p=Promise.resolve();}"
     "p=p.then(function(){return dcAfter(d,code,desc,file,!!f);});}"
-    "p.then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
+    "p.then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
     /* The name another clip's file has already: song.mp3 must not become a song.wav that a second code plays. */
     "function dcFree(n,d){while(n!=d.file&&Array.prototype.some.call(document.querySelectorAll('#audiofiles option'),"
     "function(o){return o.value==n;}))n=dcBase(n).slice(0,25)+'_'+Math.floor(Math.random()*10)+'.wav';return n;}"
@@ -4352,8 +4362,8 @@ static const char DC_JS[] =
     ".then(function(b){old=b.size;return dcConv(new File([b],d.file));})"
     ".then(function(b){if(/\\.wav$/i.test(d.file)&&b.size>=old)throw new Error('nothing to do: it is already in the board\\'s own format');"
     "var name=dcFree(dcBase(d.file)+'.wav',d);m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';"
-    "return dcUp(b,name,d.where=='sd'?'sd':'flash').then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
-    ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
+    "dcSaid(d.file,b);dcMade+=' Saved as '+name+'.';return dcUp(b,name,d.where=='sd'?'sd':'flash').then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
+    ".then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
     /* Saves on click, so say so beside the box: "Saved" for 2 s, or put it back and say why. */
     "function ppFree(c){var m=c.nextSibling;if(!m||!m.className||m.className!=='ppfm'){m=document.createElement('span');m.className='ppfm';"
     "m.style.cssText='font-size:.8em;margin-left:4px;opacity:.75';c.parentNode.insertBefore(m,c.nextSibling);}"
@@ -4361,15 +4371,15 @@ static const char DC_JS[] =
     "m.textContent='...';fetch('/payphone_free_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'code='+encodeURIComponent(c.dataset.code)+'&free='+(c.checked?1:0)})"
     ".then(function(r){if(!r.ok){c.checked=!c.checked;}done(r.ok);}).catch(function(){c.checked=!c.checked;done(false);});}"
     "function dcAdd(fm){var f=fm.elements.file.files[0],m=dcG('dcaddmsg');if(!f)return false;"
-    "dcPrep(f,dcBase(f.name),m).then(function(u){var fd=new FormData();"
+    "dcPrep(f,dcBase(f.name),m).then(function(u){var fd=new FormData();dcMade+=' Dial code '+fm.elements.new_code.value+' plays it.';"
     "fd.append('new_code',fm.elements.new_code.value);fd.append('desc',fm.elements.desc.value);fd.append('file',u.blob,u.name);"
     "return fetch('/dialcode_upload',{method:'POST',body:fd}).then(dcChk);})"
-    ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
+    ".then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
     /* The operator message's form (append_operator_tab()), same conversion. */
     "function dcOper(fm){var f=fm.elements.file.files[0],m=dcG('opmsg');if(!f)return false;"
     "dcPrep(f,'operator',m).then(function(u){var fd=new FormData();fd.append('file',u.blob,u.name);"
     "return fetch('/operator_upload',{method:'POST',body:fd}).then(dcChk);})"
-    ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
+    ".then(function(){dcDone();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
     "function dcRemove(){if(!confirm('Remove dial code '+dcCur.code+'?'))return;"
     "dcPost('/dialcode_delete/'+encodeURIComponent(dcCur.code),{}).then(function(){location.reload();})"
     ".catch(function(e){dcG('dcmsg').textContent='Failed: '+e.message;});}";
@@ -4419,6 +4429,9 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
                  "a code, its description or its audio. A code is kept even if its file is missing "
                  "or can't be read. Removed codes that came with the board come back after a "
                  "factory reset."));
+
+    off = appendf(buf, cap, off, "<p id=\"dcnote\" class=\"warn-text\" style=\"display:none\"></p>"
+                                 "<script>dcTold();</script>");
 
     /* Lines that send numbers to the server (server numbers first, DISA):
      * these codes are only reachable through the line's local codes prefix. */
@@ -4628,7 +4641,8 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         "<label>Or upload a new file <input type=\"file\" id=\"dcup\" accept=\"audio/*,video/*,.wav,.mp3\"></label>"
         "<p class=\"hint\">Any audio file (even a video's sound): up to 4&nbsp;minutes "
         "20&nbsp;seconds. This browser converts it to the board's own format (8&nbsp;kHz mono WAV) first; "
-        "your original stays on your computer. It replaces the file named above.</p>"
+        "your original stays on your computer. It's saved under the name in the Plays box, as a .wav, "
+        "not under your file's own name.</p>"
         "<p><label class=\"inline\"><input type=\"radio\" name=\"clipdest\" value=\"flash\" checked> "
         "Internal flash (stays with the board)</label><br>"
         "<label class=\"inline\"><input type=\"radio\" name=\"clipdest\" value=\"sd\"%s> microSD card%s</label></p>"
@@ -14081,13 +14095,16 @@ static esp_err_t media_handler(httpd_req_t *req)
      * when the client leaves it open ("bytes=1234-"). */
     size_t start = 0, end = total ? total - 1 : 0;
     bool has_range = false;
-    char rng[64];
+    /* httpd_resp_set_hdr() keeps the pointer, not a copy, and the headers go out with
+     * the first chunk: these must live as long as the response. Inside the ifs below,
+     * the compiler could give chunk[] the same stack, and Content-Range went out as
+     * audio data (no browser would play it, 2026-12-25). */
+    char rng[64], cr[64], disp[STORAGE_MAX_NAME + 32];
     if (total > 0 && httpd_req_get_hdr_value_str(req, "Range", rng, sizeof(rng)) == ESP_OK) {
         size_t rs, re;
         if (sscanf(rng, "bytes=%zu-%zu", &rs, &re) == 2) { start = rs; end = re; has_range = true; }
         else if (sscanf(rng, "bytes=%zu-", &rs) == 1)    { start = rs; has_range = true; }
         if (has_range && (start >= total || start > end)) {
-            char cr[48];
             snprintf(cr, sizeof(cr), "bytes */%zu", total);
             httpd_resp_set_hdr(req, "Content-Range", cr);
             httpd_resp_set_status(req, "416 Range Not Satisfiable");
@@ -14107,7 +14124,6 @@ static esp_err_t media_handler(httpd_req_t *req)
     bool inline_req = httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
                        strstr(query, "inline=1") != NULL;
     if (!inline_req) {
-        char disp[64];
         snprintf(disp, sizeof(disp), "attachment; filename=\"%s\"", name);
         httpd_resp_set_hdr(req, "Content-Disposition", disp);
     }
@@ -14115,7 +14131,6 @@ static esp_err_t media_handler(httpd_req_t *req)
                               is_mp3_name(name) ? "audio/mpeg" : "application/octet-stream");
     httpd_resp_set_hdr(req, "Accept-Ranges", "bytes");
     if (has_range) {
-        char cr[64];
         snprintf(cr, sizeof(cr), "bytes %zu-%zu/%zu", start, end, total);
         httpd_resp_set_hdr(req, "Content-Range", cr);
         httpd_resp_set_status(req, "206 Partial Content");
