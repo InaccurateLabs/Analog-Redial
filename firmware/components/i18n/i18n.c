@@ -218,12 +218,80 @@ static void ensure_loaded(void)
              lang, (unsigned)s_n_entries, (unsigned)got);
 }
 
+/* Advances *pp to the next printf conversion specifier (skipping '%%'),
+ * writing its length-modifier + conversion type into out[0..3] (e.g. "d",
+ * "lu", "s", "f"). Returns 1 if a valid specifier was found, 0 at end of
+ * string, or -1 on an unsupported/dangerous specifier (such as %n, *, $). */
+static int next_fmt_spec(const char **pp, char out[4])
+{
+    const char *p = *pp;
+    while (*p) {
+        if (*p != '%') { p++; continue; }
+        p++;
+        if (*p == '%') { p++; continue; }
+        while (*p == '-' || *p == '+' || *p == ' ' || *p == '#' || *p == '0') p++;
+        if (*p == '*' || *p == '$') return -1;
+        while (*p >= '0' && *p <= '9') p++;
+        if (*p == '$') return -1;
+        if (*p == '.') {
+            p++;
+            if (*p == '*') return -1;
+            while (*p >= '0' && *p <= '9') p++;
+        }
+        size_t o = 0;
+        if (*p == 'h' || *p == 'l') {
+            out[o++] = *p++;
+            if (*p == out[0]) out[o++] = *p++;
+        } else if (*p == 'z' || *p == 't' || *p == 'j') {
+            out[o++] = *p++;
+        }
+        switch (*p) {
+            case 'd': case 'i': case 'u': case 'o': case 'x': case 'X':
+            case 'f': case 'F': case 'e': case 'E': case 'g': case 'G':
+            case 'a': case 'A': case 'c': case 's': case 'p':
+                out[o++] = *p++;
+                out[o] = '\0';
+                *pp = p;
+                return 1;
+            default:
+                return -1; /* %n or truncated/invalid conversion */
+        }
+    }
+    *pp = p;
+    return 0;
+}
+
+/* Rejects translations whose printf conversion sequence disagrees with the
+ * built-in English fallback, preventing format-string OOB reads/writes when
+ * callers pass i18n_str() directly to snprintf(). */
+static bool fmt_compatible(const char *cand, const char *fb)
+{
+    if (!fb) return true;
+    const char *pc = cand, *pf = fb;
+    for (;;) {
+        char sc[4] = "", sf[4] = "";
+        int rc = next_fmt_spec(&pc, sc);
+        int rf = next_fmt_spec(&pf, sf);
+        if (rc < 0) return false;
+        if (rf < 0) return strcmp(cand, fb) == 0;
+        if (rc != rf) return false;
+        if (rc == 0) return true;
+        if (strcmp(sc, sf) != 0) return false;
+    }
+}
+
 const char *i18n_str(const char *key, const char *fallback)
 {
     ensure_loaded();
     for (size_t i = 0; i < s_n_entries; i++) {
         if (strcmp(s_entries[i].key, key) == 0) {
-            return s_entries[i].value[0] ? s_entries[i].value : fallback;
+            const char *val = s_entries[i].value;
+            if (!val[0]) return fallback;
+            if (!fmt_compatible(val, fallback)) {
+                ESP_LOGW(TAG, "ignoring '%s': format specifiers do not match fallback", key);
+                return fallback;
+            }
+            return val;
         }
     }
     return fallback;

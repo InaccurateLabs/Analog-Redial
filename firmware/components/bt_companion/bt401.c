@@ -153,9 +153,12 @@ static void handle_msg(const bt401_msg_t *m, bt_call_state_t *last_call, char *l
 /* The name any Bluetooth module is given, BT401 and BM64 alike: "AnalogRedial-<board name>", keeping letters, digits, '-' and '_' (spaces become '-'): the module takes up to 32 bytes. */
 void bt_board_pairing_name(char *out, size_t len)
 {
+    if (!out || len == 0) return;
     char nm[64];
     board_name_get(nm, sizeof(nm));
-    size_t n = (size_t)snprintf(out, len, "AnalogRedial-");
+    int r = snprintf(out, len, "AnalogRedial-");
+    if (r < 0) { out[0] = '\0'; return; }
+    size_t n = (size_t)r < len ? (size_t)r : len - 1;
     for (const char *c = nm; *c && n + 1 < len; c++) {
         char ch = *c == ' ' ? '-' : *c;
         if ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '-' || ch == '_')
@@ -337,6 +340,7 @@ bool bt401_running(void) { return s_task != NULL; }
 
 void bt401_pairing_name(char *out, size_t len)
 {
+    if (!out || len == 0) return;
     portENTER_CRITICAL(&s_lock);
     strlcpy(out, s_task ? s_st.name : "", len);
     portEXIT_CRITICAL(&s_lock);

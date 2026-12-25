@@ -233,7 +233,9 @@ static void send_text(int fd, const char *status, const char *msg)
     int n = snprintf(b, sizeof(b),
         "HTTP/1.0 %s\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n%s\n",
         status, msg);
-    send(fd, b, n, 0);
+    if (n <= 0) return;
+    if ((size_t)n >= sizeof(b)) n = (int)sizeof(b) - 1;
+    send(fd, b, (size_t)n, 0);
 }
 
 static bool query_val(const char *q, const char *name, char *out, size_t len)
@@ -489,6 +491,8 @@ static void task(void *arg)
         size_t bpf = s_stereo ? 4 : 2;
         if (!drop) {
             size_t chunk = (s_rate * CHUNK_MS / 1000) * bpf;
+            size_t max_chunk = CHUNK_BYTES - (CHUNK_BYTES % bpf);
+            if (chunk > max_chunk) chunk = max_chunk;
             size_t got = xStreamBufferReceive(s_sb, buf, chunk, pdMS_TO_TICKS(150));
             if (got == 0) {
                 /* No audio for 100 ms: the taps were taken over (a call

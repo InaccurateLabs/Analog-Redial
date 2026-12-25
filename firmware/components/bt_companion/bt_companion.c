@@ -1023,7 +1023,8 @@ static void handle_event(uint8_t event_code, const uint8_t *param, uint8_t param
             ESP_LOGI(TAG, "call audio codec: %s", param[0] == 0x02 ? "16 kHz wideband (mSBC)"
                                                    : param[0] == 0x00 ? "8 kHz narrowband (CVSD)" : "other rate");
         else
-            ESP_LOGD(TAG, "codec mode 0x%02X rate 0x%02X", param_len >= 2 ? param[1] : 0, param[0]);
+            ESP_LOGD(TAG, "codec mode 0x%02X rate 0x%02X",
+                     param_len >= 2 ? param[1] : 0, param_len >= 1 ? param[0] : 0);
         break;
     case 0x06: case 0x07: case 0x08: case 0x09: case 0x0A: case 0x0B: /* phone battery/signal/roaming/service */
     case 0x1A: /* AVRCP vendor response */
@@ -1650,6 +1651,8 @@ esp_err_t bt_companion_eeprom_read(uint16_t addr, uint8_t *out, size_t len)
     };
     uint8_t rx[320];
     int n = bt_companion_raw_xfer(cmd, sizeof(cmd), rx, sizeof(rx), 2000);
+    if (n < 0) return ESP_FAIL;
+    if (n > (int)sizeof(rx)) n = (int)sizeof(rx);
     int acl = find_acl_response(rx, n);
     if (acl < 0 || acl + 5 + 10 > n) return ESP_ERR_TIMEOUT;
     int payload = acl + 5;
@@ -1675,6 +1678,8 @@ esp_err_t bt_companion_eeprom_write(uint16_t addr, uint8_t value)
     };
     uint8_t rx[320];
     int n = bt_companion_raw_xfer(cmd, sizeof(cmd), rx, sizeof(rx), 2000);
+    if (n < 0) return ESP_FAIL;
+    if (n > (int)sizeof(rx)) n = (int)sizeof(rx);
     int acl = find_acl_response(rx, n);
     if (acl < 0 || acl + 5 + 2 > n) return ESP_ERR_TIMEOUT;
     int payload = acl + 5;

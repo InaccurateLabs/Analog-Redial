@@ -1351,7 +1351,7 @@ bool hunt_export_line(int k, char *out, size_t len)
         snprintf(out, len, "W\t%u\t%s\n", (unsigned)sz, s_wrong);
     } else if (k == 3) {
         snprintf(out, len, "R\t%s\n", s_repeat);
-    } else if (k - 4 < s_n) {
+    } else if (k >= 4 && k - 4 < s_n) {
         rec_t *c = &s_clue[k - 4];
         char clip[24];
         size_t rsz = 0;
