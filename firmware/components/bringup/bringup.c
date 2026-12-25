@@ -2440,6 +2440,17 @@ static void console_task(void *arg)
         linenoiseFree(line);
     }
 }
+
+#define CONSOLE_STACK 4096
+static esp_timer_handle_t s_console_watch;
+
+/* Twice a second until a computer is on the USB port, then starts the console and stops looking. */
+static void console_watch_cb(void *prompt)
+{
+    if (!usb_serial_jtag_is_connected()) return;
+    if (xTaskCreate(console_task, "console", CONSOLE_STACK, prompt, tskIDLE_PRIORITY + 2, NULL) != pdPASS) return;
+    esp_timer_stop(s_console_watch);
+}
 #endif
 
 /* gpiotest <gpio>: is something driving this pin? Reads it with the internal
@@ -2707,10 +2718,18 @@ void bringup_console_start(void)
      * at once, every time -- measured at ~80% of the CPU, starving the web
      * server, clip playback and Wi-Fi traffic. This one sleeps until a host
      * is there. The REPL object above is still created for its driver/VFS
-     * setup; its own task just never gets started (it waits forever on a
+     * setup; its own task never gets started (it waits on a
      * notification, on the small stack set above). */
     (void)repl;
-    xTaskCreate(console_task, "console", 4096, s_prompt, tskIDLE_PRIORITY + 2, NULL);
+    /* So that task goes (about 1.9 KB back), and ours starts only once a computer is on the port: a phone on a
+     * charger never needs its 4 KB stack. */
+    TaskHandle_t unused = xTaskGetHandle("console_repl");
+    if (unused) vTaskDelete(unused);
+    const esp_timer_create_args_t a = { .callback = console_watch_cb, .arg = s_prompt, .name = "console" };
+    if (esp_timer_create(&a, &s_console_watch) != ESP_OK ||
+        esp_timer_start_periodic(s_console_watch, 500 * 1000) != ESP_OK) {
+        xTaskCreate(console_task, "console", CONSOLE_STACK, s_prompt, tskIDLE_PRIORITY + 2, NULL);
+    }
 #else
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 #endif

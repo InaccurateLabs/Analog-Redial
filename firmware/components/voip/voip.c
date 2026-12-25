@@ -1256,6 +1256,7 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
                 reg_failed(line, code, "the server granted no registration time", 0, msg);
                 return;
             }
+            bool refresh_only = L->registered;   /* logged at debug level: it repeats every minute or so */
             if (!L->registered) { L->registered = true; emit(line, VOIP_EV_REGISTERED, NULL); }
             /* Refresh at half the time, and no later than half what we asked
              * for: a server granting more mustn't let a NAT forget us. */
@@ -1264,11 +1265,12 @@ static void handle_response(const char *msg, const struct sockaddr_in *src)
             L->reg_refresh_at_us = esp_timer_get_time() + (int64_t)refresh * 1000000;
             L->reg_auth_tries = 0;
             L->reg_fails = 0;
+            esp_log_level_t lv = refresh_only ? ESP_LOG_DEBUG : ESP_LOG_INFO;
             if (granted != L->reg_expires)
-                ESP_LOGI(TAG, "line %d: registered as '%s' @ %s for %d s (asked %d)", line, L->user,
-                         s_server, granted, L->reg_expires);
+                ESP_LOG_LEVEL_LOCAL(lv, TAG, "line %d: registered as '%s' @ %s for %d s (asked %d)", line, L->user,
+                                    s_server, granted, L->reg_expires);
             else
-                ESP_LOGI(TAG, "line %d: registered as '%s' @ %s", line, L->user, s_server);
+                ESP_LOG_LEVEL_LOCAL(lv, TAG, "line %d: registered as '%s' @ %s", line, L->user, s_server);
         } else if (code == 423) {
             /* Interval Too Brief: ask again for at least Min-Expires. */
             char me[16];
@@ -1952,8 +1954,16 @@ static void sip_task(void *arg)
             char first[80]; size_t fl = 0;
             while (fl < sizeof(first) - 1 && msg[fl] && msg[fl] != '\r') { first[fl] = msg[fl]; fl++; }
             first[fl] = '\0';
-            ESP_LOGI(TAG, "rx %d from %s: %s", n, inet_ntoa(src.sin_addr), first);
             bool response = strncmp(msg, "SIP/2.0", 7) == 0;
+            /* Keep-alives and registration refreshes come every few seconds and used to push everything else out of
+             * the 8 KB log within ten minutes: debug level. Refused registrations are logged by reg_failed(). */
+            bool routine = strncmp(msg, "OPTIONS ", 8) == 0;
+            if (response) {
+                char cs[40] = "";
+                routine = get_header(msg, "CSeq", NULL, cs, sizeof(cs)) && strstr(cs, "REGISTER");
+            }
+            if (routine) ESP_LOGD(TAG, "rx %d from %s: %s", n, inet_ntoa(src.sin_addr), first);
+            else         ESP_LOGI(TAG, "rx %d from %s: %s", n, inet_ntoa(src.sin_addr), first);
             lock();
             if (rx_cut_short(msg, n)) {
                 /* Acting on part of a message loses its SDP or headers

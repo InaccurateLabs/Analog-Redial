@@ -18,8 +18,3 @@ CONFIG_PARTITION_TABLE_FILENAME="partitions_8mb.csv"
 # assertions drop the file/line/expression strings (74 KB); a failed assertion still aborts and
 # restarts, only its message is shorter. Left ~59 KB: the next growth needs another saving here.
 CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
-
-# v1.6.0: past the slots again (v4: 17.5 KB over, with the SIP and jitter-buffer work), so the
-# 8 MB images are compiled for size (-Os) instead of for debugging (-Og): about 10-15 % smaller.
-# The 16 MB images keep -Og. The echo canceller builds itself with -O2 either way.
-CONFIG_COMPILER_OPTIMIZATION_SIZE=y

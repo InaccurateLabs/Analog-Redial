@@ -731,6 +731,19 @@ static esp_err_t tasks_json_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "heap_min_free", (double)esp_get_minimum_free_heap_size());
     cJSON_AddNumberToObject(root, "heap_largest_block",
                             (double)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    /* The lowest free RAM of each hour, newest first, for a look back over a night. */
+    uint32_t up = (uint32_t)(esp_timer_get_time() / 1000000);
+    cJSON *lows = cJSON_AddArrayToObject(root, "heap_lows");
+    for (int i = 0; i < HEAP_LOW_HOURS; i++) {
+        heap_low_t l;
+        if (!logbuf_heap_low(i, &l)) continue;
+        cJSON *j = cJSON_CreateObject();
+        cJSON_AddNumberToObject(j, "ago_s", (double)(up - l.uptime_s));
+        cJSON_AddNumberToObject(j, "free", l.free);
+        cJSON_AddNumberToObject(j, "largest_block", l.largest_block);
+        cJSON_AddStringToObject(j, "after", l.after);
+        cJSON_AddItemToArray(lows, j);
+    }
     cJSON *arr = cJSON_AddArrayToObject(root, "tasks");
     for (UBaseType_t i = 0; i < n; i++) {
         cJSON *t = cJSON_CreateObject();

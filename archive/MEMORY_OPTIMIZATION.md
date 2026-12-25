@@ -24,8 +24,8 @@ Still to check on a running board: `/api/tasks` after a day, look for any of the
 
 In order of risk, lowest first. Each one: build, run on phone.local, compare `heap_free`, `heap_min_free` and `heap_largest_block` in `/api/tasks` before and after.
 
-1. **Console task stack 4096 → 3072.** Its measured use (~360 B) was only from boards where no console command had run. Run a batch of commands over USB (selftest, wifi, coin capture, bt commands), then read its `stack_free_min` before cutting.
-2. **Compile for size: `CONFIG_COMPILER_OPTIMIZATION_SIZE=y` (-Os instead of -Og).** Frees IRAM (shared with DRAM on the C6) and shrinks stack frames; estimated 5-15 KB. Needs `-Wno-error=format-truncation` (jerub's branch adds it in `firmware/CMakeLists.txt`). Cost: harder step-by-step debugging. Test: a VoIP call, DTMF, tones, a clip, a day of running.
+1. **Console task.** Done another way (2026-12-25): the console task (4 KB stack) starts only once a computer is on the USB port, and ESP-IDF's own unused console task (about 1.9 KB) is deleted. Its stack stays at 4096: nobody has measured it with commands running.
+2. **Compile for size: `CONFIG_COMPILER_OPTIMIZATION_SIZE=y` (-Os instead of -Og).** In `sdkconfig.defaults` and the tracked `sdkconfig` since 2026-12-25. On v4: IRAM 9.5 KB smaller, the image 188 KB smaller. Cost: harder step-by-step debugging. Still to test: a VoIP call, DTMF, tones, a clip, a day of running.
 3. **`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16`** (was 32). **Done:** in the tracked config.
 4. **Wi-Fi code out of IRAM: `CONFIG_ESP_WIFI_IRAM_OPT`, `_EXTRA_IRAM_OPT`, `_RX_IRAM_OPT` all off.** The biggest saving (estimated 30-40 KB) and the riskiest: Wi-Fi code in flash can't run while the flash is written, so call audio may break up during a SPIFFS write, an answering-machine recording, an audio upload or an OTA. Test a VoIP call while each of those happens; keep it only if the audio stays clean.
 5. **Log buffer 8 KB → 4 KB** (`LOGBUF_SIZE` in `components/logbuf/logbuf.c`). Halves the web UI log history. 6 KB is a middle ground. Only if still short after the rest.
@@ -35,3 +35,7 @@ Settings in 2-4 go in `sdkconfig.defaults` **and** the tracked `firmware/sdkconf
 ## Pattern worth reusing
 
 Buffers for a feature that's usually off (diagnostics, streams, logs) are allocated when the feature starts and freed when it stops, not kept as static arrays. Check for a failed allocation and make readers handle "not allocated yet".
+
+## Watching memory on a running board
+
+`GET /api/tasks` has `heap_lows`: the lowest free RAM of each of the last 24 hours, with the largest block and the last log line before it. SIP keep-alives and registration refreshes are at debug level, so the 8 KB log reaches back hours instead of ten minutes. It costs 1.4 KB of static RAM; lower `HEAP_LOW_HOURS` in `logbuf.h` to save it.

@@ -133,3 +133,7 @@ CONFIG_ESP_WIFI_RX_BA_WIN=4
 # packets, taking a call's heap low to 2.8 KB. Call audio that old can't be played in time anyway,
 # so cap it at 16: sends are turned away sooner (ENOMEM) and the queue holds about half the memory.
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+
+# Compiled for size (-Os), not for debugging (-Og): less code in RAM (the C6's IRAM and heap share one memory)
+# and smaller stack frames, so more free heap. The echo canceller builds itself with -O2 either way.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
