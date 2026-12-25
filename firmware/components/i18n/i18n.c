@@ -272,8 +272,8 @@ static bool fmt_compatible(const char *cand, const char *fb)
         char sc[4] = "", sf[4] = "";
         int rc = next_fmt_spec(&pc, sc);
         int rf = next_fmt_spec(&pf, sf);
+        if (rf < 0) return true;   /* "%1 of %2": the page's JavaScript fills it in, printf never sees it */
         if (rc < 0) return false;
-        if (rf < 0) return strcmp(cand, fb) == 0;
         if (rc != rf) return false;
         if (rc == 0) return true;
         if (strcmp(sc, sf) != 0) return false;
