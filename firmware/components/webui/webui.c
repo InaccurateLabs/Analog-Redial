@@ -216,6 +216,11 @@ static page_stream_t *s_ps;
  * watchdog can tell "busy sending a big file to a slow phone" from "stuck".
  * Also bumped from multipart.c. */
 volatile uint32_t g_webui_progress;
+/* A format or a tidy-up of the storage keeps the web server's task busy for minutes, in one call that can't
+ * report progress: electrical's took over 100 s, and the watchdog restarted it before the hidden files were
+ * written back (2026-12-25). The watchdog leaves the server alone until this time (0 = no such job). */
+static volatile int64_t s_long_job_until_us;
+#define LONG_JOB_MAX_US (10 * 60 * 1000000LL)
 
 static void page_stream_send(const char *data, size_t len)
 {
@@ -2969,7 +2974,9 @@ static esp_err_t storage_format_handler(httpd_req_t *req)
     for (int l = 0; l < AUDIO_NUM_LINES; l++)
         if (storage_line_busy(l)) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
     int64_t t0 = esp_timer_get_time();
+    s_long_job_until_us = t0 + LONG_JOB_MAX_US;
     esp_err_t e = storage_format_internal();
+    s_long_job_until_us = 0;
     snprintf(line, sizeof(line), "storage format: %s in %.1f s\n", esp_err_to_name(e), (esp_timer_get_time() - t0) / 1e6);
     ESP_LOGW(TAG, "%s", line);
     if (httpd_req_get_hdr_value_len(req, "Referer") > 0) return redirect_to(req, "/settings?tab=storage");   /* the page's form */
@@ -2990,7 +2997,9 @@ static esp_err_t flashbench_handler(httpd_req_t *req)
     int blen = httpd_req_recv(req, body, sizeof(body) - 1);
     if (blen > 0 && strstr(body, "gc=1")) {   /* tidy the file system instead of measuring */
         int64_t t0 = esp_timer_get_time();
+        s_long_job_until_us = t0 + LONG_JOB_MAX_US;
         esp_err_t ge = storage_gc(0);
+        s_long_job_until_us = 0;
         snprintf(line, sizeof(line), "storage_gc: %s in %.1f s\n", esp_err_to_name(ge), (esp_timer_get_time() - t0) / 1e6);
         return httpd_resp_sendstr(req, line);
     }
@@ -4312,10 +4321,20 @@ static const char DC_JS[] =
      * clip, and Safari gives up on a request after 60 s ("Load failed", 2026-12-25). The one web
      * server also answers others between pieces: with 64 KB ones, status requests that had timed
      * out piled up and took the free memory to 2 KB. A failed upload removes what was sent. */
-    "function dcUp(bl,name,dest,m){var at=0,n=bl.size,u='/media/'+encodeURIComponent(name);"
-    "function go(){if(at>=n)return;m.textContent='Uploading '+Math.round(n/1024)+' KB: '+Math.floor(at*100/n)+'%. Keep this page open.';"
-    "return fetch(u+'?dest='+dest+'&at='+at+'&total='+n,{method:'POST',body:bl.slice(at,at+16384)}).then(dcChk)"
-    ".then(function(){at+=16384;return go();});}"
+    "function dcUp(bl,name,dest,m){var at=0,n=bl.size,bad=0,sz=16384,u='/media/'+encodeURIComponent(name);"
+    "function say(t){m.textContent='Uploading '+Math.round(n/1024)+' KB: '+Math.floor(at*100/n)+'%. '+t;}"
+    /* The board didn't answer (a restart, Wi-Fi, its web server paused): try again for about a
+     * minute. If the piece did arrive, the board answers 409 with the length it has. */
+    "function again(){if(++bad>30)throw new Error('the board stopped answering. Try again');"
+    "say('The board is busy; carrying on in a moment...');"
+    "return new Promise(function(ok){setTimeout(ok,2000);}).then(go);}"
+    "function go(){if(at>=n)return;if(!bad)say('Keep this page open.');var t0=Date.now(),s=sz;"
+    "return fetch(u+'?dest='+dest+'&at='+at+'&total='+n,{method:'POST',body:bl.slice(at,at+s)}).then(function(r){"
+    /* Smaller pieces when the storage is slow, so the board gets to its other work more often. */
+    "if(r.ok){at+=s;bad=0;var ms=Date.now()-t0;sz=ms>1500?Math.max(4096,s/2):ms<500?Math.min(16384,s*2):s;return go();}"
+    "if(r.status>=500||r.status==408){sz=4096;return again();}"
+    "return r.text().then(function(t){return [t];},function(){return null;}).then(function(t){if(!t)return again();"
+    "if(r.status==409&&++bad<=30){at=Math.min(+t[0]||0,n);return go();}throw new Error(t[0]||r.status);});},again);}"
     "return Promise.resolve().then(go).catch(function(e){if(!at)throw e;"
     "return dcDel(name).then(function(){throw e;});});}"
     "function dcDel(name){return fetch('/media_delete/'+encodeURIComponent(name),{method:'POST'}).catch(function(){});}"
@@ -14877,12 +14896,28 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no microSD card in this board");
         return ESP_OK;
     }
+    bool pieces = total < whole;
+    if (pieces) net_job_hold(15000);   /* no check-in or download may pause this server until the pieces stop */
+    /* Writing to worn storage keeps the flash so busy that network packets wait in memory, and an
+     * upload could take the last of it. The page waits 2 s and sends the piece again (dcUp()). */
+    if (pieces && (esp_get_free_heap_size() < 20 * 1024 ||
+                   heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 5 * 1024)) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_send(req, NULL, 0);
+        return ESP_FAIL;   /* closes the connection: the piece's body wasn't read */
+    }
     storage_writer_t w;
-    esp_err_t err = at ? storage_write_continue(name, at, want_sd, &w)
+    size_t have = 0;
+    esp_err_t err = at ? storage_write_continue(name, at, want_sd, &w, &have)
                   : want_sd ? storage_write_begin(name, whole, &w)
                             : storage_write_begin_local(name, whole, &w);
     if (at && err == ESP_ERR_INVALID_SIZE) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "the upload was interrupted; try again");
+        /* An answer or part of a piece got lost: say where to carry on from. */
+        char n[12];
+        snprintf(n, sizeof(n), "%u", (unsigned)have);
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "text/plain");
+        httpd_resp_sendstr(req, n);
         return ESP_OK;
     }
     if (err != ESP_OK) {
@@ -14910,7 +14945,8 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
         g_webui_progress++;
         if (r <= 0) {
             free(chunk);
-            storage_write_abort(&w);
+            if (pieces) { w.more = true; storage_write_end(&w); }   /* keep it: the page carries on from here */
+            else storage_write_abort(&w);
             if (r == HTTPD_SOCK_ERR_TIMEOUT) {
                 httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "upload timed out");
             } else {
@@ -14946,6 +14982,7 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
      * for an actual audio file (see prompts.c) -- skip it for anything
      * else so a JSON upload doesn't leave a bogus prompts-tracking entry
      * behind. */
+    if (pieces) net_job_hold(0);   /* done */
     if (is_wav_name(name) || is_mp3_name(name)) {
         prompts_mark_generated(name);
     }
@@ -15768,7 +15805,7 @@ static void webui_watchdog_task(void *arg)
     int misses = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(WD_PERIOD_MS));
-        if (s_paused) { misses = 0; continue; }
+        if (s_paused || esp_timer_get_time() < s_long_job_until_us) { misses = 0; continue; }
         if (!s_server) {
             /* Not paused, yet not running: a restart after webui_pause() failed, nearly always for
              * want of one free 16 KB block for its stack (memory fragmented by the job that paused
@@ -15790,7 +15827,7 @@ static void webui_watchdog_task(void *arg)
         bool answered = s_wd_alive_us >= asked;
         bool moving = (g_webui_progress + g_autoupdate_progress) != seen;
         seen = g_webui_progress + g_autoupdate_progress;
-        if (answered || moving) {
+        if (answered || moving || esp_timer_get_time() < s_long_job_until_us) {
             if (misses) esp_rom_printf("webui watchdog: web server answering again\n");
             misses = 0;
             continue;

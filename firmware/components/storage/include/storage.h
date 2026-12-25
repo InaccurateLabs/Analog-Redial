@@ -109,9 +109,10 @@ esp_err_t storage_write_begin_growing(const char *name, size_t first_len, storag
 esp_err_t storage_write_begin_local(const char *name, size_t expected_len, storage_writer_t *w);
 
 /* The next piece of a file sent in several requests: adds to the end of it. Fails with
- * ESP_ERR_INVALID_SIZE unless the file is exactly `offset` bytes long so far. The room was
+ * ESP_ERR_INVALID_SIZE unless the file is exactly `offset` bytes long so far; `have` gets how
+ * long it is (0 = no such file), where the sender should carry on from. The room was
  * made by the first piece (storage_write_begin*() with the whole length). */
-esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, storage_writer_t *w);
+esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, storage_writer_t *w, size_t *have);
 
 esp_err_t storage_write_chunk(storage_writer_t *w, const void *data, size_t len);
 esp_err_t storage_write_end(storage_writer_t *w);

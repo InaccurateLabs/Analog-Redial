@@ -528,6 +528,21 @@ bool mem_job_active(void) { return s_jobs > 0; }
 
 static _Atomic(SemaphoreHandle_t) s_net_mu;
 
+static volatile bool       s_hold;
+static volatile TickType_t s_hold_until;
+
+void net_job_hold(uint32_t ms)
+{
+    s_hold_until = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+    s_hold = true;
+}
+
+static bool net_job_held(void)
+{
+    if (s_hold && (int32_t)(s_hold_until - xTaskGetTickCount()) <= 0) s_hold = false;
+    return s_hold;
+}
+
 bool net_job_begin(uint32_t wait_ms)
 {
     SemaphoreHandle_t mu = atomic_load(&s_net_mu);
@@ -537,7 +552,17 @@ bool net_job_begin(uint32_t wait_ms)
         if (atomic_compare_exchange_strong(&s_net_mu, &none, mine)) mu = mine;
         else { vSemaphoreDelete(mine); mu = none; }   /* another task made it first */
     }
-    return xSemaphoreTakeRecursive(mu, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
+    if (xSemaphoreGetMutexHolder(mu) == xTaskGetCurrentTaskHandle())   /* nested: already ours */
+        return xSemaphoreTakeRecursive(mu, 0) == pdTRUE;
+    TickType_t start = xTaskGetTickCount(), wait = pdMS_TO_TICKS(wait_ms);
+    for (;;) {
+        TickType_t spent = xTaskGetTickCount() - start;
+        if (xSemaphoreTakeRecursive(mu, spent < wait ? wait - spent : 0) != pdTRUE) return false;
+        if (!net_job_held()) return true;
+        xSemaphoreGiveRecursive(mu);
+        if (xTaskGetTickCount() - start >= wait) return false;
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
 }
 
 void net_job_end(void) { xSemaphoreGiveRecursive(atomic_load(&s_net_mu)); }

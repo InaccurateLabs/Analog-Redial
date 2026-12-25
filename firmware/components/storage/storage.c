@@ -551,7 +551,7 @@ esp_err_t storage_write_begin_local(const char *name, size_t expected_len, stora
 
 static int64_t s_pieces_us;   /* time spent writing the earlier pieces of the upload in progress */
 
-esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, storage_writer_t *w)
+esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, storage_writer_t *w, size_t *have)
 {
     memset(w, 0, sizeof(*w));
     if (on_sd && !sdcard_acquire()) return ESP_ERR_INVALID_STATE;
@@ -560,7 +560,8 @@ esp_err_t storage_write_continue(const char *name, size_t offset, bool on_sd, st
     if (on_sd) sd_full_path(w->path, sizeof(w->path), name);
     else       full_path(w->path, sizeof(w->path), name);
     struct stat st;
-    esp_err_t err = (stat(w->path, &st) == 0 && (size_t)st.st_size == offset) ? ESP_OK : ESP_ERR_INVALID_SIZE;
+    *have = stat(w->path, &st) == 0 ? (size_t)st.st_size : 0;
+    esp_err_t err = *have == offset ? ESP_OK : ESP_ERR_INVALID_SIZE;
     FILE *f = err == ESP_OK ? fopen(w->path, "ab") : NULL;
     if (!f) {
         if (on_sd) { sdcard_release(); w->sd_held = false; }

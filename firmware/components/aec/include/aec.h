@@ -132,6 +132,10 @@ uint32_t mem_low_point(void);
 #define NET_JOB_WAIT_HTTPD_MS 8000
 bool net_job_begin(uint32_t wait_ms);
 void net_job_end(void);
+/* Keep new jobs from starting for the next `ms`: an upload from a web page calls this with every
+ * piece, since a job that pauses the web server cuts the upload off (2026-12-25). A job already
+ * running isn't affected. net_job_begin() waits for it, up to its wait_ms. */
+void net_job_hold(uint32_t ms);
 
 /* audio.c says when the canceller is actually running (a call is reading its
  * output). The CPU is held at full speed only then, so a line left enabled

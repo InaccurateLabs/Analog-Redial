@@ -6,3 +6,4 @@ static inline SemaphoreHandle_t xSemaphoreCreateRecursiveMutex(void) { return (S
 static inline void vSemaphoreDelete(SemaphoreHandle_t m) { (void)m; }
 static inline int xSemaphoreTakeRecursive(SemaphoreHandle_t m, unsigned t) { (void)m; (void)t; return 1; }
 static inline int xSemaphoreGiveRecursive(SemaphoreHandle_t m) { (void)m; return 1; }
+static inline void *xSemaphoreGetMutexHolder(SemaphoreHandle_t m) { (void)m; return 0; }
