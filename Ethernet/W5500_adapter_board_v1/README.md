@@ -1,27 +1,16 @@
 # W5500 adapter board v1
 
-> ⛔ **Laid out, not built or tested yet.** Check U1's footprint against your module before
-> ordering (see [Before ordering](#before-ordering)).
+> ⛔ **Laid out, not built or tested yet.** Check U1's footprint against your module before ordering (see [Before ordering](#before-ordering)).
 
-A small carrier that adds wired Ethernet to Analog Redial **v7**. It holds a W5500 Ethernet
-module (a WIZnet **WIZ850io** or one of its clones: the small board with an RJ45 and two rows of
-6 pins), plugs onto the main board's Ethernet header **J5**, and sticks off the main board's
-right-hand end so the RJ45 is reachable from the edge.
+A small carrier that adds wired Ethernet to Analog Redial **v7**. It holds a W5500 Ethernet module (a WIZnet **WIZ850io** or one of its clones: the small board with an RJ45 and two rows of 6 pins), plugs onto the main board's Ethernet header **J5**, and sticks off the main board's right-hand end so the RJ45 is reachable from the edge.
 
 ## How it works
 
-- **SPI, shared with the microSD card.** The W5500 sits on the same SCLK, MOSI and MISO lines as
-  the card, with its own chip-select (ETH_CS, GPIO15 on the main board). The card keeps its own
-  chip-select (GPIO21), so both can be used at the same time.
-- **Its own 3.3 V.** The module draws about 150 mA, more than the main board's 3.3 V regulator
-  should supply on top of its own load, so the carrier takes +5 V from J5 and makes 3.3 V with
-  U2, an AP2112K-3.3 LDO. The main board's +5 V comes through a diode and can be about 4.5 V;
-  the AP2112K needs only about 0.3 V of headroom.
-- **Power-up reset.** R1 and C5 hold the module's RSTn low for a moment after power-up
-  (about 1 ms), then R1 pulls it high. The firmware doesn't drive reset.
+- **SPI, shared with the microSD card.** The W5500 sits on the same SCLK, MOSI and MISO lines as the card, with its own chip-select (ETH_CS, GPIO15 on the main board). The card keeps its own chip-select (GPIO21), so both can be used at the same time.
+- **Its own 3.3 V.** The module draws about 150 mA, more than the main board's 3.3 V regulator should supply on top of its own load, so the carrier takes +5 V from J5 and makes 3.3 V with U2, an AP2112K-3.3 LDO. The main board's +5 V comes through a diode and can be about 4.5 V; the AP2112K needs only about 0.3 V of headroom.
+- **Power-up reset.** R1 and C5 hold the module's RSTn low for a moment after power-up (about 1 ms), then R1 pulls it high. The firmware doesn't drive reset.
 - **No interrupt line.** The module's INT pin isn't connected: the firmware polls the W5500.
-- **J1 is on the underside.** The 2×4 socket is fitted on the bottom of the carrier and plugs
-  straight down onto J5; the module sits on top.
+- **J1 is on the underside.** The 2×4 socket is fitted on the bottom of the carrier and plugs straight down onto J5; the module sits on top.
 
 ## J1 pinout
 
@@ -46,17 +35,13 @@ The same as the main board's J5:
 | U1 | 1 | W5500 module: WIZnet WIZ850io or a clone with the same pinout | 2× 1×6, 2.54 mm | WIZnet distributors, or AliExpress ("W5500 WIZ850io") |
 | (U1) | 2 | 1×6 female socket, 2.54 mm (optional: to plug the module in instead of soldering it) | 1×6 THT | any 2.54 mm single-row socket |
 
-JLCPCB can fit U2, C1, C2, C4, C5 and R1 (all on the underside, with J1, so order bottom-side
-assembly). J1 and the module (or its sockets) are through-hole parts to solder by hand.
+JLCPCB can fit U2, C1, C2, C4, C5 and R1 (all on the underside, with J1, so order bottom-side assembly). J1 and the module (or its sockets) are through-hole parts to solder by hand.
 
 **On the main board** (v7), J5 needs a 2×4 2.54 mm **pin header** (male) to take J1.
 
 ## Before ordering
 
-- **Check U1's footprint against your module.** The seller's pin drawing is a bottom view.
-  From the top, with the RJ45 end away from you, the J1 row (GND, GND, MOSI, SCLK, CS, INT)
-  should be on the right and the J2 row (GND, 3V3, 3V3, NC, RST, MISO) on the left. A quick
-  check: the first pin of each row is GND, which beeps to the RJ45's metal shield.
+- **Check U1's footprint against your module.** The seller's pin drawing is a bottom view. From the top, with the RJ45 end away from you, the J1 row (GND, GND, MOSI, SCLK, CS, INT) should be on the right and the J2 row (GND, 3V3, 3V3, NC, RST, MISO) on the left. A quick check: the first pin of each row is GND, which beeps to the RJ45's metal shield.
 - **J1 goes on the underside:** flipped, its pin 1 lands on the main board's J5 pin 1.
 
 ## Files

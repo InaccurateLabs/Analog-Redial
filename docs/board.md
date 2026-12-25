@@ -2,9 +2,7 @@
 
 # 1 · Get a board
 
-The Analog Redial board is a small 2-layer PCB. A fab house makes it and
-places the small surface-mount parts (the audio codec, resistors,
-capacitors and diodes). You add the larger through-hole parts with a soldering iron in [step 2](bom.md).
+The Analog Redial board is a small 2-layer PCB. A fab house makes it and places the small surface-mount parts (the audio codec, resistors, capacitors and diodes). You add the larger through-hole parts with a soldering iron in [step 2](bom.md).
 
 <table>
   <tr>
@@ -19,10 +17,7 @@ capacitors and diodes). You add the larger through-hole parts with a soldering i
 
 ## Which board
 
-**v6 is the current board: order or build that one.** It runs two phone lines, the microSD
-card, the Coin Return board and four extra I/O pins all at once, takes the cheaper clone
-module with nothing to cut off, and protects itself from a wrong DC adapter. v5 and v5.1
-boards are already out there and stay fully supported; their guides are below.
+**v6 is the current board: order or build that one.** It runs two phone lines, the microSD card, the Coin Return board and four extra I/O pins all at once, takes the cheaper clone module with nothing to cut off, and protects itself from a wrong DC adapter. v5 and v5.1 boards are already out there and stay fully supported; their guides are below.
 
 | | **v6**, current | **v5** | **v5.1** | **v4** |
 |---|---|---|---|---|
@@ -41,17 +36,9 @@ boards are already out there and stay fully supported; their guides are below.
 | KiCad project | [`Analog Redial v6`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v6) | [`Analog Redial v5`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v5) (as fabbed) | [`Analog Redial v5.1`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v5.1) | [`Analog Redial v4`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v4) |
 | Schematic | [PDF](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/kicad/Analog%20Redial%20v6/Analog_Redial_v6_schematic.pdf) · [image](hardware-smd6.md#schematic-and-layout) | [Image](hardware-smd5.md#2-schematic-and-layout) | same as v5 | [Image](hardware-smd4.md#2-schematic-and-layout) |
 
-Not sure which board you have? The version is printed on the silkscreen. A v6 board also
-has outlines for two JST headers (J10 and J11) and a small 16-pin chip (U6) near line 1's
-SLIC, where v4 and v5 have the 2×4 J5 header.
+Not sure which board you have? The version is printed on the silkscreen. A v6 board also has outlines for two JST headers (J10 and J11) and a small 16-pin chip (U6) near line 1's SLIC, where v4 and v5 have the 2×4 J5 header.
 
-> ⚠️ **v5 boards with the 30-pin clone module: read before soldering.** On a v5 board the clone's
-> **bottom-right 5V pin** is wired to **GND** (the footprint is wrong for the clone's pinout). If you fit a
-> clone, **take that pin out**: cut it off the module, or leave it unsoldered, so it doesn't connect to the
-> board at all. The **bottom-left 5V pin** is then the module's only 5 V connection, and it is enough. Left
-> in, the pin shorts the 5 V rail to ground. With the power off, check with a meter that the 5 V pin has no
-> continuity to ground. The genuine 32-pin DevKitC-1 is not affected. **v5.1** (and v6) have the footprint
-> fixed, so nothing needs removing there.
+> ⚠️ **v5 boards with the 30-pin clone module: read before soldering.** On a v5 board the clone's **bottom-right 5V pin** is wired to **GND** (the footprint is wrong for the clone's pinout). If you fit a clone, **take that pin out**: cut it off the module, or leave it unsoldered, so it doesn't connect to the board at all. The **bottom-left 5V pin** is then the module's only 5 V connection, and it is enough. Left in, the pin shorts the 5 V rail to ground. With the power off, check with a meter that the 5 V pin has no continuity to ground. The genuine 32-pin DevKitC-1 is not affected. **v5.1** (and v6) have the footprint fixed, so nothing needs removing there.
 
 
 ## Three ways to get one
@@ -64,11 +51,7 @@ SLIC, where v4 and v5 have the 2×4 J5 header.
 
 ## What it costs
 
-The bare board plus SMT assembly, delivered to the US. **Assembly includes
-the SMT parts themselves**, so don't count the codec and passives again.
-Quoted October 2026 for v5: 1.6 mm, lead-free HASL, top-side assembly only.
-v6 adds three small SMT parts (U6, U7 and D13), a few dollars more per order
-in parts and Extended-part fees; get a fresh quote when you upload.
+The bare board plus SMT assembly, delivered to the US. **Assembly includes the SMT parts themselves**, so don't count the codec and passives again. Quoted October 2026 for v5: 1.6 mm, lead-free HASL, top-side assembly only. v6 adds three small SMT parts (U6, U7 and D13), a few dollars more per order in parts and Extended-part fees; get a fresh quote when you upload.
 
 | | **5 boards** (the minimum) |
 |---|---:|
@@ -82,33 +65,16 @@ in parts and Extended-part fees; get a fresh quote when you upload.
 | **Per board** | **$17.11** |
 | Per board with the hand-solder parts (about $19, plus about $1 of DigiKey shipping) | **about $37** |
 
-JLCPCB's minimum order is 5, so you end up with four spare boards. Most of
-the price is fixed set-up and shipping.
+JLCPCB's minimum order is 5, so you end up with four spare boards. Most of the price is fixed set-up and shipping.
 
 
 ## Ordering from JLCPCB
 
-> **Referral link:** [jlcpcb.com](https://jlcpcb.com/?from=EGRLSA). If you order
-> through this link, I get a small kickback from JLCPCB. It helps pay for new
-> board revisions. Thanks!
+> **Referral link:** [jlcpcb.com](https://jlcpcb.com/?from=EGRLSA). If you order through this link, I get a small kickback from JLCPCB. It helps pay for new board revisions. Thanks!
 
-1. **Get the production files.** Open the KiCad project and export Gerbers,
-   BOM and CPL with the
-   [JLCPCB Tools plugin](https://github.com/Bouni/kicad-jlcpcb-tools). To
-   open the schematic for editing, also install the shared symbol and
-   footprint library,
-   [InaccurateLabs/MajorHack-Kicad-Libraries](https://github.com/InaccurateLabs/MajorHack-Kicad-Libraries).
-2. **v4 and v5 only: pick your build** before generating the CPL: dual-line, or
-   single-line with microSD. See [Build options](bom.md#build-options): on those
-   boards the second line's support parts and the microSD socket are mutually
-   exclusive. **v6** has no choice to make: the fab places everything, and the
-   board does both. Its ready-made fab files (Gerbers, BOM and CPL) are in the v6
-   KiCad project's `jlcpcb/production_files/` folder.
-3. **Upload the Gerbers** at [jlcpcb.com](https://jlcpcb.com/?from=EGRLSA) (referral link): 2 layers, 1.6 mm, any colour, and
-   surface finish **lead-free HASL** (or HASL). Turn on **PCB Assembly**, top
-   side, **Economic**. JLCPCB only offers Economic assembly with a HASL
-   finish: pick OSP or ENIG and it switches to Standard assembly, which costs
-   about twice as much.
+1. **Get the production files.** Open the KiCad project and export Gerbers, BOM and CPL with the [JLCPCB Tools plugin](https://github.com/Bouni/kicad-jlcpcb-tools). To open the schematic for editing, also install the shared symbol and footprint library, [InaccurateLabs/MajorHack-Kicad-Libraries](https://github.com/InaccurateLabs/MajorHack-Kicad-Libraries).
+2. **v4 and v5 only: pick your build** before generating the CPL: dual-line, or single-line with microSD. See [Build options](bom.md#build-options): on those boards the second line's support parts and the microSD socket are mutually exclusive. **v6** has no choice to make: the fab places everything, and the board does both. Its ready-made fab files (Gerbers, BOM and CPL) are in the v6 KiCad project's `jlcpcb/production_files/` folder.
+3. **Upload the Gerbers** at [jlcpcb.com](https://jlcpcb.com/?from=EGRLSA) (referral link): 2 layers, 1.6 mm, any colour, and surface finish **lead-free HASL** (or HASL). Turn on **PCB Assembly**, top side, **Economic**. JLCPCB only offers Economic assembly with a HASL finish: pick OSP or ENIG and it switches to Standard assembly, which costs about twice as much.
 4. **Upload the BOM and CPL** and work through the checklist:
 
 | | Check |
@@ -119,8 +85,7 @@ the price is fixed set-up and shipping.
 
 ### SMT parts worth knowing
 
-Everything else on the SMT side is commodity Basic-library parts costing
-fractions of a cent. The KiCad BOM export lists them all.
+Everything else on the SMT side is commodity Basic-library parts costing fractions of a cent. The KiCad BOM export lists them all.
 
 | Part | JLC (LCSC) | Notes |
 |------|------------|-------|
@@ -133,17 +98,11 @@ Budget about $2 in SMT parts, plus about $3 setup per unique Extended part.
 
 ## Safety
 
-**Never connect the phone ports to a wall jack or a telephone-company line.**
-Each phone port is a telephone-company side (FXS) interface, not a line
-input: it supplies about 48 V DC off-hook and about 60 V AC while ringing, with peaks near 90 V. That
-can injure someone and damage the telephone network. The board is only for
-connecting to phones directly; it reaches the outside world over Wi-Fi
-(VoIP), and nothing on it connects to a telco line.
+**Never connect the phone ports to a wall jack or a telephone-company line.** Each phone port is a telephone-company side (FXS) interface, not a line input: it supplies about 48 V DC off-hook and about 60 V AC while ringing, with peaks near 90 V. That can injure someone and damage the telephone network. The board is only for connecting to phones directly; it reaches the outside world over Wi-Fi (VoIP), and nothing on it connects to a telco line.
 
 ## The case
 
-3D-printable cases are on the [case page](case.md): v4 (single and dual line) and
-v5 (one line). v6 has the same outline and mounting holes as v5.
+3D-printable cases are on the [case page](case.md): v4 (single and dual line) and v5 (one line). v6 has the same outline and mounting holes as v5.
 
 ---
 

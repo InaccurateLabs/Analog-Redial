@@ -1,30 +1,16 @@
 # Design Verification Test (DVT) Protocol
 
-End-to-end verification of the ESP32-C6 rotary phone gateway's features. Most
-tests are **automated** by [`verify.py`](verify.py) (host-side, drives the
-device's HTTP API + optionally the serial console). A few require a **human**
-(lift a real handset, listen to a tone) and are called out as `MANUAL`.
+End-to-end verification of the ESP32-C6 rotary phone gateway's features. Most tests are **automated** by [`verify.py`](verify.py) (host-side, drives the device's HTTP API + optionally the serial console). A few require a **human** (lift a real handset, listen to a tone) and are called out as `MANUAL`.
 
 ## How the automation works
 
-Two device-side facilities make hands-free testing possible (both off in
-normal use, toggled per-run by the harness — see Settings → Diagnostics or
-`POST /test/*`):
+Two device-side facilities make hands-free testing possible (both off in normal use, toggled per-run by the harness — see Settings → Diagnostics or `POST /test/*`):
 
-- **Injection test mode** (`telephony_test_*`): simulates a handset —
-  off-hook, hang-up, and dialed digits — fed into the exact same telephony
-  state machine a real handset drives. The injected hook state also shadows
-  the real SLIC, so post-clip / post-record transitions behave identically to
-  a physical phone.
-- **Audio TX→RX loopback** (`audio_set_test_loopback`): feeds synthesized TX
-  audio (dial tone, DTMF, a playing clip) back into the RX chain (level meter
-  + DTMF detector), so a test can confirm audio is actually produced and
-  detectable without a handset. This is a DSP-domain loopback; it does **not**
-  exercise the analog codec I/O (that's what the mic→speaker `loopback`
-  command + a listen are for).
+- **Injection test mode** (`telephony_test_*`): simulates a handset — off-hook, hang-up, and dialed digits — fed into the exact same telephony state machine a real handset drives. The injected hook state also shadows the real SLIC, so post-clip / post-record transitions behave identically to a physical phone.
+- **Audio TX→RX loopback** (`audio_set_test_loopback`): feeds synthesized TX audio (dial tone, DTMF, a playing clip) back into the RX chain (level meter
+  + DTMF detector), so a test can confirm audio is actually produced and detectable without a handset. This is a DSP-domain loopback; it does **not** exercise the analog codec I/O (that's what the mic→speaker `loopback` command + a listen are for).
 
-State is observed via `GET /api/status` (per-line `state`, `last_number`,
-`rx_level`; plus `test_mode`, `test_loopback`, `log_level`).
+State is observed via `GET /api/status` (per-line `state`, `last_number`, `rx_level`; plus `test_mode`, `test_loopback`, `log_level`).
 
 ## Running it
 
@@ -35,14 +21,11 @@ cd firmware/test
 ./verify.py --host 192.168.0.233 --serial auto --physical       # + ring/SLIC
 ```
 
-- `--serial` adds tests that need the console (DTMF gen→detect, tone frequency
-  checks, `sd_test`). Opening the serial port resets the board; the harness
-  waits for it to re-join WiFi before starting.
+- `--serial` adds tests that need the console (DTMF gen→detect, tone frequency checks, `sd_test`). Opening the serial port resets the board; the harness waits for it to re-join WiFi before starting.
 - `--physical` opts into actions that energize the line (ring, SLIC drive).
 - `--only <name>` / `--skip <name>` to filter; `-v` for per-step detail.
 
-The harness prints a PASS/FAIL line per test and a summary; exit code is the
-number of failures.
+The harness prints a PASS/FAIL line per test and a summary; exit code is the number of failures.
 
 ---
 
@@ -75,19 +58,11 @@ Tests 17–19 touch real hardware / require a person; the rest are automated.
 ## Interpreting results
 
 - **PASS** — assertion held.
-- **FAIL** — assertion failed; the line shows expected vs. actual. Investigate
-  before shipping.
-- **SKIP** — prerequisite missing (`--serial` not given, file not present,
-  `--physical` not set). Not a failure, but that coverage didn't run.
+- **FAIL** — assertion failed; the line shows expected vs. actual. Investigate before shipping.
+- **SKIP** — prerequisite missing (`--serial` not given, file not present, `--physical` not set). Not a failure, but that coverage didn't run.
 
 ## Notes / limits
 
-- Loopback tests verify the DSP chain (synthesis → detect), not the analog
-  codec path or the SLIC/handset audio — verify those by ear with the
-  mic→speaker `loopback` command and a real handset (test 19).
-- Dialing tests use injection, which drives the real FSM/dialplan/player, so a
-  PASS means the software path works end to end; the only thing simulated is
-  the handset's hook + pulses.
-- Clip-playback tests need the clip's WAV actually in storage. Fresh boards
-  ship only `operator.wav`; other clips report a confirm-tone fallback (still a
-  valid, tested path) until you upload audio for them.
+- Loopback tests verify the DSP chain (synthesis → detect), not the analog codec path or the SLIC/handset audio — verify those by ear with the mic→speaker `loopback` command and a real handset (test 19).
+- Dialing tests use injection, which drives the real FSM/dialplan/player, so a PASS means the software path works end to end; the only thing simulated is the handset's hook + pulses.
+- Clip-playback tests need the clip's WAV actually in storage. Fresh boards ship only `operator.wav`; other clips report a confirm-tone fallback (still a valid, tested path) until you upload audio for them.

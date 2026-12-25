@@ -2,14 +2,9 @@
 
 # Home Assistant
 
-> **Experimental.** Tested against Mosquitto and a Home Assistant Core
-> install: the webhook, MQTT discovery (the board shows up as a device with
-> line state, events, the ring button and the message counters), events, and
-> the ring button. The REST sensor and `rest_command` YAML in §2 and §3 is
-> untested. Expect to adjust it. Reports welcome.
+> **Experimental.** Tested against Mosquitto and a Home Assistant Core install: the webhook, MQTT discovery (the board shows up as a device with line state, events, the ring button and the message counters), events, and the ring button. The REST sensor and `rest_command` YAML in §2 and §3 is untested. Expect to adjust it. Reports welcome.
 
-There's no add-on or integration to install. The board already speaks plain
-HTTP, so Home Assistant talks to it with built-in pieces:
+There's no add-on or integration to install. The board already speaks plain HTTP, so Home Assistant talks to it with built-in pieces:
 
 | Direction | How | Good for |
 |---|---|---|
@@ -18,9 +13,7 @@ HTTP, so Home Assistant talks to it with built-in pieces:
 | The board tells HA | A **webhook**: the board POSTs each event the moment it happens | "Someone dialed 42", "the phone is ringing", "new message" |
 | Both, with no YAML | **MQTT** with auto-discovery: the board shows up in Home Assistant as a device | Everything above, as ready-made entities (§4) |
 
-The examples assume the board is `phone.local` and Home Assistant is
-`homeassistant.local:8123`. Use IP addresses if `.local` names don't work on
-your network.
+The examples assume the board is `phone.local` and Home Assistant is `homeassistant.local:8123`. Use IP addresses if `.local` names don't work on your network.
 
 ## 1. Events from the board (webhook)
 
@@ -30,9 +23,7 @@ On the board: **Settings → HA → Webhook** (turn Home Assistant on at the top
 http://homeassistant.local:8123/api/webhook/redial-phone
 ```
 
-and press **Send test event**. Change `redial-phone` to something hard to
-guess: anyone on your network who knows the ID can trigger the automation.
-Only `http://` works; the board doesn't do HTTPS here.
+and press **Send test event**. Change `redial-phone` to something hard to guess: anyone on your network who knows the ID can trigger the automation. Only `http://` works; the board doesn't do HTTPS here.
 
 Every event is a POST with a small JSON body:
 
@@ -55,12 +46,9 @@ Every event is a POST with a small JSON body:
 | `power` | The board restarted after its power supply dipped (a brownout), sent shortly after it starts | `restarted after a brownout` |
 | `test` | The **Send test event** button | |
 
-`line` counts from 0. `time` is Unix seconds, or 0 if the board hasn't set
-its clock yet.
+`line` counts from 0. `time` is Unix seconds, or 0 if the board hasn't set its clock yet.
 
-In Home Assistant, an automation with a webhook trigger receives them. Two
-examples, a dial code that turns on a light and a notification for a new
-message:
+In Home Assistant, an automation with a webhook trigger receives them. Two examples, a dial code that turns on a light and a notification for a new message:
 
 ```yaml
 # automations.yaml
@@ -95,11 +83,7 @@ message:
         message: "New message on the rotary phone ({{ trigger.json.detail }})"
 ```
 
-For a code that exists only for Home Assistant, add it under Settings → Dial
-Codes → **Home Assistant codes**: dialing it plays the OK tone and sends the
-`dial` event, and nothing else happens on the board. Its **Test** button sends
-the event without dialing. Every other dial code still does its own job as
-well as sending `dial`.
+For a code that exists only for Home Assistant, add it under Settings → Dial Codes → **Home Assistant codes**: dialing it plays the OK tone and sends the `dial` event, and nothing else happens on the board. Its **Test** button sends the event without dialing. Every other dial code still does its own job as well as sending `dial`.
 
 ## 2. Reading the board (REST sensor)
 
@@ -133,18 +117,13 @@ rest:
         value_template: "{{ value_json.lines[0].state != 'IDLE' }}"
 ```
 
-A line's `state` is one of `IDLE`, `DIALTONE`, `DIALING`, `RINGBACK`,
-`RINGING`, `INCALL`, `BUSY`, `REORDER`, `PLAYING`, `RECORDING`,
-`OFFHOOK_ALERT`, `PLAYING_RECORD_PROMPT`, `RECORD_BEEP`, `BT_PASSTHROUGH`.
-On a two-line board, copy the line sensors with `lines[1]`.
+A line's `state` is one of `IDLE`, `DIALTONE`, `DIALING`, `RINGBACK`, `RINGING`, `INCALL`, `BUSY`, `REORDER`, `PLAYING`, `RECORDING`, `OFFHOOK_ALERT`, `PLAYING_RECORD_PROMPT`, `RECORD_BEEP`, `BT_PASSTHROUGH`. On a two-line board, copy the line sensors with `lines[1]`.
 
-Polling every 10 s misses short events. For anything that should trigger
-an automation, use the webhook.
+Polling every 10 s misses short events. For anything that should trigger an automation, use the webhook.
 
 ## 3. Controlling the board (rest_command)
 
-If you've set a web password, keep the `username`/`password` lines (the
-username can be anything). Otherwise delete them.
+If you've set a web password, keep the `username`/`password` lines (the username can be anything). Otherwise delete them.
 
 ```yaml
 # configuration.yaml
@@ -199,20 +178,13 @@ Used from an automation:
       data: { line: 0, secs: 3 }
 ```
 
-The board answers these with a redirect to its settings page; Home
-Assistant treats that as success.
+The board answers these with a redirect to its settings page; Home Assistant treats that as success.
 
 ## 4. MQTT with auto-discovery
 
-Settings → HA → **MQTT**. Tick **Enabled**, enter the
-broker (`homeassistant.local`, or `192.168.1.5:1883` for another port), the
-broker's user and password, and Save. It connects within a few seconds. Untick
-it and Save to switch it off again; nothing is allocated while it's off and
-there is no reboot either way.
+Settings → HA → **MQTT**. Tick **Enabled**, enter the broker (`homeassistant.local`, or `192.168.1.5:1883` for another port), the broker's user and password, and Save. It connects within a few seconds. Untick it and Save to switch it off again; nothing is allocated while it's off and there is no reboot either way.
 
-You need an MQTT broker; in Home Assistant that's the **Mosquitto broker**
-add-on plus the MQTT integration. The board then appears under
-Settings → Devices as one device, with:
+You need an MQTT broker; in Home Assistant that's the **Mosquitto broker** add-on plus the MQTT integration. The board then appears under Settings → Devices as one device, with:
 
 | Entity | What it is |
 |---|---|
@@ -224,52 +196,28 @@ Settings → Devices as one device, with:
 | **Pin output buttons** | One per pin dial code (Settings → Dial Codes → Pin outputs): press to fire it. Home Assistant codes don't get a button; they come in as `dial` events |
 | **Wi-Fi signal**, **Free memory** | Diagnostics, every 60 s |
 
-The topics are `redial/<id>/...`, where `<id>` is `redial_` plus the last six
-hex digits of the board's MAC address. Commands arrive on
-`redial/<id>/cmd/ring/<line>` (payload: seconds, 1 to 15),
-`redial/<id>/cmd/pin/<code>` and `redial/<id>/cmd/messages_seen`. Pin buttons
-are announced when the board connects, so save the MQTT card again after
-adding or removing a pin code.
+The topics are `redial/<id>/...`, where `<id>` is `redial_` plus the last six hex digits of the board's MAC address. Commands arrive on `redial/<id>/cmd/ring/<line>` (payload: seconds, 1 to 15), `redial/<id>/cmd/pin/<code>` and `redial/<id>/cmd/messages_seen`. Pin buttons are announced when the board connects, so save the MQTT card again after adding or removing a pin code.
 
-**Costs.** The MQTT code adds about 50 KB to the firmware image. While
-connected it holds about 21 KB of the board's free memory (around 72 KB when
-idle), and gives most of it back when switched off. Leave it off if you don't
-use it.
+**Costs.** The MQTT code adds about 50 KB to the firmware image. While connected it holds about 21 KB of the board's free memory (around 72 KB when idle), and gives most of it back when switched off. Leave it off if you don't use it.
 
-**Safety.** Anyone who can publish to the broker can ring the phone and fire
-your pin outputs, so give the broker a password and don't expose it to the
-internet. Only plain `mqtt://` is supported, not TLS: the encrypted
-connection needs about 35 KB more memory than the board can spare.
+**Safety.** Anyone who can publish to the broker can ring the phone and fire your pin outputs, so give the broker a password and don't expose it to the internet. Only plain `mqtt://` is supported, not TLS: the encrypted connection needs about 35 KB more memory than the board can spare.
 
 ## Other systems
 
 Nothing above needs Home Assistant itself, only its pieces:
 
-- **The webhook** is a plain HTTP POST of the JSON shown in §1 to any
-  `http://` address. Node-RED, n8n, openHAB, Domoticz, Hubitat or a small
-  script can receive it.
-- **MQTT** is plain MQTT (port 1883, no TLS) to any broker. Any client that
-  can subscribe to `redial/<id>/#` works, e.g. Node-RED, openHAB, ioBroker,
-  Domoticz or Homey.
-- **Auto-discovery** is the Home Assistant-specific part: the board announces
-  its entities under `homeassistant/...`. A few other systems read that
-  format; the rest can ignore it and use the topics directly.
+- **The webhook** is a plain HTTP POST of the JSON shown in §1 to any `http://` address. Node-RED, n8n, openHAB, Domoticz, Hubitat or a small script can receive it.
+- **MQTT** is plain MQTT (port 1883, no TLS) to any broker. Any client that can subscribe to `redial/<id>/#` works, e.g. Node-RED, openHAB, ioBroker, Domoticz or Homey.
+- **Auto-discovery** is the Home Assistant-specific part: the board announces its entities under `homeassistant/...`. A few other systems read that format; the rest can ignore it and use the topics directly.
 - **REST** (§2 and §3) works from anything that can make an HTTP request.
 
-None of this has been tried against anything but a Mosquitto broker. Services
-that require HTTPS (cloud webhooks) can't be called directly, because the
-board only speaks plain HTTP; run a local relay such as Node-RED between them.
+None of this has been tried against anything but a Mosquitto broker. Services that require HTTPS (cloud webhooks) can't be called directly, because the board only speaks plain HTTP; run a local relay such as Node-RED between them.
 
 ## Limits
 
-- **Plain HTTP, both ways.** The password and webhook ID cross your network
-  unencrypted, the same as the web interface. Keep both on a trusted LAN.
-- **Events are fire-and-forget.** The board queues up to 8 and drops the
-  rest; if Home Assistant is down, they're lost, not retried.
-  `/api/status` shows `webhook_last_status`: the HTTP status of the last
-  post, or a negative number if it never got an answer.
-- **MQTT and the webhook are independent.** Use either or both; they send
-  the same events.
+- **Plain HTTP, both ways.** The password and webhook ID cross your network unencrypted, the same as the web interface. Keep both on a trusted LAN.
+- **Events are fire-and-forget.** The board queues up to 8 and drops the rest; if Home Assistant is down, they're lost, not retried. `/api/status` shows `webhook_last_status`: the HTTP status of the last post, or a negative number if it never got an answer.
+- **MQTT and the webhook are independent.** Use either or both; they send the same events.
 
 ---
 

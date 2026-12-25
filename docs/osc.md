@@ -4,26 +4,18 @@
 
 > **Beta.** Not yet tried with TouchDesigner or any other OSC program. Reports welcome.
 
-OSC (Open Sound Control) is a simple message format that show, music and lighting software
-sends over the local network: TouchDesigner, Max/MSP, Pure Data, QLab, Ableton Live (through
-Max for Live) and many lighting desks. With OSC on, the board sends a message the moment
-something happens on a phone (a pickup, a hang-up, a dial code, a ring), so a phone can start
-a video, a sound or a lighting cue. If you allow it, the program can also send a few commands
-back: ring a phone, ring it and play a clip, or run a pin output.
+OSC (Open Sound Control) is a simple message format that show, music and lighting software sends over the local network: TouchDesigner, Max/MSP, Pure Data, QLab, Ableton Live (through Max for Live) and many lighting desks. With OSC on, the board sends a message the moment something happens on a phone (a pickup, a hang-up, a dial code, a ring), so a phone can start a video, a sound or a lighting cue. If you allow it, the program can also send a few commands back: ring a phone, ring it and play a clip, or run a pin output.
 
 It's off by default, and while it's off it uses no memory.
 
 ## Turning it on
 
-1. On the computer running your show software, find its IP address and the port its OSC input
-   listens on (TouchDesigner's OSC In defaults to 10000).
-2. On the board's web page, open **Settings → OSC (beta)**. Fill in **Computer** (the IP
-   address, or a name your network's DNS knows) and **Its OSC port**, and save.
+1. On the computer running your show software, find its IP address and the port its OSC input listens on (TouchDesigner's OSC In defaults to 10000).
+2. On the board's web page, open **Settings → OSC (beta)**. Fill in **Computer** (the IP address, or a name your network's DNS knows) and **Its OSC port**, and save.
 3. Tick **Enable OSC** in the bar at the top and save.
 4. Press **Send a test message**. Your program should show `/redial/test` with the board's name.
 
-A computer that gets its address from DHCP can change address. Give it a fixed address in
-your router, or use a name: the board looks a name up again every 5 minutes.
+A computer that gets its address from DHCP can change address. Give it a fixed address in your router, or use a name: the board looks a name up again every 5 minutes.
 
 ## Messages the board sends
 
@@ -47,10 +39,7 @@ These are the same events the [Home Assistant](home-assistant.md) webhook gets.
 
 ## Commands the board accepts
 
-Tick **Accept commands from that computer** and set **This board's port for commands**
-(default 9000). The board only takes commands from the computer set above; messages from
-anywhere else are counted and ignored. There's no password, so only turn this on for a
-network you trust.
+Tick **Accept commands from that computer** and set **This board's port for commands** (default 9000). The board only takes commands from the computer set above; messages from anywhere else are counted and ignored. There's no password, so only turn this on for a network you trust.
 
 | Address | Argument | What it does |
 |---|---|---|
@@ -59,19 +48,13 @@ network you trust.
 | `/redial/pin/<code>` | none | Runs the pin output set up for that dial code (Settings → Dial codes → Pin outputs) |
 | `/redial/ping` | none | The board answers `/redial/pong` with its name |
 
-A float argument works too (it's rounded down). Bundles aren't supported: send each message
-on its own.
+A float argument works too (it's rounded down). Bundles aren't supported: send each message on its own.
 
 ## TouchDesigner example
 
-- **Receiving:** add an **OSC In CHOP** on port 10000. `/redial/line1/hook` arrives as a
-  channel that's 1 while the handset is up, ready to drive a Switch or trigger a Timer. For
-  the text events (dial codes), add an **OSC In DAT** on the same port.
-- **Sending:** add an **OSC Out DAT** pointed at the board's IP address, port 9000, and send
-  for example `/redial/line1/ring 3` from a script: `op('oscout1').sendOSC('/redial/line1/ring', [3])`.
+- **Receiving:** add an **OSC In CHOP** on port 10000. `/redial/line1/hook` arrives as a channel that's 1 while the handset is up, ready to drive a Switch or trigger a Timer. For the text events (dial codes), add an **OSC In DAT** on the same port.
+- **Sending:** add an **OSC Out DAT** pointed at the board's IP address, port 9000, and send for example `/redial/line1/ring 3` from a script: `op('oscout1').sendOSC('/redial/line1/ring', [3])`.
 
 ## Checking it works
 
-The OSC tab shows where messages are going, how many were sent and received, the last message
-each way, and how many incoming messages were ignored. The board's console (`idf.py monitor`)
-logs each command it runs or refuses.
+The OSC tab shows where messages are going, how many were sent and received, the last message each way, and how many incoming messages were ignored. The board's console (`idf.py monitor`) logs each command it runs or refuses.

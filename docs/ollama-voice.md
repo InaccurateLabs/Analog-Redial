@@ -1,17 +1,10 @@
 # Talk to a local AI model (Ollama) from the phone
 
-Pick up the phone, dial a number, and talk with a language model running on
-your own server: ask it questions, have it tell a story, or give it a
-character ("you are a 1950s switchboard operator"). The board needs no new
-firmware for this. The phone call goes to your Asterisk server over VoIP, the
-same as any other call, and a small program on the server does the listening,
-thinking and speaking.
+Pick up the phone, dial a number, and talk with a language model running on your own server: ask it questions, have it tell a story, or give it a character ("you are a 1950s switchboard operator"). The board needs no new firmware for this. The phone call goes to your Asterisk server over VoIP, the same as any other call, and a small program on the server does the listening, thinking and speaking.
 
 > **Superseded:** the working, tested version of this is the [AI phone guide](ai-phone.md), with a setup script. This page keeps the original recipe.
 >
-> **Status of this page:** a recipe, not yet tested end to end on an Analog Redial setup.
-> Each piece (Asterisk AudioSocket, Whisper, Ollama, Kokoro) is standard; the
-> bridge program below ties them together.
+> **Status of this page:** a recipe, not yet tested end to end on an Analog Redial setup. Each piece (Asterisk AudioSocket, Whisper, Ollama, Kokoro) is standard; the bridge program below ties them together.
 
 ## How it works
 
@@ -22,33 +15,21 @@ phone ─ board ─(SIP/RTP, G.711)─ Asterisk ─(AudioSocket, 8 kHz PCM)─ b
                                                                       └─ Kokoro: reply → speech
 ```
 
-1. You dial **555 2400** on the phone. The board places a VoIP call to
-   extension 2400 on your Asterisk server.
-2. Asterisk answers and hands the call's audio to the bridge program with its
-   **AudioSocket** application: a plain TCP stream of 8 kHz, 16-bit audio in
-   both directions.
-3. The bridge listens until you stop talking (about 0.7 seconds of quiet), turns
-   what you said into text with **Whisper**, sends it to **Ollama**, turns the
-   reply into speech with **Kokoro**, and sends the audio back down the call.
+1. You dial **555 2400** on the phone. The board places a VoIP call to extension 2400 on your Asterisk server.
+2. Asterisk answers and hands the call's audio to the bridge program with its **AudioSocket** application: a plain TCP stream of 8 kHz, 16-bit audio in both directions.
+3. The bridge listens until you stop talking (about 0.7 seconds of quiet), turns what you said into text with **Whisper**, sends it to **Ollama**, turns the reply into speech with **Kokoro**, and sends the audio back down the call.
 
-It's a conversation in turns, like a walkie-talkie: expect a pause of two to
-five seconds after you finish speaking, depending on your server and the model.
+It's a conversation in turns, like a walkie-talkie: expect a pause of two to five seconds after you finish speaking, depending on your server and the model.
 
-**Why through Asterisk, not straight from the board?** The ESP32-C6 can't run
-speech recognition or a language model. Asterisk already carries the board's
-calls, so the board needs nothing new, any phone on your server can call the
-same number, and changing the model never touches the firmware.
+**Why through Asterisk, not straight from the board?** The ESP32-C6 can't run speech recognition or a language model. Asterisk already carries the board's calls, so the board needs nothing new, any phone on your server can call the same number, and changing the model never touches the firmware.
 
 ## What you need
 
-- The board set up for VoIP with your Asterisk server ([VoIP setup](voip-setup.md)):
-  dialling `555` + an extension already works.
+- The board set up for VoIP with your Asterisk server ([VoIP setup](voip-setup.md)): dialling `555` + an extension already works.
 - **Asterisk 18 or newer**, with `app_audiosocket` (in the standard build).
-- **Ollama** with a model pulled. A small one answers fastest: `llama3.2:3b`
-  or `qwen2.5:3b` on a CPU-only server; larger ones with a GPU.
+- **Ollama** with a model pulled. A small one answers fastest: `llama3.2:3b` or `qwen2.5:3b` on a CPU-only server; larger ones with a GPU.
 - **Python 3.10+** on the same server, for the bridge.
-- A few GB of disk for the models. A machine that runs the VoIP provisioner's
-  text-to-speech runs this.
+- A few GB of disk for the models. A machine that runs the VoIP provisioner's text-to-speech runs this.
 
 ## 1. Install the pieces
 
@@ -59,8 +40,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 ollama pull llama3.2:3b
 ```
 
-The bridge's Python environment, with Whisper (the `faster-whisper` package)
-and Kokoro:
+The bridge's Python environment, with Whisper (the `faster-whisper` package) and Kokoro:
 
 ```bash
 sudo mkdir -p /opt/redial-llm && sudo chown $USER /opt/redial-llm
@@ -72,10 +52,7 @@ wget https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v
 wget https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
 ```
 
-If your server already runs the VoIP provisioner's text-to-speech
-(`install.sh --with-tts`), it already has Kokoro and its model files. Point
-`KOKORO_MODEL` and `KOKORO_VOICES` below at those instead of downloading them
-again.
+If your server already runs the VoIP provisioner's text-to-speech (`install.sh --with-tts`), it already has Kokoro and its model files. Point `KOKORO_MODEL` and `KOKORO_VOICES` below at those instead of downloading them again.
 
 ## 2. The bridge program
 
@@ -252,10 +229,7 @@ The first start downloads the Whisper model (about 150 MB for `base.en`).
 
 ## 3. The Asterisk extension
 
-Add extension 2400 to the dialplan context your boards' lines use: `internal`
-for boards set up by the VoIP provisioner, or `rotary` for ones set up with the
-board's own Asterisk script (look for `context=` under the board's endpoint in
-`pjsip.conf`). In `/etc/asterisk/extensions.conf`:
+Add extension 2400 to the dialplan context your boards' lines use: `internal` for boards set up by the VoIP provisioner, or `rotary` for ones set up with the board's own Asterisk script (look for `context=` under the board's endpoint in `pjsip.conf`). In `/etc/asterisk/extensions.conf`:
 
 ```
 [internal]
@@ -264,27 +238,20 @@ exten => 2400,1,Answer()
  same => n,Hangup()
 ```
 
-The long ID is just a label for the call; any UUID works. Then reload the
-dialplan and check that AudioSocket is loaded:
+The long ID is just a label for the call; any UUID works. Then reload the dialplan and check that AudioSocket is loaded:
 
 ```bash
 sudo asterisk -rx "dialplan reload"
 sudo asterisk -rx "module show like audiosocket"
 ```
 
-If the module isn't listed, load it with
-`sudo asterisk -rx "module load app_audiosocket.so"` (and add
-`load = app_audiosocket.so` to `modules.conf` if your setup doesn't autoload
-modules).
+If the module isn't listed, load it with `sudo asterisk -rx "module load app_audiosocket.so"` (and add `load = app_audiosocket.so` to `modules.conf` if your setup doesn't autoload modules).
 
-Pick a different extension if 2400 is already a phone on your server: it's
-just a number.
+Pick a different extension if 2400 is already a phone on your server: it's just a number.
 
 ## 4. Call it
 
-Pick up the phone and dial **555 2400**. You should hear the greeting. Talk,
-pause, and the reply comes back. Hang up to end the call. The bridge prints
-what it heard and what the model said, which helps when tuning.
+Pick up the phone and dial **555 2400**. You should hear the greeting. Talk, pause, and the reply comes back. Hang up to end the call. The bridge prints what it heard and what the model said, which helps when tuning.
 
 ## 5. Run it as a service
 
@@ -326,7 +293,4 @@ journalctl -u redial-llm -f
 
 ## Security
 
-The bridge only listens on `127.0.0.1`, so only Asterisk on the same machine
-can reach it. Anyone who can call extension 2400 can talk to the model, which
-is fine on a home server. If your Asterisk accepts calls from outside, keep
-2400 out of any context outside callers land in.
+The bridge only listens on `127.0.0.1`, so only Asterisk on the same machine can reach it. Anyone who can call extension 2400 can talk to the model, which is fine on a home server. If your Asterisk accepts calls from outside, keep 2400 out of any context outside callers land in.

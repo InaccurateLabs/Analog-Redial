@@ -1,54 +1,23 @@
 # Analog Redial v2 — reference
 
-The first surface-mount board: ESP32-C6-WROOM-1 module, ES8388 codec, one or
-two AG1171 SLICs, optional microSD. Three were built, all hand-soldered and
-reworked as below. KiCad project: `hardware/kicad/Analog Redial v2/`;
-firmware `CONFIG_BOARD_TYPE_SMD2`, `board_pins_smd.h`, build dir
-`build.smd2/`.
+The first surface-mount board: ESP32-C6-WROOM-1 module, ES8388 codec, one or two AG1171 SLICs, optional microSD. Three were built, all hand-soldered and reworked as below. KiCad project: `hardware/kicad/Analog Redial v2/`; firmware `CONFIG_BOARD_TYPE_SMD2`, `board_pins_smd.h`, build dir `build.smd2/`.
 
 ## Rework checklist for a bare board
 
 Every v2 needs all of these.
 
-1. **USB D+/D− swapped** between U3 (USBLC6) and the module. Cut **both**
-   traces between U3 and module pins 13/14, then cross-wire with two short
-   wires kept next to each other (it's 12 Mbit/s USB): U3's D+ side → pin 14
-   (GPIO13), D− side → pin 13 (GPIO12). Without this the board never shows
-   up on USB. If the wires go on but the traces aren't cut, D+ and D− are
-   shorted: both read ~2.9 V and the host sees nothing. Healthy, plugged in:
-   D+ ≈ 3 V, D− ≈ 0 V.
-2. **SLIC Vin/Vout swapped** at the coupling caps, both lines. Cut each
-   cap-to-SLIC trace and cross them (wire length doesn't matter at audio
-   rates; the AG1171 can stay in place):
+1. **USB D+/D− swapped** between U3 (USBLC6) and the module. Cut **both** traces between U3 and module pins 13/14, then cross-wire with two short wires kept next to each other (it's 12 Mbit/s USB): U3's D+ side → pin 14 (GPIO13), D− side → pin 13 (GPIO12). Without this the board never shows up on USB. If the wires go on but the traces aren't cut, D+ and D− are shorted: both read ~2.9 V and the host sees nothing. Healthy, plugged in: D+ ≈ 3 V, D− ≈ 0 V.
+2. **SLIC Vin/Vout swapped** at the coupling caps, both lines. Cut each cap-to-SLIC trace and cross them (wire length doesn't matter at audio rates; the AG1171 can stay in place):
    - Line 0 (U6): C16 pin 2 → U6 pin 10, C17 pin 2 → U6 pin 9.
-   - Line 1 (U5): C19 pin 2 → U5 pin 10, C18 pin 2 → U5 pin 9.
-   Without it no audio reaches the phone line.
-3. **Line 1 mic onto its own ADC channel.** Remove C24 (100 nF, RIN1 → GND,
-   next to U4) and wire a new 100 nF from U5's Vout to C24's RIN1 pad.
-   Firmware fixes `LINSEL`/`RINSEL` = 00, so line 0 is LIN1 and line 1 is
-   RIN1, captured simultaneously. Without it line 1 is never heard in a
-   call.
-4. **DTMF level divider** on each SLIC → codec input. Real touch-tone peaks
-   (~2.5 Vpp at Vout) overrun the ES8388's ~1 Vrms full scale. Desolder the
-   SMD coupling cap, put a **10 kΩ** in its pad, wire a leaded **100 nF** from
-   the SLIC's Vout to the 10 kΩ's other end, and add **8.2 kΩ** from the
-   codec pin to GND. Order matters: cap → 10 kΩ → codec pin, with the
-   8.2 kΩ at the codec pin. Result: DTMF peaks ~half of full scale, all 12
-   keys detected.
-5. **U1 (LDO) EN, pin 3, tied to VIN** (pin 1). Floating, the 3.3 V rail may
-   not start.
-6. **SHK divider** (10 kΩ / 15 kΩ) assumes a 5 V SHK swing; the AG1171's is
-   ~3.3 V, so off-hook can read ~1.9 V, below the C6's 2.475 V input-high.
-   If a line doesn't see the handset lift, remove that line's 15 kΩ (R16 or
-   R18).
+   - Line 1 (U5): C19 pin 2 → U5 pin 10, C18 pin 2 → U5 pin 9. Without it no audio reaches the phone line.
+3. **Line 1 mic onto its own ADC channel.** Remove C24 (100 nF, RIN1 → GND, next to U4) and wire a new 100 nF from U5's Vout to C24's RIN1 pad. Firmware fixes `LINSEL`/`RINSEL` = 00, so line 0 is LIN1 and line 1 is RIN1, captured simultaneously. Without it line 1 is never heard in a call.
+4. **DTMF level divider** on each SLIC → codec input. Real touch-tone peaks (~2.5 Vpp at Vout) overrun the ES8388's ~1 Vrms full scale. Desolder the SMD coupling cap, put a **10 kΩ** in its pad, wire a leaded **100 nF** from the SLIC's Vout to the 10 kΩ's other end, and add **8.2 kΩ** from the codec pin to GND. Order matters: cap → 10 kΩ → codec pin, with the 8.2 kΩ at the codec pin. Result: DTMF peaks ~half of full scale, all 12 keys detected.
+5. **U1 (LDO) EN, pin 3, tied to VIN** (pin 1). Floating, the 3.3 V rail may not start.
+6. **SHK divider** (10 kΩ / 15 kΩ) assumes a 5 V SHK swing; the AG1171's is ~3.3 V, so off-hook can read ~1.9 V, below the C6's 2.475 V input-high. If a line doesn't see the handset lift, remove that line's 15 kΩ (R16 or R18).
 
-No BOOT (J2) jumper is needed to flash over USB: the chip's USB port shows
-up even with blank flash and esptool enters download mode itself. J2 is for
-flashing through the UART pins (J3/J4).
+No BOOT (J2) jumper is needed to flash over USB: the chip's USB port shows up even with blank flash and esptool enters download mode itself. J2 is for flashing through the UART pins (J3/J4).
 
-Firmware keeps the ES8388 mic PGA at **0 dB**: the 10 kΩ/8.2 kΩ divider is
-sized against the codec's ~20 kΩ input impedance, which drops at higher PGA
-gain and would attenuate speech.
+Firmware keeps the ES8388 mic PGA at **0 dB**: the 10 kΩ/8.2 kΩ divider is sized against the codec's ~20 kΩ input impedance, which drops at higher PGA gain and would attenuate speech.
 
 ## Board
 
@@ -98,8 +67,7 @@ gain and would attenuate speech.
 | C22, C23 | 100 nF | +5 V bypass at each SLIC |
 | C24, C25 | 100 nF | RIN1 / RIN2 (C24 replaced by rework 3) |
 
-Net names: `Line1_*` go to U6/J7 (firmware line 0), `Line2_*` to U5/J6
-(firmware line 1).
+Net names: `Line1_*` go to U6/J7 (firmware line 0), `Line2_*` to U5/J6 (firmware line 1).
 
 ## Pin map (`board_pins_smd.h`)
 
@@ -124,22 +92,18 @@ Net names: `Line1_*` go to U6/J7 (firmware line 0), `Line2_*` to U5/J6
 | 12 / 13 | 13 / 14 | native USB D− / D+ (through U3) |
 | 16 / 17 | 25 / 24 | UART0 TX / RX on J3 / J4 |
 
-Strapping pins 8, 9, 15: leave unloaded at reset. GPIO14 isn't brought out
-on the WROOM-1.
+Strapping pins 8, 9, 15: leave unloaded at reset. GPIO14 isn't brought out on the WROOM-1.
 
 ## Build options
 
-GPIO18–21 serve line 1's SLIC **or** the microSD socket, chosen by which
-side of R7–R10 is fitted:
+GPIO18–21 serve line 1's SLIC **or** the microSD socket, chosen by which side of R7–R10 is fitted:
 
 | Build | Fit | Leave off | Firmware |
 |--|--|--|--|
 | Two lines | U5, U6, J6, J7, both SLIC networks, R7–R10 on the SLIC side | Card1 | two lines, no microSD |
 | One line + microSD | U5, J6, Card1, R2/R3, R7–R10 on the SD side | U6, J7, C21, D4, D9–D12, D14, R18/R19 | one line + microSD |
 
-Set the matching choice in Settings → Hardware. Firmware can't detect which
-is fitted: those pins float without a driver, and a populated SLIC and a
-microSD board read the same at boot.
+Set the matching choice in Settings → Hardware. Firmware can't detect which is fitted: those pins float without a driver, and a populated SLIC and a microSD board read the same at boot.
 
 ## Audio path
 
@@ -147,18 +111,11 @@ microSD board read the same at boot.
 J6/J7 (RJ12) ◄─► U5/U6 (AG1171) ◄─► U4 (ES8388) ◄─I²S/I²C─► U2 (ESP32-C6)
 ```
 
-After rework: each codec DAC output (LOUT1 line 0, ROUT1 line 1) drives its
-SLIC's Vin through a 100 nF cap; each SLIC's Vout feeds its own ADC input
-(LIN1 line 0, RIN1 line 1) through the DTMF divider. LOUT2/ROUT2 mirror the
-DAC outputs to J5 for monitoring (enable in codec register 4).
+After rework: each codec DAC output (LOUT1 line 0, ROUT1 line 1) drives its SLIC's Vin through a 100 nF cap; each SLIC's Vout feeds its own ADC input (LIN1 line 0, RIN1 line 1) through the DTMF divider. LOUT2/ROUT2 mirror the DAC outputs to J5 for monitoring (enable in codec register 4).
 
-ES8388 grounds (DGND 4, AGND 18, HPGND 13, exposed pad) all tie to the one
-board GND at the codec; route each bypass cap to its nearest matching pin.
+ES8388 grounds (DGND 4, AGND 18, HPGND 13, exposed pad) all tie to the one board GND at the codec; route each bypass cap to its nearest matching pin.
 
-**AEC echo path** (`echoprobe`, 5-run repeats): bulk delay ~20–23 ms plus
-~10–13 ms tail, ~31–36 ms total, in every handset position — inside the
-canceller's 320-tap / 40 ms filter. Per-board delays are stored in NVS
-(`aec delay`); measured: DualPhone 23 ms, MaxPhone 20 ms.
+**AEC echo path** (`echoprobe`, 5-run repeats): bulk delay ~20–23 ms plus ~10–13 ms tail, ~31–36 ms total, in every handset position — inside the canceller's 320-tap / 40 ms filter. Per-board delays are stored in NVS (`aec delay`); measured: DualPhone 23 ms, MaxPhone 20 ms.
 
 ## microSD (Card1, TF-01A push-push)
 
@@ -174,16 +131,11 @@ canceller's 320-tap / 40 ms filter. Per-board delays are stored in NVS
 | 8 DAT1 | 10 kΩ (R3) to 3.3 V |
 | 9 CD | not connected (firmware treats a failed mount as no card) |
 
-Alternative sockets with different footprints: Molex 104031-0811 (friction,
-stock KiCad footprint), Molex 503398-1892 (push-push).
+Alternative sockets with different footprints: Molex 104031-0811 (friction, stock KiCad footprint), Molex 503398-1892 (push-push).
 
 ## BOM
 
-**JLC-placed** (passives Basic; ~$3 loading fee per unique Extended part):
-all R/C, D1 SS14 (C2480), D2 LED (C2286), D3/D4 1N4148W (C81598), M7 bridges
-(C18199088), USB1 (C2765186, Extended), U4 ES8388 (C365736, Extended),
-Card1 TF-01A (C91145, Extended, microSD build). Mark the hand-solder parts
-DNP on the JLC BOM.
+**JLC-placed** (passives Basic; ~$3 loading fee per unique Extended part): all R/C, D1 SS14 (C2480), D2 LED (C2286), D3/D4 1N4148W (C81598), M7 bridges (C18199088), USB1 (C2765186, Extended), U4 ES8388 (C365736, Extended), Card1 TF-01A (C91145, Extended, microSD build). Mark the hand-solder parts DNP on the JLC BOM.
 
 **Hand-soldered:**
 
@@ -199,10 +151,7 @@ DNP on the JLC BOM.
 | — | J2 1×2 header + shunt; optional J3/J4 (1×2), J5 (1×3), J8 terminal | |
 | per line | DTMF rework: 10 kΩ, 8.2 kΩ, leaded 100 nF | |
 
-A DigiKey upload list for the hand-solder parts:
-[`bom-digikey-hand-solder.csv`](../../hardware/kicad/Analog%20Redial%20v2/bom-digikey-hand-solder.csv)
-(DigiKey myLists → Upload from spreadsheet). The ESP32 footprint is vendored
-in `hardware/kicad/Analog Redial v2/MajorHack.pretty/`.
+A DigiKey upload list for the hand-solder parts: [`bom-digikey-hand-solder.csv`](../../hardware/kicad/Analog%20Redial%20v2/bom-digikey-hand-solder.csv) (DigiKey myLists → Upload from spreadsheet). The ESP32 footprint is vendored in `hardware/kicad/Analog Redial v2/MajorHack.pretty/`.
 
 ## See also
 

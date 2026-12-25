@@ -2,9 +2,7 @@
 
 # 2 · Assembly
 
-From a fab-assembled board and the [parts list](bom.md) to a board that's
-ready to flash. Everything you solder is through-hole, so a regular iron is
-all you need.
+From a fab-assembled board and the [parts list](bom.md) to a board that's ready to flash. Everything you solder is through-hole, so a regular iron is all you need.
 
 **Use the step-by-step guide for your board, with photos:**
 
@@ -14,9 +12,7 @@ all you need.
 | **v5** and **v5.1** | [Build a v5 board](build-v5.md) |
 | **v4** | this page |
 
-This page is the short checklist, written for v4 with v5 differences called
-out where they come up. v6 has no J5 header and no jumpers to set: follow its
-own guide.
+This page is the short checklist, written for v4 with v5 differences called out where they come up. v6 has no J5 header and no jumpers to set: follow its own guide.
 
 ## 1. Tools
 
@@ -28,14 +24,9 @@ own guide.
 
 ## 2. v4 only: remove two resistors first
 
-**Remove R14 and R12**, the two 15 kΩ resistors in the hook-switch dividers.
-With them fitted, the off-hook signal only reaches about 1.9 V, below what
-the ESP32-C6 reliably reads as high. The symptom is a line whose audio works
-but which never notices the handset being lifted.
+**Remove R14 and R12**, the two 15 kΩ resistors in the hook-switch dividers. With them fitted, the off-hook signal only reaches about 1.9 V, below what the ESP32-C6 reliably reads as high. The symptom is a line whose audio works but which never notices the handset being lifted.
 
-Leave **R15** and **R13**, the 10 kΩ resistors, in place. Full explanation
-in the [v4 board reference](hardware-smd4.md#7-shk-divider-rework-v4-as-built).
-v5 has the corrected values, so there's nothing to remove.
+Leave **R15** and **R13**, the 10 kΩ resistors, in place. Full explanation in the [v4 board reference](hardware-smd4.md#7-shk-divider-rework-v4-as-built). v5 has the corrected values, so there's nothing to remove.
 
 ## 3. Soldering order
 
@@ -54,40 +45,29 @@ Lowest parts first, tallest last.
 | 9 | **J1** | DC barrel jack | Optional; chunky, needs a hot iron and a moment to wet |
 | 10 | **U1** | ESP32-C6 DevKit | Tallest part, so it goes last. v5 with the 30-pin clone: set **JP2**/**JP3** first, and on a v5 board (not v5.1) remove the clone's bottom-right 5V pin ([why](bom.md#microcontroller-module-32-pin-or-30-pin-clone)) |
 
-**Keeping the DevKit square:** tack one pin at each far corner, check the
-module sits flat and square against the board, then solder the rest.
+**Keeping the DevKit square:** tack one pin at each far corner, check the module sits flat and square against the board, then solder the rest.
 
-**v5 expansion header (J2)**, if you're adding the Bluetooth board (or your own): fit it before the
-DevKit, with pin 1 matching the silkscreen (rotated 180° it shorts the regulator to ground).
+**v5 expansion header (J2)**, if you're adding the Bluetooth board (or your own): fit it before the DevKit, with pin 1 matching the silkscreen (rotated 180° it shorts the regulator to ground).
 
 ## 4. Set the build jumpers
 
-The board has four spare pins that can do one job at a time, and the
-**J5** jumpers choose which:
+The board has four spare pins that can do one job at a time, and the **J5** jumpers choose which:
 
 | | Second phone line | microSD card | Your own gadgets |
 |---|---|---|---|
 | Parts fitted | **U3**, **J8**, **C17** | Nothing extra | Nothing extra |
 | **J5** | **Jumpers on**: bridge all four pairs | **Jumpers off**, card in the slot | **Jumpers off**, your wires on pins 1, 3, 5 and 7 ([which pin is which](bom.md#build-options)) |
 
-Never a mix: all four jumpers on, or none. If you get it wrong the firmware will tell you: a card in a
-board set up for two lines shuts line 1 off and shows a warning in the web
-interface.
+Never a mix: all four jumpers on, or none. If you get it wrong the firmware will tell you: a card in a board set up for two lines shuts line 1 off and shows a warning in the web interface.
 
 ## 5. Check before power
 
-> ⚠️ **This board makes real telephone-line voltages:** about 48 V DC on an
-> off-hook line and about 60 V AC while ringing, with peaks near 90 V.
-> Don't touch the RJ12 pins or the SLIC pins while it's powered, power down
-> before changing jumpers, and never connect the jacks to house or telco
-> wiring.
+> ⚠️ **This board makes real telephone-line voltages:** about 48 V DC on an off-hook line and about 60 V AC while ringing, with peaks near 90 V. Don't touch the RJ12 pins or the SLIC pins while it's powered, power down before changing jumpers, and never connect the jacks to house or telco wiring.
 
 Five minutes with a multimeter beats a dead SLIC:
 
-1. **Look for bridges** between neighbouring pins, especially on the RJ12
-   jacks and the DevKit headers.
-2. **Capacitor polarity:** C16/C17 stripe to the negative pad. Backwards is
-   the classic way to make one vent.
+1. **Look for bridges** between neighbouring pins, especially on the RJ12 jacks and the DevKit headers.
+2. **Capacitor polarity:** C16/C17 stripe to the negative pad. Backwards is the classic way to make one vent.
 3. **No shorts:** +5 V to GND and 3.3 V to GND should both read open.
 4. **J5:** all four bridged for two lines, all open for microSD.
 
@@ -95,13 +75,11 @@ Five minutes with a multimeter beats a dead SLIC:
 
 Power it with **nothing plugged into the phone jacks yet**.
 
-- The DevKit's LED should come on. Nothing should get hot; if anything does,
-  pull the power and go back to [§5](#5-check-before-power).
+- The DevKit's LED should come on. Nothing should get hot; if anything does, pull the power and go back to [§5](#5-check-before-power).
 - Measure the 5 V and 3.3 V rails. Both should be within a few percent (from the DC jack the 5 V rail sits about 0.4 V below the supply, after the OR diode).
 - Only then plug in a phone.
 
-The board has no firmware yet, so it won't do anything useful. That's
-expected.
+The board has no firmware yet, so it won't do anything useful. That's expected.
 
 ---
 

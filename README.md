@@ -59,56 +59,29 @@ You can do a lot with VoIP adapters and an Asterisk server, but this system can 
   <img src="docs/assets/setup-overview-top-web.png" alt="Everything the Analog Redial v6 board can connect to: one phone always, then a second phone line, a microSD card and four spare pins on J10, all at once with nothing to select; Wi-Fi to the web interface, other Analog Redial boards, a VoIP server and Home Assistant; and Bluetooth to a cell phone through an extra adapter board">
 </p>
 
-Every network option runs on the board's own Wi-Fi, with nothing to add.
-Bluetooth is the only one that needs an extra board.
-The diagram is for the v6 board, where a second line, microSD and four spare
-pins all work at once. On v4 and v5 the J5 jumpers pick one of the three:
-[the v4 / v5 version](docs/assets/setup-overview-v5-top-web.png).
+Every network option runs on the board's own Wi-Fi, with nothing to add. Bluetooth is the only one that needs an extra board. The diagram is for the v6 board, where a second line, microSD and four spare pins all work at once. On v4 and v5 the J5 jumpers pick one of the three: [the v4 / v5 version](docs/assets/setup-overview-v5-top-web.png).
 
 ### The finer print
 
-- **Dialing.** Rotary pulse and touch-tone, on either line. Dial codes can be
-  up to 10 digits (spaces, dashes and parentheses are ignored). Add your own
-  codes and audio clips from the browser and give any built-in
-  code a different number. 
+- **Dialing.** Rotary pulse and touch-tone, on either line. Dial codes can be up to 10 digits (spaces, dashes and parentheses are ignored). Add your own codes and audio clips from the browser and give any built-in code a different number.
   	- Play an audio file after dialing a number: **412** plays dial-up modem sounds
   	- Respond to any number: **314** reads pi aloud.
   	- A kitchen timer: dial **852**, then the number of minutes, and the phone rings when time is up.
   	- An alarm clock: dial **256**, then the time (0730), and the phone rings at that time.
   	- A weather line: dial **1212** for the forecast, read out like the old time-and-temperature numbers.
-  	- Optional digit readback speaks each digit you dial (**822**
-  on, **821** off)
+  	- Optional digit readback speaks each digit you dial (**822** on, **821** off)
 - **Calls.** Line-to-line calls with ringback and busy tones. 
-	- Optional intercom mode: lift one handset, wait, and the other phone rings with its
-  own double ring. 
+	- Optional intercom mode: lift one handset, wait, and the other phone rings with its own double ring.
   	- Optional VoIP calls (G.711): directly between Analog Redial boards on the same network, with no server, or through a SIP server such as Asterisk.
-- **Sound.** Dial tone, ringback and busy that match your country (North
-  America, several European countries, Japan, China, or a generic
-  international set). Echo cancellation and earpiece volume per line. An
-  off-hook alert if a handset is left off. Experimental voice effects
-  (Dalek, chipmunk, robot) mid-call.
-- **Messages.** Record a message with **211** and download it from the
-  browser. 
-  	- Optional per-line answering machine, each line with its own greeting,
-  that also answers VoIP or local calls. 
-  	- Storage to internal flash or microSD card for hours of storage
-  (on v6 with one or two lines; on v4 and v5, one-line boards only). 
-- **Payphones.** Dial tone, ringing, dialing and calls work on a payphone like
-  on any phone. With the coin board it counts coins and collects or returns
-  them (working on one payphone so far). See
-  [Payphones](docs/setup.md#10-payphones).
-- **Home automation.** Every pickup, hang-up, dial code and incoming ring
-  can go to Home Assistant, or any system that takes a webhook or MQTT. Home
-  Assistant can ring a phone or fire a pin output back. Experimental; see
-  [Home Assistant](docs/home-assistant.md).
-- **Things on the pins.** A dial code can switch one of four spare pins
-  (a relay, a buzzer, a lamp) for a set number of seconds, or toggle it.
-- **Day to day.** Quiet hours that silence the bell overnight. Remembers
-  several Wi-Fi networks. An optional web password. Firmware updates from
-  the browser. A one-button rescue mode for when it can't find its network.
-  Board blink codes to indicate activity and errors.
-- **Open.** ESP-IDF C firmware under the MIT license, KiCad hardware files,
-  and a serial console for debugging.
+- **Sound.** Dial tone, ringback and busy that match your country (North America, several European countries, Japan, China, or a generic international set). Echo cancellation and earpiece volume per line. An off-hook alert if a handset is left off. Experimental voice effects (Dalek, chipmunk, robot) mid-call.
+- **Messages.** Record a message with **211** and download it from the browser.
+  	- Optional per-line answering machine, each line with its own greeting, that also answers VoIP or local calls.
+  	- Storage to internal flash or microSD card for hours of storage (on v6 with one or two lines; on v4 and v5, one-line boards only).
+- **Payphones.** Dial tone, ringing, dialing and calls work on a payphone like on any phone. With the coin board it counts coins and collects or returns them (working on one payphone so far). See [Payphones](docs/setup.md#10-payphones).
+- **Home automation.** Every pickup, hang-up, dial code and incoming ring can go to Home Assistant, or any system that takes a webhook or MQTT. Home Assistant can ring a phone or fire a pin output back. Experimental; see [Home Assistant](docs/home-assistant.md).
+- **Things on the pins.** A dial code can switch one of four spare pins (a relay, a buzzer, a lamp) for a set number of seconds, or toggle it.
+- **Day to day.** Quiet hours that silence the bell overnight. Remembers several Wi-Fi networks. An optional web password. Firmware updates from the browser. A one-button rescue mode for when it can't find its network. Board blink codes to indicate activity and errors.
+- **Open.** ESP-IDF C firmware under the MIT license, KiCad hardware files, and a serial console for debugging.
 
 Full feature list and firmware architecture: [Features](docs/features.md).
 
@@ -116,10 +89,7 @@ Full feature list and firmware architecture: [Features](docs/features.md).
 
 ## Set it up from your browser
 
-The board serves its own web page at **`http://phone.local`**, reachable
-from any phone or laptop on your Wi-Fi. No app, no account, no cloud. On
-first boot it makes its own Wi-Fi network with a setup page that gets it
-onto yours. Firmware is updating frequently, so these are just examples.
+The board serves its own web page at **`http://phone.local`**, reachable from any phone or laptop on your Wi-Fi. No app, no account, no cloud. On first boot it makes its own Wi-Fi network with a setup page that gets it onto yours. Firmware is updating frequently, so these are just examples.
 
 <table>
   <tr>
@@ -134,8 +104,7 @@ onto yours. Firmware is updating frequently, so these are just examples.
   </tr>
 </table>
 
-Click any picture for the full page. A guided tour is in
-[Set up & use](docs/setup.md).
+Click any picture for the full page. A guided tour is in [Set up & use](docs/setup.md).
 
 ---
 
@@ -154,16 +123,12 @@ US prices from October 2026 (quoted for v5; v6 adds a few dollars of SMT parts p
 | Second phone line (optional) | +$10 | +$50 |
 | Bluetooth board (optional, v5 and v6) | +$15 | +$80 |
 
-**Five boards cost about $186 in all, about $37 each.**
-JLCPCB's minimum is five, so it's about $110 up front, with four spare PCBs.
-The five-board Bluetooth figure is $15 a board plus about $5 shipping. Buying
-the hand-solder parts from AliExpress saves $7 per board.
+**Five boards cost about $186 in all, about $37 each.** JLCPCB's minimum is five, so it's about $110 up front, with four spare PCBs. The five-board Bluetooth figure is $15 a board plus about $5 shipping. Buying the hand-solder parts from AliExpress saves $7 per board.
 
 You'll also want a 2 A USB-C charger (or a regulated 5-6 V, 2 A DC supply for the DC jack; never 9 V or 12 V) and one or two analog phones. 
 
 Boards are now available on [Tindie](https://www.tindie.com/products/majorhack/analog-redial-hackable-telephone-board-kit/)!  
-Most of a small order is fixed PCB setup fees, so boards get cheaper when people
-order together. If you add it to your wishlist on Tindie, it will help me gauge interest and know how many to order.  
+Most of a small order is fixed PCB setup fees, so boards get cheaper when people order together. If you add it to your wishlist on Tindie, it will help me gauge interest and know how many to order.
 
 Questions? [Join the Discord](https://discord.gg/zEZkqfcxqE) and ask there.
 
@@ -175,9 +140,7 @@ Price breakdown: [Get a board](docs/board.md#what-it-costs).
 
 ## Build one
 
-No surface-mount soldering needed: the fab places the small parts, and
-everything you solder is through-hole. If you can solder a header and type a
-few commands in a terminal, you can build one.
+No surface-mount soldering needed: the fab places the small parts, and everything you solder is through-hole. If you can solder a header and type a few commands in a terminal, you can build one.
 
 | Step | Guide | What's in it |
 |---|---|---|
@@ -186,23 +149,9 @@ few commands in a terminal, you can build one.
 | **3** | [Flash & test](docs/flashing.md) | Install ESP-IDF, flash the firmware, run the hardware self-test |
 | **4** | [Set up & use](docs/setup.md) | Wi-Fi, the web interface, dial codes, your own audio |
 
-Going further: [Troubleshooting](docs/troubleshooting.md) ·
-[VoIP setup](docs/voip-setup.md) ·
-[Home Assistant](docs/home-assistant.md) ·
-[OSC](docs/osc.md) ·
-[Board reference (v6)](docs/hardware-smd6.md) ·
-[Board reference (v5)](docs/hardware-smd5.md) ·
-[Board reference (v4)](docs/hardware-smd4.md) ·
-[Payphone coin board](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md) ·
-[Features & firmware architecture](docs/features.md) ·
-[Firmware developer notes](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/README.md)
+Going further: [Troubleshooting](docs/troubleshooting.md) · [VoIP setup](docs/voip-setup.md) · [Home Assistant](docs/home-assistant.md) · [OSC](docs/osc.md) · [Board reference (v6)](docs/hardware-smd6.md) · [Board reference (v5)](docs/hardware-smd5.md) · [Board reference (v4)](docs/hardware-smd4.md) · [Payphone coin board](https://github.com/InaccurateLabs/Coin-Return/blob/main/docs/hardware-coin-board.md) · [Features & firmware architecture](docs/features.md) · [Firmware developer notes](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/README.md)
 
-> ⚠️ **Phone lines carry real voltage.** The board drives about 48 V DC on
-> an off-hook line and about 60 V AC while ringing, with peaks near 90 V.
-> Don't touch the phone jacks or the line chips while it's powered, and never
-> connect it to your house or telephone-company wiring. This is a hobby
-> project, sold as a kit for builders: not certified telecom equipment, and not a
-> finished, approved product.
+> ⚠️ **Phone lines carry real voltage.** The board drives about 48 V DC on an off-hook line and about 60 V AC while ringing, with peaks near 90 V. Don't touch the phone jacks or the line chips while it's powered, and never connect it to your house or telephone-company wiring. This is a hobby project, sold as a kit for builders: not certified telecom equipment, and not a finished, approved product.
 
 ---
 
@@ -256,32 +205,12 @@ Other open-source projects that bring old phones back to life:
 | **License** | MIT | MIT | CC0 | MIT |
 | **GitHub stars** | — | 196 | 18 | 75 |
 
-**RotaryCell** puts a cellular modem (LilyGO T-SIM7670G) and an AG1171
-inside a rotary phone, turning it into a standalone battery-powered cell
-phone with no Wi-Fi needed. It's the most polished project in the list,
-with an illustrated build guide and multiple documented builds. The
-published BOM is ~$52 for the core parts (LilyGO $29, PCBs $9, AG1171
-$8.50, battery $5) plus a SIM card with ongoing service.
+**RotaryCell** puts a cellular modem (LilyGO T-SIM7670G) and an AG1171 inside a rotary phone, turning it into a standalone battery-powered cell phone with no Wi-Fi needed. It's the most polished project in the list, with an illustrated build guide and multiple documented builds. The published BOM is ~$52 for the core parts (LilyGO $29, PCBs $9, AG1171 $8.50, battery $5) plus a SIM card with ongoing service.
 
-**weeBell** by [danjulio](https://github.com/danjulio) pairs a phone to
-your cellphone via Bluetooth (the phone becomes a handset). It uses the
-same ES8388 codec as Analog Redial, and the gCore it runs on brings a large
-display. The POTS shield is
-[available assembled on Tindie](https://www.tindie.com/products/30895/)
-for about $60, but it also needs a [gCore](https://www.tindie.com/products/29204)
-(ESP32 board with a 480 × 320 display, roughly $80-100) and an 18650
-battery, so a complete build costs well over $140. weeBell replaces
-danjulio's earlier Teensy-based Blue Pot.
+**weeBell** by [danjulio](https://github.com/danjulio) pairs a phone to your cellphone via Bluetooth (the phone becomes a handset). It uses the same ES8388 codec as Analog Redial, and the gCore it runs on brings a large display. The POTS shield is [available assembled on Tindie](https://www.tindie.com/products/30895/) for about $60, but it also needs a [gCore](https://www.tindie.com/products/29204) (ESP32 board with a 480 × 320 display, roughly $80-100) and an 18650 battery, so a complete build costs well over $140. weeBell replaces danjulio's earlier Teensy-based Blue Pot.
 
-**1dcoinctrl** by [hharte](https://github.com/hharte) is a coin-line
-controller for Western Electric 1D/2D "dumb" payphones. It generates
-+/-130 VDC for coin collect/refund and interfaces with Asterisk — the
-closest existing project to the Analog Redial payphone coin board.
-It requires a separate ATA and Asterisk server; it does not generate
-dial tone or ring voltage itself. Cost is estimated at $50-80 for a
-full 4-line build (PIC MCU, DC-DC converter, 7+ relays, PCB).
+**1dcoinctrl** by [hharte](https://github.com/hharte) is a coin-line controller for Western Electric 1D/2D "dumb" payphones. It generates +/-130 VDC for coin collect/refund and interfaces with Asterisk — the closest existing project to the Analog Redial payphone coin board. It requires a separate ATA and Asterisk server; it does not generate dial tone or ring voltage itself. Cost is estimated at $50-80 for a full 4-line build (PIC MCU, DC-DC converter, 7+ relays, PCB).
 
 ## License
 
-[MIT](LICENSE) for the firmware and documentation. Hardware design files are
-provided as-is for personal and hobby use; see the note in [`LICENSE`](LICENSE).
+[MIT](LICENSE) for the firmware and documentation. Hardware design files are provided as-is for personal and hobby use; see the note in [`LICENSE`](LICENSE).

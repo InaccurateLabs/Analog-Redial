@@ -2,8 +2,7 @@
 
 # Features & firmware architecture
 
-Everything Analog Redial does, and how the firmware is put together. For
-using these features day to day, see [Set up & use](setup.md).
+Everything Analog Redial does, and how the firmware is put together. For using these features day to day, see [Set up & use](setup.md).
 
 ---
 
@@ -20,9 +19,7 @@ using these features day to day, see [Set up & use](setup.md).
 | I²C accessory header | 5-pin **J11** (Coin Return board) | none | none |
 | Pin map | reuses v4's, plus `line_expander.c` | reuses v4's | `board_pins_smd4.h` (v2 uses `board_pins_smd.h` instead) |
 
-Two phone lines as codec **Left / Right** (stereo interleaved in firmware).
-On v4 and v5 a single-line build can trade line 2 for **microSD** (GPIO 18–21
-shared); on v6 the expander drives line 2, so both work together.
+Two phone lines as codec **Left / Right** (stereo interleaved in firmware). On v4 and v5 a single-line build can trade line 2 for **microSD** (GPIO 18–21 shared); on v6 the expander drives line 2, so both work together.
 
 | Resource | ESP32-C6 |
 |----------|----------|
@@ -38,9 +35,7 @@ See [`hardware-smd6.md`](hardware-smd6.md), [`hardware-smd5.md`](hardware-smd5.m
 
 Legend: ✅ working · 🧪 experimental, off by default · 🔜 coming soon · 💡 idea, not built
 
-Most features use memory only while they're turned on, and the board doesn't have much to spare:
-turning on many of them at once can leave too little for uploading audio or installing an update.
-See [Low memory](troubleshooting.md#low-memory-or-the-board-restarts-by-itself).
+Most features use memory only while they're turned on, and the board doesn't have much to spare: turning on many of them at once can leave too little for uploading audio or installing an update. See [Low memory](troubleshooting.md#low-memory-or-the-board-restarts-by-itself).
 
 | Feature | Status | Notes |
 |------------|--------------|-------|
@@ -102,9 +97,7 @@ See [Low memory](troubleshooting.md#low-memory-or-the-board-restarts-by-itself).
 
 ## 3. Firmware architecture
 
-ESP-IDF (FreeRTOS) C, organized as components with a hardware-abstraction
-split so the **telephony logic never talks to registers directly** and the
-**VoIP path can be added without touching the state machine**.
+ESP-IDF (FreeRTOS) C, organized as components with a hardware-abstraction split so the **telephony logic never talks to registers directly** and the **VoIP path can be added without touching the state machine**.
 
 ```text
                          ┌─────────────────────────────┐
@@ -149,17 +142,7 @@ split so the **telephony logic never talks to registers directly** and the
 | `voip` | Clean API (`register/dial/answer/hangup` + event callbacks); embedded SIP/RTP |
 | `bringup` | `esp_console` commands to validate hardware step-by-step |
 
-The diagram above is the signal path specifically — the telephony/audio/VoIP
-chain this section is about. Everything around it that makes the device
-usable is its own set of components too, not pictured since they don't sit
-on that signal path: `webui` (HTTP server, all settings pages) / `webauth`
-(the optional web password and sign-in sessions), `wifi`
-(station/AP mode, the multi-network connection manager, mDNS), `storage` /
-`sdcard` (internal flash + microSD, both behind one API), `prompts` / `i18n`
-(text-to-speech prompt tracking, UI string translation), `bt_companion`
-(BM64 UART link, pairing, call control and the one-time audio setup), `idle_power` (Wi-Fi/CPU power saving), and
-`activity`/`logbuf`/`logctl` (the Status page's activity feed, the full
-debug log, and runtime log-level control), `webhook` / `mqtt_ha` (Home Assistant), `callcap` (call recording), `player` / `recorder` (clips and messages), `aec` (echo cancellation), `voip_prov` (number provisioning) and `payphone` (the Payphone tab's settings, coin count and log, and the coin tone detector).
+The diagram above is the signal path specifically — the telephony/audio/VoIP chain this section is about. Everything around it that makes the device usable is its own set of components too, not pictured since they don't sit on that signal path: `webui` (HTTP server, all settings pages) / `webauth` (the optional web password and sign-in sessions), `wifi` (station/AP mode, the multi-network connection manager, mDNS), `storage` / `sdcard` (internal flash + microSD, both behind one API), `prompts` / `i18n` (text-to-speech prompt tracking, UI string translation), `bt_companion` (BM64 UART link, pairing, call control and the one-time audio setup), `idle_power` (Wi-Fi/CPU power saving), and `activity`/`logbuf`/`logctl` (the Status page's activity feed, the full debug log, and runtime log-level control), `webhook` / `mqtt_ha` (Home Assistant), `callcap` (call recording), `player` / `recorder` (clips and messages), `aec` (echo cancellation), `voip_prov` (number provisioning) and `payphone` (the Payphone tab's settings, coin count and log, and the coin tone detector).
 
 ### Threading model (FreeRTOS tasks)
 
@@ -176,25 +159,14 @@ debug log, and runtime log-level control), `webhook` / `mqtt_ha` (Home Assistant
 
 ### VoIP seams
 
-1. **Audio taps.** RTP reads a line's microphone audio from `audio` (`audio_rx_read`,
-   or the echo-cancelled `audio_aec_read`) and writes the far end's audio into the
-   line's external stream (`audio_ext_write_downlink`), converting between
-   8 kHz G.711 and the codec's 48 kHz.
-2. **One call API.** `telephony` places and ends calls with `voip_dial()` (through
-   a SIP server), `voip_dial_local()` (straight to another board), `voip_answer()`
-   and `voip_hangup()`.
-3. **Events into the same state machine.** `voip` reports `INCOMING`, `ANSWERED`
-   and `CLOSED`, which `telephony` treats like the matching events of a local call.
+1. **Audio taps.** RTP reads a line's microphone audio from `audio` (`audio_rx_read`, or the echo-cancelled `audio_aec_read`) and writes the far end's audio into the line's external stream (`audio_ext_write_downlink`), converting between 8 kHz G.711 and the codec's 48 kHz.
+2. **One call API.** `telephony` places and ends calls with `voip_dial()` (through a SIP server), `voip_dial_local()` (straight to another board), `voip_answer()` and `voip_hangup()`.
+3. **Events into the same state machine.** `voip` reports `INCOMING`, `ANSWERED` and `CLOSED`, which `telephony` treats like the matching events of a local call.
 
-So the whole telephony stack (dialing, tones, ring, dial plan) works with no
-network at all, and the board is a standalone two-phone exchange until VoIP is
-used.
+So the whole telephony stack (dialing, tones, ring, dial plan) works with no network at all, and the board is a standalone two-phone exchange until VoIP is used.
 
 ---
 
 ## 4. Bring-up console
 
-The serial console's hardware-test commands are listed in
-[Flash & test](flashing.md#6-test-the-hardware); type `help` on the console
-for all of them. Toolchain and build-system detail:
-[`firmware/README.md`](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/README.md).
+The serial console's hardware-test commands are listed in [Flash & test](flashing.md#6-test-the-hardware); type `help` on the console for all of them. Toolchain and build-system detail: [`firmware/README.md`](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/README.md).

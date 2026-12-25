@@ -1,11 +1,6 @@
 # Code review, October 2026
 
-A systematic pass over the firmware, area by area, looking for bugs (memory
-safety, races, input handling, security) and things worth improving. Tools:
-cppcheck 2.21 over the real build configuration (`compile_commands.json`),
-plus reading each area by hand. Every fix below was built, flashed to an
-v4 (8 MB) and tested on it where the behaviour can be exercised without a
-person at the phone.
+A systematic pass over the firmware, area by area, looking for bugs (memory safety, races, input handling, security) and things worth improving. Tools: cppcheck 2.21 over the real build configuration (`compile_commands.json`), plus reading each area by hand. Every fix below was built, flashed to an v4 (8 MB) and tested on it where the behaviour can be exercised without a person at the phone.
 
 ## Fixed
 
@@ -39,67 +34,34 @@ person at the phone.
 
 ## Checked and fine
 
-- **Audio engine (`audio.c`)**: buffer sizing, lock discipline, the DMA ring
-  trade-off (documented). Taps are called without the lock, but every task
-  that adds or removes one is lower priority than the audio task on a
-  single-core chip, so it can't be interrupted mid-call by a remover.
-- **Voice effects**: every delay line and comb buffer sized for its maximum
-  delay at 8 and 48 kHz; no intermediate overflow.
-- **DTMF detector**: Goertzel state and magnitudes stay well inside 32/64
-  bits at maximum AGC gain.
-- **Recorder**: sound. (Its silence threshold is applied after the AGC on
-  purpose -- raw speech is ~-46 dBFS, below the threshold.)
-- **Dial plan**: collector bounds, and clip-code collision checks in both
-  directions against built-ins, other clips, `555` and the Bluetooth prefix.
-- **Telephony FSM**: 32-event queue drained every 10 ms; stale clip/record
-  completions are ignored once the state has moved on.
+- **Audio engine (`audio.c`)**: buffer sizing, lock discipline, the DMA ring trade-off (documented). Taps are called without the lock, but every task that adds or removes one is lower priority than the audio task on a single-core chip, so it can't be interrupted mid-call by a remover.
+- **Voice effects**: every delay line and comb buffer sized for its maximum delay at 8 and 48 kHz; no intermediate overflow.
+- **DTMF detector**: Goertzel state and magnitudes stay well inside 32/64 bits at maximum AGC gain.
+- **Recorder**: sound. (Its silence threshold is applied after the AGC on purpose -- raw speech is ~-46 dBFS, below the threshold.)
+- **Dial plan**: collector bounds, and clip-code collision checks in both directions against built-ins, other clips, `555` and the Bluetooth prefix.
+- **Telephony FSM**: 32-event queue drained every 10 ms; stale clip/record completions are ignored once the state has moved on.
 - **RTP**: packet parsing bounded; start/stop waits for both tasks to exit.
-- **Bluetooth (BM64) UART**: frame reader bounded and checksummed; every
-  event field length-checked; caller ID copy clamped.
+- **Bluetooth (BM64) UART**: frame reader bounded and checksummed; every event field length-checked; caller ID copy clamped.
 
-- **Multipart parser, OTA upload, log buffer, activity log, idle power, task
-  priorities, form-number validation, start-up order**: sound.
+- **Multipart parser, OTA upload, log buffer, activity log, idle power, task priorities, form-number validation, start-up order**: sound.
 
 ## Please test in the morning
 
-- **Answering-machine barge-in** (the one-way audio fix): let a call go to
-  the answering machine, pick up during the greeting, and check both sides
-  hear each other.
-- **Ring safety**: lift a handset, then run the self-test's ringer check on
-  that line -- it should not ring.
-- **Incoming VoIP call** (the SIP source check): call 1005 from one of
-  101-104 and answer. A spoofed INVITE from another host was confirmed
-  ignored; a real one from the server couldn't be tested without ringing
-  the bell at night.
+- **Answering-machine barge-in** (the one-way audio fix): let a call go to the answering machine, pick up during the greeting, and check both sides hear each other.
+- **Ring safety**: lift a handset, then run the self-test's ringer check on that line -- it should not ring.
+- **Incoming VoIP call** (the SIP source check): call 1005 from one of 101-104 and answer. A spoofed INVITE from another host was confirmed ignored; a real one from the server couldn't be tested without ringing the bell at night.
 
 ## Not changed -- worth a decision
 
-- **Same-digit DTMF lockout (~205 ms)** may drop a repeated digit when an
-  old push-button phone's *memory redial* sends digits at its fastest
-  (70-100 ms tone + 70-100 ms gap): `5551005` could become `551005`. Test a
-  stored number with doubled digits; if digits go missing, try 5 blocks
-  (~128 ms) -- the 51 ms silence check already covers short contact chatter.
-- **Self-test ringer**: its fixed 4 s ring ends with `ag1170_ring_stop()`,
-  which would also stop a real incoming call's ring that started meanwhile.
-- **RTP** accepts audio from any source address and ignores the header's
-  extension and padding bits (harmless with Asterisk).
-- **Small input nits**: an SSID over 32 characters is silently truncated
-  when saved; huge "seconds" values can wrap when multiplied by 1000.
+- **Same-digit DTMF lockout (~205 ms)** may drop a repeated digit when an old push-button phone's *memory redial* sends digits at its fastest (70-100 ms tone + 70-100 ms gap): `5551005` could become `551005`. Test a stored number with doubled digits; if digits go missing, try 5 blocks (~128 ms) -- the 51 ms silence check already covers short contact chatter.
+- **Self-test ringer**: its fixed 4 s ring ends with `ag1170_ring_stop()`, which would also stop a real incoming call's ring that started meanwhile.
+- **RTP** accepts audio from any source address and ignores the header's extension and padding bits (harmless with Asterisk).
+- **Small input nits**: an SSID over 32 characters is silently truncated when saved; huge "seconds" values can wrap when multiplied by 1000.
 
 ## Improvement suggestions
 
-1. **Split `webui.c`** (8,400 lines) into one file per settings tab plus a
-   shared helpers file. The copy-paste is gone (`appendf`, `read_form`,
-   `redirect_to`); the size is what's left.
-2. **Host-side unit tests** for the pure-logic modules -- dial plan
-   collector, SIP header parsing, multipart parser, URL decoding -- compiled
-   for the Mac. The bugs found here (truncate-then-decode twice, missing
-   header handling) are exactly what such tests catch.
-3. **A CI build of every board variant** (v2, v4, v5, v5 clone,
-   8 MB) on each push, plus cppcheck. A build directory nobody has
-   regenerated lately can drift silently today.
-4. **Compiler optimization**: the firmware is built `-Og` (debug). `-Os`
-   would free a lot of flash and run faster; needs a full hardware retest.
-5. **Version the saved settings blobs** (a schema version key next to each)
-   before the dial-plan redesign, so old saves can be migrated rather than
-   discarded.
+1. **Split `webui.c`** (8,400 lines) into one file per settings tab plus a shared helpers file. The copy-paste is gone (`appendf`, `read_form`, `redirect_to`); the size is what's left.
+2. **Host-side unit tests** for the pure-logic modules -- dial plan collector, SIP header parsing, multipart parser, URL decoding -- compiled for the Mac. The bugs found here (truncate-then-decode twice, missing header handling) are exactly what such tests catch.
+3. **A CI build of every board variant** (v2, v4, v5, v5 clone, 8 MB) on each push, plus cppcheck. A build directory nobody has regenerated lately can drift silently today.
+4. **Compiler optimization**: the firmware is built `-Og` (debug). `-Os` would free a lot of flash and run faster; needs a full hardware retest.
+5. **Version the saved settings blobs** (a schema version key next to each) before the dial-plan redesign, so old saves can be migrated rather than discarded.

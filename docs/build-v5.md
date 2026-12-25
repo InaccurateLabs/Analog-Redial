@@ -2,20 +2,13 @@
 
 # Build a v5 board, step by step
 
-From a board that arrives from the fab with its surface-mount parts on, to a board ready
-to flash. Every part you add is through-hole, so a regular soldering iron is enough. The
-same steps build a **v5.1**: the only difference is in [step 4](#step-4-u1-the-esp32-c6-module),
-where v5.1 needs no pin removed from a clone module.
+From a board that arrives from the fab with its surface-mount parts on, to a board ready to flash. Every part you add is through-hole, so a regular soldering iron is enough. The same steps build a **v5.1**: the only difference is in [step 4](#step-4-u1-the-esp32-c6-module), where v5.1 needs no pin removed from a clone module.
 
-For where to buy each part, see the [parts list](bom.md). The shorter checklist version
-of this page is [Assembly](building.md).
+For where to buy each part, see the [parts list](bom.md). The shorter checklist version of this page is [Assembly](building.md).
 
-> **Building a new board?** v6 is the current board: [Build a v6 board](build-v6.md). This page is
-> for the v5 and v5.1 boards already out there.
+> **Building a new board?** v6 is the current board: [Build a v6 board](build-v6.md). This page is for the v5 and v5.1 boards already out there.
 
-> ⚠️ **This board makes real telephone-line voltages:** about 48 V DC off-hook and about
-> 60 V AC while ringing, with peaks near 90 V. Never connect its jacks to house or telco
-> wiring, and don't touch the jack or SLIC pins while it's powered.
+> ⚠️ **This board makes real telephone-line voltages:** about 48 V DC off-hook and about 60 V AC while ringing, with peaks near 90 V. Never connect its jacks to house or telco wiring, and don't touch the jack or SLIC pins while it's powered.
 
 ## 1. Choose your build
 
@@ -68,27 +61,19 @@ Two choices decide which steps you do.
 
 ## 4. Before you start
 
-Look the board over: the fab has already placed the codec, resistors, capacitors, the
-microSD socket and the regulator. Find U1's outline, the two SLIC outlines, and on the back
-the two small solder jumpers **JP2** and **JP3**.
+Look the board over: the fab has already placed the codec, resistors, capacitors, the microSD socket and the regulator. Find U1's outline, the two SLIC outlines, and on the back the two small solder jumpers **JP2** and **JP3**.
 
-![A v5 board as it arrives, with the parts for a one-line build beside it: the module, D12, C16, J9 and the AG1171 SLIC](pics/build-v5/00-parts.jpg)
-*A v5 board as it arrives, with the parts for a one-line build: the module, the diode D12, 470uF cap C16, RJ12 J9, the AG1171 SLIC*
+![A v5 board as it arrives, with the parts for a one-line build beside it: the module, D12, C16, J9 and the AG1171 SLIC](pics/build-v5/00-parts.jpg) *A v5 board as it arrives, with the parts for a one-line build: the module, the diode D12, 470uF cap C16, RJ12 J9, the AG1171 SLIC*
 
 ## Steps
 
-Lowest parts first, tallest last, so the board sits flat when it's upside-down on the bench
-during soldering. For each part: push it in from the top, check it's flat and the right way
-round, solder one pin, check again, then solder the rest and trim the leads.
+Lowest parts first, tallest last, so the board sits flat when it's upside-down on the bench during soldering. For each part: push it in from the top, check it's flat and the right way round, solder one pin, check again, then solder the rest and trim the leads.
 
 ### Step 1: JP2 and JP3 (30-pin clone only)
 
 Skip this with the genuine 32-pin module.
 
-On the back, each jumper has three pads, with pads 1 and 2 joined by a thin trace. For a
-clone, **cut the trace between pads 1 and 2** with a craft knife, check with the meter that
-they no longer connect, then **bridge pads 2 and 3** with a blob of solder. Do both, JP2 and
-JP3. Never leave both sides bridged: that shorts a codec pin to a USB data line.
+On the back, each jumper has three pads, with pads 1 and 2 joined by a thin trace. For a clone, **cut the trace between pads 1 and 2** with a craft knife, check with the meter that they no longer connect, then **bridge pads 2 and 3** with a blob of solder. Do both, JP2 and JP3. Never leave both sides bridged: that shorts a codec pin to a USB data line.
 
 <table>
   <tr>
@@ -103,17 +88,13 @@ JP3. Never leave both sides bridged: that shorts a codec pin to a USB data line.
 
 ### Step 2: J5, 2×4 header
 
-Only needed on a dual-line board, or if you want to use the spare GPIO pins instead of the
-microSD card. Short pins down, long pins up.
+Only needed on a dual-line board, or if you want to use the spare GPIO pins instead of the microSD card. Short pins down, long pins up.
 
 ### Step 3: D12, line TVS diode (optional, recommended)
 
-**Polarized:** the band on the diode goes to the band end of the silkscreen. Bend the leads
-to the 10 mm hole spacing and lay it flat. Clip the leads after soldering them on the back
-of the board.
+**Polarized:** the band on the diode goes to the band end of the silkscreen. Bend the leads to the 10 mm hole spacing and lay it flat. Clip the leads after soldering them on the back of the board.
 
-![D12 at the left edge of a v5 board, its band at the silkscreen band, beside J5](pics/build-v5/V5diode.jpeg)
-*D12 at the left edge, band at the silkscreen band*
+![D12 at the left edge of a v5 board, its band at the silkscreen band, beside J5](pics/build-v5/V5diode.jpeg) *D12 at the left edge, band at the silkscreen band*
 
 ### Step 4: U1, the ESP32-C6 module
 
@@ -132,31 +113,22 @@ Do the option for your ESP32 module.
 
 #### Option A: genuine ESP32-C6-DevKitC-1 (32 pins)
 
-1. Seat it as the silkscreen outline shows. The footprint
-   takes both modules: the left row of holes is shared, and on the right there are two rows,
-   one for each module's width, so the pins only drop in where they fit.
-2. Solder one pin at each far corner. Check the module sits flat and square against the
-   board, and reheat a corner to adjust if not.
+1. Seat it as the silkscreen outline shows. The footprint takes both modules: the left row of holes is shared, and on the right there are two rows, one for each module's width, so the pins only drop in where they fit.
+2. Solder one pin at each far corner. Check the module sits flat and square against the board, and reheat a corner to adjust if not.
 3. Solder the rest.
 4. Check that every pin is soldered, on the top side and the bottom side.
 
-![Photo to take: genuine module fitted](assets/photo-placeholder.svg)
-*Genuine module fitted (`pics/build-v5/13a-genuine-fitted.jpg`)*
+![Photo to take: genuine module fitted](assets/photo-placeholder.svg) *Genuine module fitted (`pics/build-v5/13a-genuine-fitted.jpg`)*
 
 #### Option B: 30-pin clone
 
 Step 1 (JP2, JP3) must be done first.
 
-1. **v5 only, not v5.1: take out the clone's bottom-right 5V pin.** A mistake in the v5
-   footprint puts that pin on GND (v5.1 fixes it, so there's nothing to remove). Cut it off
-   the module flush, or leave it out of its hole unsoldered, so it doesn't connect at all.
-   The bottom-left 5V pin is then the module's only 5 V connection, which is enough.
-2. Seat it as the silkscreen outline shows: **the module's top two pins hang off the top
-   edge of the board.**
+1. **v5 only, not v5.1: take out the clone's bottom-right 5V pin.** A mistake in the v5 footprint puts that pin on GND (v5.1 fixes it, so there's nothing to remove). Cut it off the module flush, or leave it out of its hole unsoldered, so it doesn't connect at all. The bottom-left 5V pin is then the module's only 5 V connection, which is enough.
+2. Seat it as the silkscreen outline shows: **the module's top two pins hang off the top edge of the board.**
 3. Solder one pin at each far corner, check it's flat and square, then solder the rest.
 4. Check that every pin is soldered, on the top side and the bottom side.
-5. **With the power off, check with the meter** that the module's 5V pin has no continuity
-   to GND.
+5. **With the power off, check with the meter** that the module's 5V pin has no continuity to GND.
 
 <table>
   <tr>
@@ -172,34 +144,22 @@ Step 1 (JP2, JP3) must be done first.
 - **Dual line:** fit all four shunts, across 1-2, 3-4, 5-6, 7-8.
 - **Single line + microSD** or **your own gadgets:** no shunts
 
-![J5 with four jumper shunts fitted, on a dual-line board](pics/build-v5/v5_dual_line.jpg)
-*J5 with four shunts, for a dual-line board*
+![J5 with four jumper shunts fitted, on a dual-line board](pics/build-v5/v5_dual_line.jpg) *J5 with four shunts, for a dual-line board*
 
 ### Step 6: J1, DC jack, and J2, Bluetooth header (optional)
 
-Place the DC jack in its holes and solder it from the back.  If you'll use the Bluetooth board, fit
-its header (J2) at the same time: with both in, the board sits more level while you solder.
+Place the DC jack in its holes and solder it from the back.  If you'll use the Bluetooth board, fit its header (J2) at the same time: with both in, the board sits more level while you solder.
 
-![J1, the DC jack, and J2, the Bluetooth header, fitted](pics/build-v5/v6_dc_bt.jpg)
-*J1 and J2 ( on V6 board, but it’s the same on the V5)*
+![J1, the DC jack, and J2, the Bluetooth header, fitted](pics/build-v5/v6_dc_bt.jpg) *J1 and J2 ( on V6 board, but it’s the same on the V5)*
 
 ### Step 7: RJ12 jacks and 470 µF capacitors
 
-Place your RJ12 jacks: J9 for line 0, and J8 too for two lines. They snap in; check they sit
-flat before soldering. 
-Then the 470 µF capacitors, C16 for line 0 and C17 for line 1. **They're
-polarized:** the negative side (the stripe, and the shorter lead) faces the white marking on
-the board. Line 0 and Line 1 are labelled, so for a one-line board just use the holes on the
-right.
+Place your RJ12 jacks: J9 for line 0, and J8 too for two lines. They snap in; check they sit flat before soldering. Then the 470 µF capacitors, C16 for line 0 and C17 for line 1. **They're polarized:** the negative side (the stripe, and the shorter lead) faces the white marking on the board. Line 0 and Line 1 are labelled, so for a one-line board just use the holes on the right.
 
 
 ### Step 8: U4, AG1171 SLIC for line 0 (and U3 for line 1)
 
-A 14-pin module that stands upright. **Note which way it faces before soldering:** the
-module's circuit board goes on the RJ12 side of the pin holes, as in the picture.
-Desoldering a 14-pin module is miserable. Solder one end pin, check it stands straight and
-square, then the other end, then the rest. For two lines, fit U3 in the "Line 1" outline the
-same way.
+A 14-pin module that stands upright. **Note which way it faces before soldering:** the module's circuit board goes on the RJ12 side of the pin holes, as in the picture. Desoldering a 14-pin module is miserable. Solder one end pin, check it stands straight and square, then the other end, then the rest. For two lines, fit U3 in the "Line 1" outline the same way.
 
 <table>
   <tr>
@@ -212,27 +172,21 @@ same way.
 
 ## 5. Check before power
 
-1. **Bridges:** look for solder joining neighbouring pins, above all on the RJ12 jacks and
-   the module.
+1. **Bridges:** look for solder joining neighbouring pins, above all on the RJ12 jacks and the module.
 2. **Polarity:** C16/C17 stripes to the negative pads; D12's band at the silkscreen band.
-3. **Shorts:** with the meter on continuity, +5 V to GND and 3.3 V to GND both read open.
-   With a clone on v5, also the module's 5V pin to GND.
+3. **Shorts:** with the meter on continuity, +5 V to GND and 3.3 V to GND both read open. With a clone on v5, also the module's 5V pin to GND.
 4. **J5:** all four shunts for two lines, none otherwise.
 
 ## 6. First power-on
 
 Nothing plugged into the phone jacks yet.
 
-- Power from USB-C (or the DC jack with a regulated 5-6 V, 2 A supply). The module's LED comes on, and nothing gets warm. If
-  anything does, unplug and go back to [section 5](#5-check-before-power).
-- Measure +5 V and 3.3 V: both within a few percent (from the DC jack, +5 V sits about
-  0.4 V below the supply, after the OR diode).
+- Power from USB-C (or the DC jack with a regulated 5-6 V, 2 A supply). The module's LED comes on, and nothing gets warm. If anything does, unplug and go back to [section 5](#5-check-before-power).
+- Measure +5 V and 3.3 V: both within a few percent (from the DC jack, +5 V sits about 0.4 V below the supply, after the OR diode).
 - Then plug in a phone. It does nothing yet: there's no firmware.
 
-![A finished dual-line v5 board](pics/build-v5/v5_dual_line.jpg)
-*The finished board (dual line)*
+![A finished dual-line v5 board](pics/build-v5/v5_dual_line.jpg) *The finished board (dual line)*
 
 ---
 
-**Next: [3 · Flash & test](flashing.md)** (`--board smd5`, for either module once JP2/JP3
-are set)
+**Next: [3 · Flash & test](flashing.md)** (`--board smd5`, for either module once JP2/JP3 are set)

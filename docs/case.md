@@ -2,9 +2,7 @@
 
 # 3D-printed case
 
-A two-part case, a box and a lid, that you print yourself. The boards are
-different lengths, so **each board version has its own case**: a v4 case
-will not fit a v5 or v6. **v5 and v6 boards both use the v5-6 cases.**
+A two-part case, a box and a lid, that you print yourself. The boards are different lengths, so **each board version has its own case**: a v4 case will not fit a v5 or v6. **v5 and v6 boards both use the v5-6 cases.**
 
 <!-- TODO: photo of the finished board in its case (docs/pics/board_in_case.jpg) -->
 ![A v4 board in its 3D-printed case](pics/v4_case.jpg)
@@ -18,13 +16,11 @@ will not fit a v5 or v6. **v5 and v6 boards both use the v5-6 cases.**
 | **v4**, dual line | `Box - dualLine` | `Lid` | Ready |
 | **v5** and **v6**, one or two lines (5 mm longer than v4) | `Box-1Line` or `Box-2Lines`, in the `32pinESP32` or `30pinESP32` version | `Lid-withLogo` or `Lid-noLogo` | Ready. v6 has the same outline and mounting holes as v5, so it should fit; not tried on a v6 yet |
 
-Print one box and one lid. The lid is the same for single-line and dual-line
-boards.
+Print one box and one lid. The lid is the same for single-line and dual-line boards.
 
 ## Files
 
-Each part comes as a **STEP** file (for editing in CAD) and an **STL** file
-(for slicing and printing).
+Each part comes as a **STEP** file (for editing in CAD) and an **STL** file (for slicing and printing).
 
 ### v4
 
@@ -38,9 +34,7 @@ Each part comes as a **STEP** file (for editing in CAD) and an **STL** file
 
 ### v5 and v6
 
-In [`hardware/3d-printed-case/Analog Redial v5-6/`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/3d-printed-case/Analog%20Redial%20v5-6),
-in `STEP/` and `STL/` folders. The outside is 130 × 70 × 35 mm. Pick the box for the number
-of phone lines you fitted and for the kind of ESP32 module on the board:
+In [`hardware/3d-printed-case/Analog Redial v5-6/`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/3d-printed-case/Analog%20Redial%20v5-6), in `STEP/` and `STL/` folders. The outside is 130 × 70 × 35 mm. Pick the box for the number of phone lines you fitted and for the kind of ESP32 module on the board:
 
 | Part | STEP | STL |
 |---|---|---|
@@ -51,11 +45,7 @@ of phone lines you fitted and for the kind of ESP32 module on the board:
 | Lid, with logo | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Lid-withLogo.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Lid-withLogo.stl) |
 | Lid, plain | [.step](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STEP/AnalogRedial-v5%20-%20Lid-noLogo.step) | [.stl](https://github.com/InaccurateLabs/Analog-Redial/blob/main/hardware/3d-printed-case/Analog%20Redial%20v5-6/STL/AnalogRedial-v5%20-%20Lid-noLogo.stl) |
 
-**The USB hole.** The real ESP32-C6-DevKitC-1 has its USB-C connector at the edge of its
-board, and the box has a normal-sized hole for the plug. The 30-pin clone modules have the
-USB-C socket **recessed** from the edge, so the `30pinESP32` boxes have a **larger hole** that
-lets a USB-C cable's plug reach in. Print the one that matches your module. With a plug that is
-too wide for the hole on a real DevKitC box, the cable won't reach, so don't swap them.
+**The USB hole.** The real ESP32-C6-DevKitC-1 has its USB-C connector at the edge of its board, and the box has a normal-sized hole for the plug. The 30-pin clone modules have the USB-C socket **recessed** from the edge, so the `30pinESP32` boxes have a **larger hole** that lets a USB-C cable's plug reach in. Print the one that matches your module. With a plug that is too wide for the hole on a real DevKitC box, the cable won't reach, so don't swap them.
 
 The lid comes with the dial logo on it, or plain.
 
@@ -66,8 +56,7 @@ The lid comes with the dial logo on it, or plain.
 
 ## Assembling it
 
-1. Set the board in the box and fasten it with the four M3 screws. Use the
-   short screws: a longer one can poke through the underside of the box.
+1. Set the board in the box and fasten it with the four M3 screws. Use the short screws: a longer one can poke through the underside of the box.
 2. Line up the lid's hinge with the box.
 3. Push a piece of filament through the hinge as the pin, and trim it flush.
 
@@ -79,5 +68,4 @@ The cases are designed in OnShape. The STEP files open in any CAD program.
 
 <!-- TODO: link to the OnShape document, once it is made public -->
 
-Made a better case, or one for a different phone? See
-[CONTRIBUTING](https://github.com/InaccurateLabs/Analog-Redial/blob/main/CONTRIBUTING.md).
+Made a better case, or one for a different phone? See [CONTRIBUTING](https://github.com/InaccurateLabs/Analog-Redial/blob/main/CONTRIBUTING.md).

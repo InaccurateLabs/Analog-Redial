@@ -1,19 +1,14 @@
 # Release test plan
 
-Run this before publishing a beta and again before promoting it to stable
-(see [RELEASING.md](RELEASING.md)). Part A is automatic and takes a few minutes.
-Part B needs a person with a handset and takes about half an hour. Part C only
-for what changed.
+Run this before publishing a beta and again before promoting it to stable (see [RELEASING.md](RELEASING.md)). Part A is automatic and takes a few minutes. Part B needs a person with a handset and takes about half an hour. Part C only for what changed.
 
 Write down the build (`fw_version` on the Status page) and each board you used.
 
 ## What you need
 
-- At least one board of each image type that's in the field (v6 `smd6`, v5
-  `smd5`, v4 `smd4`), running the build under test. One of them a two-line board.
+- At least one board of each image type that's in the field (v6 `smd6`, v5 `smd5`, v4 `smd4`), running the build under test. One of them a two-line board.
 - A second board on the same Wi-Fi for board-to-board calls.
-- Both boards registered on a VoIP server (Settings → VoIP), and that server's
-  echo test number (Asterisk's `Echo()`).
+- Both boards registered on a VoIP server (Settings → VoIP), and that server's echo test number (Asterisk's `Echo()`).
 - An old handset of each kind you can: rotary and touch-tone.
 
 ## A. Automatic checks
@@ -28,8 +23,7 @@ Write down the build (`fw_version` on the Status page) and each board you used.
 
 ## B. Calls, by hand
 
-Do these on the two-line board unless it says otherwise. After each call, open
-Settings → Diagnostics → Call diagnostics: it should read "Nothing wrong seen".
+Do these on the two-line board unless it says otherwise. After each call, open Settings → Diagnostics → Call diagnostics: it should read "Nothing wrong seen".
 
 | # | Call | What it tests | Pass |
 |---|---|---|---|
@@ -67,5 +61,4 @@ On each board, Settings → Diagnostics:
 - the lowest free memory since start is no worse than on the stable release;
 - the Status page shows no low-memory banner.
 
-Record the result (build, boards, date, anything that failed) with the release
-notes, and fix any failure in the next beta.
+Record the result (build, boards, date, anything that failed) with the release notes, and fix any failure in the next beta.

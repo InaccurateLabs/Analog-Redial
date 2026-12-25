@@ -2,9 +2,7 @@
 
 ## Goal
 
-Bluetooth audio from phone/laptop → BM64 → analog audio out on **A0HPL / A0HPR** pins (headphone DAC),
-plus mic input on **MIC_P1** → BM64 → Bluetooth HFP back to phone.
-**Mono on both channels. No multi-speaker. No I2S. No line-in.**
+Bluetooth audio from phone/laptop → BM64 → analog audio out on **A0HPL / A0HPR** pins (headphone DAC), plus mic input on **MIC_P1** → BM64 → Bluetooth HFP back to phone. **Mono on both channels. No multi-speaker. No I2S. No line-in.**
 
 ---
 
@@ -23,12 +21,7 @@ plus mic input on **MIC_P1** → BM64 → Bluetooth HFP back to phone.
 
 ## Step 1: Wiring — ESP32-C6 to BM64
 
-**Confirmed 2026-09-23 on the actual "newphone" v4 single-line board** (no
-microSD populated) — these are the real pins, not placeholders. GPIO16/17
-are the board's existing UART header; GPIO18-20 are the free jumper pads
-that would otherwise go to line 1's SLIC/microSD (see
-`board_pins_smd4.h`'s `BOARD_UART_TX/RX` and `BOARD_BT_MFB/RST/P20_PIN`
-macros — this table is just those values written out):
+**Confirmed 2026-09-23 on the actual "newphone" v4 single-line board** (no microSD populated) — these are the real pins, not placeholders. GPIO16/17 are the board's existing UART header; GPIO18-20 are the free jumper pads that would otherwise go to line 1's SLIC/microSD (see `board_pins_smd4.h`'s `BOARD_UART_TX/RX` and `BOARD_BT_MFB/RST/P20_PIN` macros — this table is just those values written out):
 
 | ESP32-C6 GPIO | → | BM64 Pin | Purpose |
 |---------------|---|----------|---------|
@@ -39,49 +32,23 @@ macros — this table is just those values written out):
 | **GPIO20** | → | **P2_0** | Programming mode (LOW = flash mode) |
 | **GND** | → | **GND** | Common ground |
 
-> These are the same GPIOs the project's real ESP-IDF firmware
-> (`bt_companion.c`) already drives for normal (non-programming) UART
-> bring-up -- confirmed working repeatedly via the `bm64_test`/`bm64_pin`
-> console commands before this doc was updated. If you rewire onto a
-> different ESP32-C6/board, adjust the `#define`s below to match.
+> These are the same GPIOs the project's real ESP-IDF firmware (`bt_companion.c`) already drives for normal (non-programming) UART bring-up -- confirmed working repeatedly via the `bm64_test`/`bm64_pin` console commands before this doc was updated. If you rewire onto a different ESP32-C6/board, adjust the `#define`s below to match.
 
 ### MFB must be *held* high, not just pulsed
-Confirmed the hard way on real hardware: floating/undriven RX showed up as
-heavy `0xFF`/`0x00` noise with zero valid frames, and this persisted through
-a ground-wire change and a TX/RX swap -- neither was the actual problem.
-The fix was holding MFB continuously high (originally tested by tying it
-straight to 3.3V, then reproduced purely via GPIO18 held high with a short
-~100-200ms settle delay before the first UART command). A brief digitalWrite
-pulse that gets released is not enough. GPIO18-20 also don't survive an
-ESP32 reset -- they revert to floating inputs -- so re-assert all three
-after every reset/reflash, not just once at first boot.
+Confirmed the hard way on real hardware: floating/undriven RX showed up as heavy `0xFF`/`0x00` noise with zero valid frames, and this persisted through a ground-wire change and a TX/RX swap -- neither was the actual problem. The fix was holding MFB continuously high (originally tested by tying it straight to 3.3V, then reproduced purely via GPIO18 held high with a short ~100-200ms settle delay before the first UART command). A brief digitalWrite pulse that gets released is not enough. GPIO18-20 also don't survive an ESP32 reset -- they revert to floating inputs -- so re-assert all three after every reset/reflash, not just once at first boot.
 
 ### P2_0 is not related to audio routing
-Worth being explicit about, since it's easy to conflate: P2_0 (with EAN,
-Table 5-1 in the BM64 datasheet) only selects which application the chip
-boots into -- Flash/ROM **Application** (normal run mode, P2_0 high) vs.
-**IBDK/Test mode** (P2_0 low during reset, what `isupdate.exe` needs). It
-has nothing to do with whether analog audio comes out on A0HPL/A0HPR --
-that's purely an EEPROM config bit (see "EEPROM: Which .ipf File to Flash"
-below), unrelated to any GPIO pin. P2_0 just gets you into the right *mode*
-to go change that EEPROM bit.
+Worth being explicit about, since it's easy to conflate: P2_0 (with EAN, Table 5-1 in the BM64 datasheet) only selects which application the chip boots into -- Flash/ROM **Application** (normal run mode, P2_0 high) vs. **IBDK/Test mode** (P2_0 low during reset, what `isupdate.exe` needs). It has nothing to do with whether analog audio comes out on A0HPL/A0HPR -- that's purely an EEPROM config bit (see "EEPROM: Which .ipf File to Flash" below), unrelated to any GPIO pin. P2_0 just gets you into the right *mode* to go change that EEPROM bit.
 
 ### BM64 Power
 - BM64 **VBAT** needs 3.3–4.2V (typically from LiPo or 3.3V regulator)
-- Do NOT power BM64 from a bare ESP32-C6 dev-kit's own 3.3V pin (insufficient
-  current) -- **on this project's actual boards, VBAT comes from the phone
-  board's own regulated 3.3V rail** (the same one powering the ESP32 and
-  ES8388 codec), which is a real regulator sized for this, not the dev-kit's
-  onboard LDO. If you ever bench-test on a bare dev-kit instead of the phone
-  board, use an external 3.3V supply, not the dev-kit's 3V3 pin.
+- Do NOT power BM64 from a bare ESP32-C6 dev-kit's own 3.3V pin (insufficient current) -- **on this project's actual boards, VBAT comes from the phone board's own regulated 3.3V rail** (the same one powering the ESP32 and ES8388 codec), which is a real regulator sized for this, not the dev-kit's onboard LDO. If you ever bench-test on a bare dev-kit instead of the phone board, use an external 3.3V supply, not the dev-kit's 3V3 pin.
 
 ---
 
 ## Step 2: Arduino Bridge Sketch
 
-The auto-bridge sketch in `bm64_bridge_arduino/` turns the ESP32-C6 into a
-transparent USB-to-UART bridge. It auto-enters the correct mode on every boot
-(survives the DTR reset that happens when any tool opens the COM port).
+The auto-bridge sketch in `bm64_bridge_arduino/` turns the ESP32-C6 into a transparent USB-to-UART bridge. It auto-enters the correct mode on every boot (survives the DTR reset that happens when any tool opens the COM port).
 
 **Sketch file:** `bm64_bridge_arduino/bm64_bridge_arduino.ino`
 
@@ -96,19 +63,13 @@ transparent USB-to-UART bridge. It auto-enters the correct mode on every boot
 | `0` | IBDK/Programming | For isUpdate Tool / EEPROM_Tool — auto-enters flash mode on boot |
 | `1` | Normal | For runtime testing, controller sketch, SPKCommandSetTool |
 
-Change `BOOT_MODE`, upload, then **fully quit Arduino IDE** before opening
-any flash tool. Arduino holds the COM port even when Serial Monitor is closed.
+Change `BOOT_MODE`, upload, then **fully quit Arduino IDE** before opening any flash tool. Arduino holds the COM port even when Serial Monitor is closed.
 
 ### Gotchas learned the hard way
-- **ESP32-C6 DTR reset:** opening/closing the COM port resets the ESP32.
-  That's why the sketch auto-enters the mode in `setup()` — interactive
-  F/R commands don't survive closing Serial Monitor.
-- **Must quit Arduino IDE entirely** (not just close Serial Monitor) before
-  isUpdate or EEPROM_Tool can open the port.
-- **ESP-IDF `firmware/bm64_bridge/`** has a confirmed bug (VFS layer keeps
-  owning USB-CDC input). Don't use it — use the Arduino sketch.
-- **`EEPROM_Tool.exe`** can identify the module but fails to write ("cannot
-  disconnect the device" error). Use **isUpdate Tool** instead.
+- **ESP32-C6 DTR reset:** opening/closing the COM port resets the ESP32. That's why the sketch auto-enters the mode in `setup()` — interactive F/R commands don't survive closing Serial Monitor.
+- **Must quit Arduino IDE entirely** (not just close Serial Monitor) before isUpdate or EEPROM_Tool can open the port.
+- **ESP-IDF `firmware/bm64_bridge/`** has a confirmed bug (VFS layer keeps owning USB-CDC input). Don't use it — use the Arduino sketch.
+- **`EEPROM_Tool.exe`** can identify the module but fails to write ("cannot disconnect the device" error). Use **isUpdate Tool** instead.
 
 ---
 
@@ -167,8 +128,7 @@ Use the controller sketch (Step 5) or `SPKCommandSetTool` on PC.
 | Read BT Address | `AA 00 02 0F 00 EF` | Event `0x20` — MAC address |
 | Read Link Status | `AA 00 02 0D 00 F1` | Event `0x1E` — connection state |
 
-> **EEPROM bytes can't be read via normal UART protocol.** Use isUpdate Tool
-> (memory type = eeprom, Read section) in BOOT_MODE 0 to read specific addresses.
+> **EEPROM bytes can't be read via normal UART protocol.** Use isUpdate Tool (memory type = eeprom, Read section) in BOOT_MODE 0 to read specific addresses.
 
 ---
 
@@ -176,8 +136,7 @@ Use the controller sketch (Step 5) or `SPKCommandSetTool` on PC.
 
 ### Which file to flash
 
-Located in `DSPK+v2.1.7+Package/Software/EEPROM Table/`. Use the **.txt** file
-(not .ipf) with isUpdate Tool's "Write Table" feature.
+Located in `DSPK+v2.1.7+Package/Software/EEPROM Table/`. Use the **.txt** file (not .ipf) with isUpdate Tool's "Write Table" feature.
 
 | File | Output Path | Use |
 |------|-------------|-----|
@@ -185,11 +144,7 @@ Located in `DSPK+v2.1.7+Package/Software/EEPROM Table/`. Use the **.txt** file
 | **`MCHP_DSPKv2.1.7_BM64CLS1_SPKOUT.txt`** | **AOHPL / AOHPR (internal analog DAC)** | **← NEED THESE 3 BYTES** |
 | `MCHP_DSPKv2.1.7_BM62_*.txt` | — | Wrong IC, don't use for BM64 |
 
-> **CORRECTED 2026-09-26:** The labels above were backwards. "CLS1" routes
-> audio to I2S (for the EVB's external Yamaha DSP amp). "CLS1_SPKOUT" routes
-> audio to the internal analog DAC (AOHPL/AOHPR). The BM64 has no Class-D
-> amplifier — its "speaker output" IS the AOHP headphone DAC. See
-> `BM64_AUDIO_DEBUG.md` for the full analysis.
+> **CORRECTED 2026-09-26:** The labels above were backwards. "CLS1" routes audio to I2S (for the EVB's external Yamaha DSP amp). "CLS1_SPKOUT" routes audio to the internal analog DAC (AOHPL/AOHPR). The BM64 has no Class-D amplifier — its "speaker output" IS the AOHP headphone DAC. See `BM64_AUDIO_DEBUG.md` for the full analysis.
 ### Critical EEPROM bytes (I2S vs analog output)
 
 | Address | CLS1 (I2S) | SPKOUT (analog) | Field (from Parameter Table) | Effect |
@@ -198,8 +153,7 @@ Located in `DSPK+v2.1.7+Package/Software/EEPROM Table/`. Use the **.txt** file
 | **`0x0094`** | `0x73` | **`0x13`** | shs_action_option12 bit5+6 | Audio SRC + Voice SRC (on for I2S, off for analog) |
 | **`0x0171`** | `0x46` | **`0x40`** | shs_action_option13 bit1+2 | Voice Stereo + Tone Stereo |
 
-The .txt files use `**` for "preserve current value" — BT address and other
-device-specific bytes are not overwritten.
+The .txt files use `**` for "preserve current value" — BT address and other device-specific bytes are not overwritten.
 
 ### Customizing with UI Tool (optional, no hardware needed)
 
@@ -489,29 +443,16 @@ DSPK+v2.1.7+Package/
 
 ## IBDK Mode Protocol (for standalone ESP32 writer — WIP)
 
-BM64 in IBDK/programming mode (P2_0 LOW during reset) speaks **HCI** (Host
-Controller Interface), not the normal `AA 00` UART protocol. Discovered via
-`probe_hci.py` and `sniff_bridge.py`.
+BM64 in IBDK/programming mode (P2_0 LOW during reset) speaks **HCI** (Host Controller Interface), not the normal `AA 00` UART protocol. Discovered via `probe_hci.py` and `sniff_bridge.py`.
 
 **Confirmed working:**
 - HCI_Reset: send `01 03 0C 00` → response `04 0E 04 01 03 0C 00`
 - `0xFC09` = memory read (reads flash by default, returns data)
 - `0xFC0B` = control/config command (short ack response)
 
-**TODO:** discover the command to select memory type (eeprom vs flash) before
-read/write. isUpdate Tool does this via its "memory" dropdown. See
-`eeprom_write.md` and `probe_hci.py` for details and next steps.
+**TODO:** discover the command to select memory type (eeprom vs flash) before read/write. isUpdate Tool does this via its "memory" dropdown. See `eeprom_write.md` and `probe_hci.py` for details and next steps.
 
-**Update (2026-09-24, DMS log analysis):** Captured and reverse-engineered a
-DMS log of isUpdate's actual EEPROM write. Found the real write packet isn't
-standard HCI at all — it's a separate raw protocol:
-`[04 00 00 00 00 00][122 bytes of EEPROM data]` (header format unconfirmed
-beyond "byte 0 = 0x04 for write, block address = 0x0000"). Full write-up in
-`eeprom_write.md` under "DMS Log Reverse-Engineering Findings". **Next
-step (continue on macOS):** run `test_eeprom_raw_protocol.py` — cross-platform
-pyserial script that probes READ-only variants of this raw header format to
-confirm the address field encoding, see `eeprom_write.md` "NEXT ACTION"
-section for the full file list needed.
+**Update (2026-09-24, DMS log analysis):** Captured and reverse-engineered a DMS log of isUpdate's actual EEPROM write. Found the real write packet isn't standard HCI at all — it's a separate raw protocol: `[04 00 00 00 00 00][122 bytes of EEPROM data]` (header format unconfirmed beyond "byte 0 = 0x04 for write, block address = 0x0000"). Full write-up in `eeprom_write.md` under "DMS Log Reverse-Engineering Findings". **Next step (continue on macOS):** run `test_eeprom_raw_protocol.py` — cross-platform pyserial script that probes READ-only variants of this raw header format to confirm the address field encoding, see `eeprom_write.md` "NEXT ACTION" section for the full file list needed.
 
 ---
 
