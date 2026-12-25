@@ -58,6 +58,9 @@ OUT = HERE / "out"
 
 REPO_SLUG = "InaccurateLabs/Analog-Redial"
 RAW_BASE = f"https://raw.githubusercontent.com/{REPO_SLUG}/firmware/"
+# Firmware up to v1.6.0 reads at most 3,071 bytes of a manifest (MANIFEST_MAX in
+# components/autoupdate). Keep this below that for as long as such boards are in use.
+MANIFEST_LIMIT = 2900
 
 # image id (what the firmware reports as BOARD_IMAGE_ID) -> sdkconfig overlay.
 # smd6: the first v6 board runs this firmware (2026-11-15); its microSD card and J10 extra I/O
@@ -135,6 +138,25 @@ def build_one(image: str, version: str) -> Path:
     return binf
 
 
+def manifest_text(manifest: dict) -> str:
+    """The manifest as published. Refuses one a board couldn't read whole: it would
+    be cut off, fail to parse, and automatic updates would stop on every board."""
+    text = json.dumps(manifest, indent=2) + "\n"
+    size = len(text.encode())
+    if size > MANIFEST_LIMIT:
+        sys.exit(f"the manifest for {manifest['version']} is {size:,} bytes and boards read at most "
+                 f"{MANIFEST_LIMIT:,}: shorten --notes by about {size - MANIFEST_LIMIT:,} characters")
+    return text
+
+
+def check_notes(version: str, images: list[str], notes: str) -> None:
+    """The size check before the long build, with stand-ins for what the build fills in."""
+    manifest_text({"version": version, "channel": channel_of(version), "released": "2026-01-01",
+                   "notes": notes, "base": RAW_BASE,
+                   "images": {i: {"file": f"{version}/{i.replace('/', '-')}.bin", "size": 9999999,
+                                  "sha256": "0" * 64} for i in images}})
+
+
 def write_release(version: str, images: dict[str, Path], notes: str) -> Path:
     out = OUT / version
     if out.exists():
@@ -156,7 +178,7 @@ def write_release(version: str, images: dict[str, Path], notes: str) -> Path:
         "base": RAW_BASE,
         "images": manifest_images,
     }
-    (out / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (out / "latest.json").write_text(manifest_text(manifest))
     print(f"\nwrote {out}/ :")
     for p in sorted(out.iterdir()):
         print(f"  {p.name}  {p.stat().st_size:,} bytes")
@@ -230,8 +252,8 @@ def publish(version: str, remote: str = "origin", raw_base: str = RAW_BASE) -> N
             (wt / version).mkdir(exist_ok=True)
             for p in out.glob("*.bin"):
                 shutil.copy2(p, wt / version / p.name)
-            (wt / "latest.json").write_text(json.dumps(stable, indent=2) + "\n")
-            (wt / "beta.json").write_text(json.dumps(beta or stable, indent=2) + "\n")
+            (wt / "latest.json").write_text(manifest_text(stable))
+            (wt / "beta.json").write_text(manifest_text(beta or stable))
             beta_line = (f"Beta: **{beta['version']}** ({beta['released']}).\n" if beta
                          else "Beta: none (beta.json is the stable release).\n")
             (wt / "README.md").write_text(
@@ -267,6 +289,7 @@ def main() -> int:
     if not args.no_build:
         if not shutil.which("idf.py"):
             ap.error("idf.py not found -- run `. ~/esp/esp-idf/export.sh` first")
+        check_notes(args.version, args.images.split(","), args.notes)
         check_tree(args.version)
         built = {img: build_one(img, args.version) for img in args.images.split(",")}
         write_release(args.version, built, args.notes)

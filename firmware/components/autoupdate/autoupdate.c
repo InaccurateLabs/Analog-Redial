@@ -36,7 +36,7 @@ static const char *TAG = "autoupdate";
 #define RETRY_S       300
 #define MAX_TRIES     6              /* per night */
 #define CHUNK         2048
-#define MANIFEST_MAX  3072
+#define MANIFEST_MAX  4096   /* release.py keeps manifests under 2,900 bytes for older firmware (3072 here) */
 #define MIN_FREE_HEAP (48 * 1024)
 /* The TLS receive buffer is the one big allocation: 16 KB of record plus ~0.4 KB of
  * overhead (CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN). 18 KB leaves room for that; a
@@ -310,10 +310,13 @@ static int fetch_manifest(const char *url, release_t *rel, bool only_if_newer)
 
 static bool lines_idle(void)
 {
-    if (s_lean) return true;
-    int n = board_hw_config_get().num_lines;
-    for (int l = 0; l < n; l++) if (telephony_state(l) != TEL_IDLE) return false;
-    return true;
+    return s_lean || telephony_lines_free();
+}
+
+/* Before a restart: also no timer or ring-back waiting. */
+static bool restart_ok(void)
+{
+    return s_lean || telephony_restart_ok();
 }
 
 /* Finds board_image_marker's id in the streamed image (same check as the web upload). */
@@ -475,10 +478,12 @@ void autoupdate_set_web_hooks(bool (*pause)(void), bool (*resume)(void))
 }
 
 /* Start the web server again after a check. If its 32 KB stack no longer fits
- * (something took part of the space meanwhile), restart: the lines are idle. */
+ * (something took part of the space meanwhile), restart, if no phone needs the
+ * board; otherwise the web server's watchdog keeps trying and restarts later. */
 static void web_resume_or_restart(void)
 {
     if (s_web_resume && s_web_resume()) return;
+    if (!restart_ok()) return;
     set_status("the web page couldn't start again after the check: restarting");
     vTaskDelay(pdMS_TO_TICKS(1500));
     fflush(stdout);
@@ -526,7 +531,7 @@ static void start_update_boot(bool manual)
 }
 
 /* true = this night is finished (done, or nothing more worth trying); false = try again later. */
-static bool run_once(bool manual)
+static bool run_locked(bool manual)
 {
     const esp_app_desc_t *app = esp_app_get_description();
     int cur[4];
@@ -552,10 +557,12 @@ static bool run_once(bool manual)
                      (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
         }
         if (!heap_ok()) {
-            if (manual || is_release) start_update_boot(manual);   /* last resort: restarts; doesn't return */
+            bool wait = (manual || is_release) && !restart_ok();
+            if ((manual || is_release) && !wait) start_update_boot(manual);   /* last resort: restarts; doesn't return */
             if (web_paused) web_resume_or_restart();   /* a development build isn't replaced anyway */
             if (aec_freed) aec_restore_buffers();
-            return true;
+            if (wait && manual) set_status("the check needs a restart, and a timer or call is waiting: try again later");
+            return !wait;
         }
     }
     if (!autoupdate_claim_slot()) {
@@ -598,8 +605,17 @@ static bool run_once(bool manual)
             set_status("%s failed: %s", rel.version, err);
             finished = false;
         } else {
-            set_status("installed %s, restarting to use it", rel.version);
-            for (int waited = 0; waited < 1800 && !lines_idle(); waited += 10) vTaskDelay(pdMS_TO_TICKS(10000));
+            if (restart_ok()) {
+                set_status("installed %s, restarting to use it", rel.version);
+            } else {
+                /* As long as it takes: this used to restart after 30 minutes even in the middle of a call.
+                 * Meanwhile the web page and the echo cancellers come back, and other downloads may run. */
+                set_status("installed %s: restarting to use it once no phone is in use and no timer is running", rel.version);
+                if (web_paused && s_web_resume) s_web_resume();
+                if (aec_freed) aec_restore_buffers();
+                net_job_end();
+                while (!restart_ok()) vTaskDelay(pdMS_TO_TICKS(10000));
+            }
             vTaskDelay(pdMS_TO_TICKS(1500));
             fflush(stdout);
             esp_restart();
@@ -609,6 +625,17 @@ static bool run_once(bool manual)
     autoupdate_release_slot();
     if (web_paused) web_resume_or_restart();
     if (aec_freed) aec_restore_buffers();
+    return finished;
+}
+
+static bool run_once(bool manual)
+{
+    if (!net_job_begin(120000)) {
+        if (manual) set_status("another download is running: try again in a few minutes");
+        return false;
+    }
+    bool finished = run_locked(manual);
+    net_job_end();
     return finished;
 }
 

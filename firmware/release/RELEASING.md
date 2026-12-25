@@ -23,7 +23,7 @@ git tag -a v1.6.0-beta.1 -m v1.6.0-beta.1
 ./release/release.py --version v1.6.0-beta.1 --publish --no-build
 ```
 
-Before tagging, run part A of [TEST_PLAN.md](TEST_PLAN.md) (the automatic checks). In the notes, tell testers what to try ("call between the two lines; payphone coin return"). Beta boards with automatic updates on get it that night; others see it under Check for updates.
+Keep `--notes` short, about 1,250 characters: boards read at most 3 KB of the manifest, and `release.py` refuses a longer one before it builds. Before tagging, run part A of [TEST_PLAN.md](TEST_PLAN.md) (the automatic checks). In the notes, tell testers what to try ("call between the two lines; payphone coin return"). Beta boards with automatic updates on get it that night; others see it under Check for updates.
 
 Fixes go out as `-beta.2`, `-beta.3`, ... from `main`.
 
