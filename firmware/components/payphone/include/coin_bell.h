@@ -1,18 +1,18 @@
 /*
  * coin_bell.h -- hears coins in a Western Electric 3-slot payphone. There are no
- * tones: a nickel strikes a bell once, a dime strikes it twice about 0.2 s apart,
+ * tones: a nickel strikes a bell once, a dime strikes it twice,
  * and a quarter strikes a gong. The phone's own pickup puts that on the line.
  *
  * Pitches and timing were measured on one phone (a 233), so another phone's bell
  * may need other numbers. No ESP-IDF in here: firmware/test/host runs it on
  * synthetic strikes and, when given files, on recordings.
  *
- * Nickel or dime: the second strike lands while the first still rings, and may add
- * to it or partly cancel it, so strikes aren't counted. A nickel leaves the bell
- * and damps it about 0.25 s after the strike; a dime is still ringing it then. So
- * the bell's level after that point is compared with its level before.
- * On 30 recorded coins this got 28 right (two dimes read as nickels), also with dial tone
- * mixed in. Pennies, speech and handling the phone gave no coins.
+ * Nickel or dime: the heavier nickel rings the bell about 3.5 times as loud, and the
+ * dime's second strike lifts the level again about 0.4 s after the first. The second
+ * strike lands while the bell still rings and can also cancel part of it, so loudness
+ * decides first, and a loud ring is a dime only if it steps up. Both were measured on
+ * the live line. Don't use dial 211 recordings for this: the recorder's automatic gain
+ * drops at the click after each coin and reshapes the ring.
  *
  * Dial tone is on the line while coins drop, and a coin jolts the phone enough to
  * distort it. That makes tones of its own at 1140 and 1230 Hz (2 x 350 + 440 and
@@ -48,13 +48,16 @@ typedef struct {
     bool     done;            /* this ring has been counted */
     uint8_t  heard;           /* set when a ring has been judged: windows in hist, for the log (the caller clears it) */
     uint8_t  gong_on, gong_gap;
+    uint16_t gong_peak;
+    uint8_t  gong_heard;      /* the last quarter's windows and level, for the log */
+    uint16_t gong_level;
     uint8_t  hold;            /* windows left in which a gong isn't counted (after a bell) */
 } coin_bell_det_t;
 
 void coin_bell_init(coin_bell_det_t *d, uint32_t sample_rate);
 
 /* Push mono PCM at the rate given to coin_bell_init(). Returns 0 most of the time,
- * and a coin's value in cents (5, 10, 25) about half a second after it strikes. */
+ * and a coin's value in cents (5, 10, 25) about 0.6 s after it strikes. */
 int coin_bell_push(coin_bell_det_t *d, const int16_t *samples, size_t n);
 
 #ifdef __cplusplus

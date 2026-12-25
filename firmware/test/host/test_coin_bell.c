@@ -1,5 +1,6 @@
 /* Host test for components/payphone/coin_bell.c on synthetic strikes. With .wav files
- * as arguments (8 kHz mu-law, from dial 211) it prints the coins it hears in them. */
+ * as arguments (8 kHz mu-law, from dial 211) it prints the coins it hears in them; nickels
+ * and dimes aren't told apart there, as the recorder's gain changes the levels. */
 #include "coin_bell.h"
 #include <math.h>
 #include <stdio.h>
@@ -13,7 +14,7 @@ static int fails;
 static int16_t buf[RATE * SECS];
 
 /* A strike that fades with `tau`, and drops to 45% at `stop`, when the coin leaves the bell
- * (as the recorded coins do). */
+ * (as a quarter's gong does). */
 static void add(double hz, double amp, double at, double tau, double stop)
 {
     for (int i = (int)(at * RATE); i < RATE * SECS; i++) {
@@ -24,6 +25,26 @@ static void add(double hz, double amp, double at, double tau, double stop)
 }
 
 static void noise(int amp) { for (int i = 0; i < RATE * SECS; i++) buf[i] = (int16_t)(rand() % (2 * amp + 1) - amp); }
+
+/* The bell's level every 22.25 ms as logged by the board for real coins, then a slow fade. */
+static const int LIVE[6][20] = {
+    { 297, 333, 354, 348, 364, 371, 366, 364, 342, 354, 352, 337, 320, 319, 292, 289, 284, 274, 258, 244 },
+    { 260, 281, 296, 280, 292, 301, 307, 306, 332, 344, 321, 296, 312, 318, 302, 288, 280, 268, 255, 256 },
+    { 169, 286, 292, 284, 297, 302, 317, 171, 339, 340, 338, 327, 314, 307, 293, 293, 288, 259, 256, 257 },
+    { 71, 84, 85, 81, 83, 83, 83, 72, 61, 71, 70, 68, 65, 65, 63, 58, 47, 80, 79, 79 },
+    { 91, 93, 91, 89, 92, 90, 87, 86, 73, 75, 69, 73, 73, 70, 67, 66, 63, 52, 87, 87 },
+    { 90, 88, 89, 81, 87, 85, 85, 85, 75, 72, 73, 73, 71, 70, 67, 65, 62, 61, 91, 96 },
+};
+
+static void live(const int *lv, double gain)
+{
+    for (int i = (int)(0.3 * RATE); i < RATE * SECS; i++) {
+        double t = i / (double)RATE - 0.3, w = t / 0.02225;
+        int k = (int)w;
+        double a = k < 19 ? lv[k] + (lv[k + 1] - lv[k]) * (w - k) : lv[19] * exp(-(w - 19) * 0.02225 / 0.75);
+        buf[i] += (int16_t)(gain * a * sin(2 * M_PI * 1183.5 * t));
+    }
+}
 
 /* Every coin heard, as a sum and a count. */
 static int run(int *count)
@@ -76,12 +97,13 @@ int main(int argc, char **argv)
     int n, c;
     noise(5); c = run(&n);
     CHECK(n == 0, "noise: %d coins", n);
-    noise(5); add(1183.5, 150, 0.30, 0.5, 0.55); c = run(&n);
-    CHECK(n == 1 && c == 5, "nickel: %d coins, %d c", n, c);
-    /* The second strike 260 cycles after the first, so it adds to the ring. One that lands out of
-     * step cancels part of it, and if it's strong enough the dime reads as a nickel. */
-    noise(5); add(1183.5, 120, 0.30, 0.5, 0.75); add(1183.5, 60, 0.30 + 260 / 1183.5, 0.5, 0.75); c = run(&n);
-    CHECK(n == 1 && c == 10, "dime: %d coins, %d c", n, c);
+    for (int i = 0; i < 6; i++) {
+        noise(5); live(LIVE[i], 1); add(350, 1000, 0, 99, 9); add(440, 1000, 0, 99, 9); c = run(&n);
+        CHECK(n == 1 && c == (i < 3 ? 5 : 10), "live coin %d: %d coins, %d c", i, n, c);
+        if (i < 3) continue;
+        noise(5); live(LIVE[i], 3); c = run(&n);
+        CHECK(n == 1 && c == 10, "live dime %d, 3x as loud: %d coins, %d c", i, n, c);
+    }
     noise(5); add(1739, 40, 0.30, 0.2, 0.42); add(2347, 40, 0.30, 0.2, 0.42); add(642, 40, 0.30, 0.2, 0.42); c = run(&n);
     CHECK(n == 1 && c == 25, "quarter: %d coins, %d c", n, c);
     noise(5); add(1183.5, 300, 0.30, 0.03, 9); c = run(&n);
@@ -95,7 +117,7 @@ int main(int argc, char **argv)
     add(1140, 60, 0.30, 0.6, 9); add(1230, 60, 0.30, 0.6, 9); c = run(&n);
     CHECK(n == 0, "distorted dial tone: %d coins", n);
     noise(5); add(350, 1000, 0, 99, 9); add(440, 1000, 0, 99, 9);
-    add(1140, 30, 0.30, 0.6, 9); add(1230, 30, 0.30, 0.6, 9); add(1183.5, 150, 0.30, 0.5, 0.55); c = run(&n);
+    add(1140, 30, 0.30, 0.6, 9); add(1230, 30, 0.30, 0.6, 9); add(1183.5, 350, 0.30, 0.75, 9); c = run(&n);
     CHECK(n == 1 && c == 5, "nickel over distorted dial tone: %d coins, %d c", n, c);
     noise(5); add(1700, 2000, 0.3, 99, 0.37); add(2200, 2000, 0.3, 99, 0.37); c = run(&n);
     CHECK(n == 0, "a newer phone's coin tone: %d coins", n);

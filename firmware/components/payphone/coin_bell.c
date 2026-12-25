@@ -33,13 +33,14 @@ static const int16_t HANN[COIN_BELL_WIN / 2 + 1] = {
 #define GONG_ON_MIN  2
 #define GONG_GAP     7
 #define GONG_HOLD    22   /* 0.5 s: the bell's own click isn't a quarter */
-/* Windows after the strike that are compared: 90-220 ms, and 245-445 ms. */
+/* Windows after the strike. Level: 90-220 ms. Second strike: looked for from 270 ms, judged at 580 ms. */
 #define EARLY_FROM   4
 #define EARLY_TO     10
-#define LATE_FROM    11
-#define LATE_TO      20
-#define DIME_MIN_PCT 60   /* late level, as a share of early, that makes it a dime */
-#define COIN_MIN_PCT 10   /* less than this has died away too soon to be a coin */
+#define STEP_FROM    12
+#define JUDGE_AT     26
+#define STEP_PCT     112         /* a rise to this much of the level before it, that lasts, is a second strike */
+#define NICKEL_MIN   (160 * 16)  /* a nickel is about 300 here, a dime 85 */
+#define COIN_MIN_PCT 10          /* less than this left at the end has died away too soon to be a coin */
 
 void coin_bell_init(coin_bell_det_t *d, uint32_t sample_rate)
 {
@@ -82,11 +83,22 @@ static int bell_coin(const coin_bell_det_t *d)
     for (int i = 0; i < d->n; i++) if (d->hist[i] > peak) peak = d->hist[i];
     int s = 0;                                   /* the strike: a scrape may come first */
     while (d->hist[s] * 5 < peak * 2) s++;
-    if (s + LATE_TO > d->n) return 0;
-    uint32_t early = mean(d->hist, s + EARLY_FROM, s + EARLY_TO);
-    uint32_t late = mean(d->hist, s + LATE_FROM, s + LATE_TO);
-    if (late * 100 < early * COIN_MIN_PCT) return -1;
-    return late * 100 >= early * DIME_MIN_PCT ? 10 : 5;
+    if (s + JUDGE_AT > d->n) return 0;
+    const uint16_t *h = d->hist + s;
+    uint32_t early = mean(h, EARLY_FROM, EARLY_TO);
+    if (mean(h, STEP_FROM, JUDGE_AT) * 100 < early * COIN_MIN_PCT) return -1;
+    if (early < NICKEL_MIN) return 10;
+    /* A loud dime: three windows in a row above the three that end two windows earlier (the
+     * strike itself can dip the level in between). */
+    for (int i = STEP_FROM; i + 3 <= JUDGE_AT; i++) {
+        uint32_t lo = 65535, hi = 0;
+        for (int k = 0; k < 3; k++) {
+            if (h[i + k] < lo) lo = h[i + k];
+            if (h[i - 4 + k] > hi) hi = h[i - 4 + k];
+        }
+        if (lo * 100 >= hi * STEP_PCT) return 10;
+    }
+    return 5;
 }
 
 static int end_window(coin_bell_det_t *d, int b)
@@ -120,12 +132,19 @@ static int end_window(coin_bell_det_t *d, int b)
     if (d->hold) {
         d->hold--;
         d->gong_on = d->gong_gap = 0;
+        d->gong_peak = 0;
     } else if (gong) {
         d->gong_gap = 0;
         if (d->gong_on < 255) d->gong_on++;
+        if (v[3] > d->gong_peak) d->gong_peak = v[3] > 65535 ? 65535 : (uint16_t)v[3];
     } else if (d->gong_on && ++d->gong_gap >= GONG_GAP) {
-        if (d->gong_on >= GONG_ON_MIN && !result) result = 25;
+        if (d->gong_on >= GONG_ON_MIN && !result) {
+            result = 25;
+            d->gong_heard = d->gong_on;
+            d->gong_level = d->gong_peak;
+        }
         d->gong_on = d->gong_gap = 0;
+        d->gong_peak = 0;
     }
     return result;
 }

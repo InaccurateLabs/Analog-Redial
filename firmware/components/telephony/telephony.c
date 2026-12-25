@@ -891,8 +891,13 @@ static void log_coin_ring(int line, int cents)
 {
     int n = s_line[line].coin_ring_n;
     s_line[line].coin_ring_n = 0;
+    if (cents == 25 && s_line[line].coin_bells) {
+        ESP_LOGI(TAG, "line %d: gong: %u windows, level %u", line, s_line[line].coin.bell.gong_heard,
+                 s_line[line].coin.bell.gong_level / 16);
+        return;
+    }
     if (!n || !s_line[line].coin_bells) return;
-    char b[128];
+    char b[160];
     int at = 0;
     for (int i = 0; i < n && at < (int)sizeof(b) - 7; i++)
         at += snprintf(b + at, sizeof(b) - at, " %u", s_line[line].coin.bell.hist[i] / 16);
