@@ -124,6 +124,15 @@ void     mem_job_end(void);
 bool     mem_job_active(void);
 uint32_t mem_low_point(void);
 
+/* One secure (TLS) job at a time: two handshakes at once need about 90 KB, and the first to finish
+ * would start the web server again (webui_resume) in the middle of the other's. Take it before
+ * pausing the web server or measuring memory. Nestable within a task; end it in the same task.
+ * False = another job still had it after wait_ms. From the web server's own task keep wait_ms short
+ * (NET_JOB_WAIT_HTTPD_MS): the job holding it may be waiting for that task, to pause the server. */
+#define NET_JOB_WAIT_HTTPD_MS 8000
+bool net_job_begin(uint32_t wait_ms);
+void net_job_end(void);
+
 /* audio.c says when the canceller is actually running (a call is reading its
  * output). The CPU is held at full speed only then, so a line left enabled
  * doesn't keep an idle board out of its low-power mode. */

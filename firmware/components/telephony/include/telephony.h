@@ -138,6 +138,13 @@ void telephony_check_clip_files(void);
 /* Warns (log) about any dial code whose audio file is missing. Call once storage is up. */
 void telephony_check_clip_files(void);
 
+/* No phone in use. A line left off hook and sounding its off-hook tone (a handset someone forgot) counts as free. */
+bool telephony_lines_free(void);
+bool telephony_in_use(void);   /* the opposite, as a hook for components that can't depend on this one */
+/* Safe to restart the board now: no phone in use, and no kitchen timer or scavenger hunt ring-back
+ * waiting (those are only in RAM; alarms are saved and survive a restart). */
+bool telephony_restart_ok(void);
+
 /* Inspection (for web UI / bring-up). */
 tel_state_t telephony_state(int line);
 const char *telephony_state_name(tel_state_t s);

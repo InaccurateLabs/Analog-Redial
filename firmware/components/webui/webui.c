@@ -4246,7 +4246,7 @@ static clip_file_state_t clip_file_check(const char *name, char *actual, size_t 
     } else if (is_mp3) {
         bool ok = got >= 3 && ((head[0] == 'I' && head[1] == 'D' && head[2] == '3') ||
                                (head[0] == 0xFF && (head[1] & 0xE0) == 0xE0));
-        if (ok) { snprintf(info, info_len, "MP3, %u KB", (unsigned)((size + 512) / 1024)); st = CLIP_FILE_OK; }
+        if (ok) { snprintf(info, info_len, "MP3, %u KB: may not play when memory is low (edit, Convert file)", (unsigned)((size + 512) / 1024)); st = CLIP_FILE_OK; }
         else    snprintf(info, info_len, "not a valid MP3 file");
     } else {
         audio_wav_info_t wav;
@@ -4272,13 +4272,14 @@ static clip_file_state_t clip_file_check(const char *name, char *actual, size_t 
  * a clip plays, uploading a new one to internal flash or the microSD card, and
  * removing. The last row adds a code.
  *
- * Uploads are made small in the browser first (dcShrink): it decodes whatever
- * it's given, mixes to mono, resamples to 8 kHz and encodes a 24 kbps MP3 with
- * lamejs from a CDN. The board can't encode MP3 itself (no encoder, no FPU, and
- * not the RAM). Offline, or for audio the browser can't decode, the file goes up
- * as it is (.wav or .mp3). "Shrink" does the same for a file already on the board. */
+ * Uploads are converted in the browser first (dcConv): it decodes whatever it's
+ * given (MP3, OGG, M4A, a video's sound), mixes to mono, resamples to 8 kHz and
+ * makes a mu-law WAV, 8 KB a second. No library and no internet needed. The board
+ * can still play an MP3 it already has, but that takes a 28 KB block of memory it
+ * often doesn't have (three of four boards on 2026-12-25), so new ones aren't made.
+ * "Convert" does the same for a file already on the board. */
 static const char DC_JS[] =
-    "var dcCur,dcA,dcLameP;"
+    "var dcCur,dcA;"
     "function dcG(i){return document.getElementById(i);}"
     "function dcPlay(b){if(!dcA)dcA=new Audio();var on=b.classList.contains('playing');"
     "document.querySelectorAll('.dcplay.playing').forEach(function(x){x.classList.remove('playing');x.innerHTML='&#9654;';});"
@@ -4298,33 +4299,33 @@ static const char DC_JS[] =
     "function dcPost(u,o){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
     "body:new URLSearchParams(o).toString()}).then(dcChk);}"
     "function dcUp(bl,name,dest){return fetch('/media/'+encodeURIComponent(name)+'?dest='+dest,{method:'POST',body:bl}).then(dcChk);}"
-    "function dcLame(){if(window.lamejs)return Promise.resolve();"
-    "if(!dcLameP)dcLameP=new Promise(function(ok,no){var s=document.createElement('script');"
-    "s.src='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';s.onload=ok;s.onerror=no;"
-    "document.head.appendChild(s);setTimeout(no,10000);}).catch(function(e){dcLameP=null;throw e;});return dcLameP;}"
     "function dcRender(buf,rate){var C=window.OfflineAudioContext||window.webkitOfflineAudioContext;"
     "var c=new C(1,Math.max(1,Math.ceil(buf.duration*rate)),rate),s=c.createBufferSource();"
     "s.buffer=buf;s.connect(c.destination);s.start();return c.startRendering();}"
-    "function dcShrink(f){var ac;"
-    "return Promise.all([dcLame(),f.arrayBuffer()]).then(function(r){var C=window.AudioContext||window.webkitAudioContext;ac=new C();"
-    "return new Promise(function(ok,no){ac.decodeAudioData(r[1],ok,no);});})"
-    ".then(function(buf){if(ac.close)ac.close();try{return dcRender(buf,8000).then(function(o){return o.getChannelData(0);});}"
+    /* 16-bit sample -> G.711 mu-law byte, as g711.h's ulaw_encode(). */
+    "function dcUlaw(v){var s=v<0?128:0,e=7,m;v=Math.min(Math.abs(v),32635)+132;"
+    "for(m=16384;!(v&m)&&e>0;m>>=1)e--;return ~(s|e<<4|v>>e+3&15)&255;}"
+    /* Already an 8 kHz mono mu-law WAV (one made here): converting again would only lose quality. */
+    "function dcIsU(ab){var d=new DataView(ab);return ab.byteLength>44&&d.getUint32(0)==0x52494646&&d.getUint32(12)==0x666d7420"
+    "&&d.getUint16(20,true)==7&&d.getUint16(22,true)==1&&d.getUint32(24,true)==8000;}"
+    "function dcConv(f){var ac;return f.arrayBuffer().then(function(ab){if(dcIsU(ab))return f;"
+    "var C=window.AudioContext||window.webkitAudioContext;ac=new C();"
+    "return new Promise(function(ok,no){ac.decodeAudioData(ab,ok,no);})"
+    ".then(function(buf){try{return dcRender(buf,8000).then(function(o){return o.getChannelData(0);});}"
     "catch(e){return dcRender(buf,16000).then(function(o){var a=o.getChannelData(0),b=new Float32Array(a.length>>1);"
     "for(var i=0;i<b.length;i++)b[i]=(a[2*i]+a[2*i+1])/2;return b;});}})"
-    ".then(function(x){var pk=0,i;for(i=0;i<x.length;i++){var v=Math.abs(x[i]);if(v>pk)pk=v;}"
-    "var g=pk>0?0.9/pk:1,pcm=new Int16Array(x.length);"
-    "for(i=0;i<x.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,Math.round(x[i]*g*32767)));"
-    "var e=new lamejs.Mp3Encoder(1,8000,24),out=[];"
-    "for(i=0;i<pcm.length;i+=1152){var b=e.encodeBuffer(pcm.subarray(i,i+1152));if(b.length)out.push(new Uint8Array(b));}"
-    "var t=e.flush();if(t.length)out.push(new Uint8Array(t));var bl=new Blob(out,{type:'audio/mpeg'});"
-    "return bl.size<f.size*0.9?bl:null;})"
-    ".catch(function(e){if(window.console)console.log('convert failed',e);return null;});}"
+    ".then(function(x){var pk=0,i,n=x.length,o=new Uint8Array(44+n+(n&1)),d=new DataView(o.buffer);"
+    "for(i=0;i<n;i++){var v=Math.abs(x[i]);if(v>pk)pk=v;}var g=pk>0?0.9/pk:1;"
+    "[[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']].forEach(function(t){for(var k=0;k<4;k++)o[t[0]+k]=t[1].charCodeAt(k);});"
+    "d.setUint32(4,o.length-8,true);d.setUint32(16,16,true);d.setUint16(20,7,true);d.setUint16(22,1,true);"
+    "d.setUint32(24,8000,true);d.setUint32(28,8000,true);d.setUint16(32,1,true);d.setUint16(34,8,true);d.setUint32(40,n,true);"
+    "for(i=0;i<n;i++)o[44+i]=dcUlaw(Math.round(x[i]*g*32767));"
+    "return new Blob([o],{type:'audio/wav'});});})"
+    ".then(function(b){if(ac&&ac.close)ac.close();return b;},function(e){if(ac&&ac.close)ac.close();"
+    "if(window.console)console.log('convert failed',e);throw new Error('this browser can\\'t read that audio file. Try an MP3 or WAV');})"
+    ".then(function(b){if(b.size>2097152)throw new Error('too long: '+Math.round(b.size/8000)+' seconds, and 260 is the most');return b;});}"
     "function dcPrep(f,base,m){m.textContent='Converting...';"
-    "return dcShrink(f).then(function(r){var x=f.name.match(/\\.(wav|mp3)$/i),ext=r?'mp3':(x?x[1].toLowerCase():'');"
-    "if(!ext)throw new Error('This browser could not convert it: pick a .wav or .mp3 file');"
-    "var bl=r||f;if(bl.size>2097152)throw new Error('Too large: 2 MB at most');"
-    "m.textContent='Uploading '+Math.round(bl.size/1024)+' KB'+(r?' (converted to a 24 kbps MP3)':'')+'...';"
-    "return {blob:bl,name:base+'.'+ext};});}"
+    "return dcConv(f).then(function(b){m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';return {blob:b,name:base+'.wav'};});}"
     "function dcShared(d){return Array.prototype.some.call(document.querySelectorAll('[data-kind=clip]'),"
     "function(b){return b.dataset.code!=d.code&&b.dataset.file==d.file;});}"
     "function dcAfter(d,code,desc,file,up){var q=Promise.resolve();"
@@ -4343,12 +4344,15 @@ static const char DC_JS[] =
     "else{m.textContent='Saving...';p=Promise.resolve();}"
     "p=p.then(function(){return dcAfter(d,code,desc,file,!!f);});}"
     "p.then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
-    "function dcShrinkNow(){var d=dcCur,m=dcG('dcmsg');m.textContent='Converting...';"
+    /* The name another clip's file has already: song.mp3 must not become a song.wav that a second code plays. */
+    "function dcFree(n,d){while(n!=d.file&&Array.prototype.some.call(document.querySelectorAll('#audiofiles option'),"
+    "function(o){return o.value==n;}))n=dcBase(n).slice(0,25)+'_'+Math.floor(Math.random()*10)+'.wav';return n;}"
+    "function dcConvNow(){var d=dcCur,m=dcG('dcmsg'),old=0;m.textContent='Converting...';"
     "fetch('/media/'+encodeURIComponent(d.file)+'?inline=1').then(function(r){if(!r.ok)throw new Error('could not read the file');return r.blob();})"
-    ".then(function(b){return dcShrink(new File([b],d.file));})"
-    ".then(function(r){if(!r)throw new Error('no smaller version was possible (or this browser could not convert it)');"
-    "var name=dcBase(d.file)+'.mp3';m.textContent='Uploading '+Math.round(r.size/1024)+' KB...';"
-    "return dcUp(r,name,d.where=='sd'?'sd':'flash').then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
+    ".then(function(b){old=b.size;return dcConv(new File([b],d.file));})"
+    ".then(function(b){if(/\\.wav$/i.test(d.file)&&b.size>=old)throw new Error('nothing to do: it is already in the board\\'s own format');"
+    "var name=dcFree(dcBase(d.file)+'.wav',d);m.textContent='Uploading '+Math.round(b.size/1024)+' KB...';"
+    "return dcUp(b,name,d.where=='sd'?'sd':'flash').then(function(){return dcAfter(d,d.code,d.desc,name,true);});})"
     ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});}"
     /* Saves on click, so say so beside the box: "Saved" for 2 s, or put it back and say why. */
     "function ppFree(c){var m=c.nextSibling;if(!m||!m.className||m.className!=='ppfm'){m=document.createElement('span');m.className='ppfm';"
@@ -4360,6 +4364,11 @@ static const char DC_JS[] =
     "dcPrep(f,dcBase(f.name),m).then(function(u){var fd=new FormData();"
     "fd.append('new_code',fm.elements.new_code.value);fd.append('desc',fm.elements.desc.value);fd.append('file',u.blob,u.name);"
     "return fetch('/dialcode_upload',{method:'POST',body:fd}).then(dcChk);})"
+    ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
+    /* The operator message's form (append_operator_tab()), same conversion. */
+    "function dcOper(fm){var f=fm.elements.file.files[0],m=dcG('opmsg');if(!f)return false;"
+    "dcPrep(f,'operator',m).then(function(u){var fd=new FormData();fd.append('file',u.blob,u.name);"
+    "return fetch('/operator_upload',{method:'POST',body:fd}).then(dcChk);})"
     ".then(function(){location.reload();}).catch(function(e){m.textContent='Failed: '+e.message;});return false;}"
     "function dcRemove(){if(!confirm('Remove dial code '+dcCur.code+'?'))return;"
     "dcPost('/dialcode_delete/'+encodeURIComponent(dcCur.code),{}).then(function(){location.reload();})"
@@ -4527,8 +4536,8 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         i18n_str("dialcodes.new_code_short", "New code"),
         i18n_str("dialcodes.new_code_label", "New code (2-10 digits, * or #; spaces and dashes are ignored)"),
         i18n_str("dialcodes.desc_short", "Description"),
-        i18n_str("dialcodes.audio_label", "Any audio file: this browser turns it into a small MP3 "
-                 "(8 kHz mono, 24 kbps) before uploading"),
+        i18n_str("dialcodes.audio_label", "Any audio file (MP3, OGG, WAV, a video's sound), up to 4 minutes 20 seconds: "
+                 "this browser converts it before uploading"),
         ppfree ? "<td></td>" : "",
         i18n_str("dialcodes.add", "Add"));
 
@@ -4545,9 +4554,9 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
                           fmt_bytes(cap_sd > u_sd ? cap_sd - u_sd : 0, d, sizeof(d)));
         }
         off = appendf(buf, cap, off,
-            ". Built-in clips are part of the firmware and use none. New uploads become 24&nbsp;kbps "
-            "MP3s (about 3&nbsp;kB a second); <b>edit</b> &rarr; <b>Shrink file</b> does the same "
-            "for one already here.</td></tr>");
+            ". Built-in clips are part of the firmware and use none. New uploads take 8&nbsp;kB a second "
+            "(half a minute: 240&nbsp;kB). An old MP3 can fail to play when the board is short of memory: "
+            "<b>edit</b> &rarr; <b>Convert file</b> fixes it.</td></tr>");
     }
     off = appendf(buf, cap, off, "<tr class=\"grp\"><td colspan=\"%d\">%s</td></tr>",
                   ncol, i18n_str("dialcodes.group_builtin", "Built-in"));
@@ -4617,9 +4626,9 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         "<label>Plays <input id=\"dcfile\" list=\"audiofiles\" maxlength=\"%d\" "
         "pattern=\"[A-Za-z0-9_.\\-]+\\.(wav|mp3|WAV|MP3)\" title=\"A .wav or .mp3 file on the board\"></label>"
         "<label>Or upload a new file <input type=\"file\" id=\"dcup\" accept=\"audio/*,video/*,.wav,.mp3\"></label>"
-        "<p class=\"hint\">Any audio file (even a video's sound): this browser turns it into a small MP3 "
-        "(8&nbsp;kHz mono, 24&nbsp;kbps) first. It needs internet for that; without it, a .wav or "
-        ".mp3 of up to 2&nbsp;MB goes up as it is. It replaces the file named above.</p>"
+        "<p class=\"hint\">Any audio file (even a video's sound): up to 4&nbsp;minutes "
+        "20&nbsp;seconds. This browser converts it to the board's own format (8&nbsp;kHz mono WAV) first; "
+        "your original stays on your computer. It replaces the file named above.</p>"
         "<p><label class=\"inline\"><input type=\"radio\" name=\"clipdest\" value=\"flash\" checked> "
         "Internal flash (stays with the board)</label><br>"
         "<label class=\"inline\"><input type=\"radio\" name=\"clipdest\" value=\"sd\"%s> microSD card%s</label></p>"
@@ -4627,8 +4636,8 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
         "<p id=\"dcmsg\" class=\"hint\"></p>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button> "
         "<button type=\"button\" onclick=\"dcG('dcdlg').close()\">Cancel</button> "
-        "<button type=\"button\" id=\"dcshr\" onclick=\"dcShrinkNow()\" title=\"Re-encode the file on the "
-        "board as a 24 kbps 8 kHz mono MP3, in this browser\">Shrink file</button> "
+        "<button type=\"button\" id=\"dcshr\" onclick=\"dcConvNow()\" title=\"Convert the file on the "
+        "board to its own format (8 kHz mono mu-law WAV), in this browser\">Convert file</button> "
         "<button type=\"button\" id=\"dcrm\" onclick=\"dcRemove()\">Remove code</button></div>"
         "</form></dialog></div>",
         STORAGE_MAX_NAME - 1, sd_ok ? "" : " disabled", sd_ok ? "" : " (no card inserted)");
@@ -4651,14 +4660,15 @@ static int append_operator_tab(char *buf, size_t cap, int off,
     off = appendf(buf, cap, off,
         "<p class=\"hint\">%s</p>"
         "<form method=\"POST\" action=\"/operator_upload\" enctype=\"multipart/form-data\" "
-        "class=\"settings-form\">"
-        "<label>%s <input type=\"file\" name=\"file\" accept=\"audio/wav\" required></label>"
+        "class=\"settings-form\" onsubmit=\"return dcOper(this)\">"
+        "<label>%s <input type=\"file\" name=\"file\" accept=\"audio/*,video/*,.wav,.mp3\" required></label>"
+        "<p class=\"hint\" id=\"opmsg\"></p>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">%s</button></div>"
         "</form></div>",
         i18n_str("operator.upload_hint",
                  "Or upload audio directly below (converted automatically to 8kHz mono) -- "
                  "either way replaces what plays."),
-        i18n_str("operator.audio_label", "Replacement audio (WAV)"),
+        i18n_str("operator.audio_label", "Replacement audio (any audio file)"),
         i18n_str("operator.upload_button", "Upload"));
     return off;
 }
@@ -6131,8 +6141,8 @@ static int append_weather_card(char *buf, size_t cap, int off)
     off = append_hint(buf, cap, off,
         "Dial it to hear the forecast for the place set here, read out like the old weather lines: "
         "right now, today and tomorrow.",
-        "The forecast is Open-Meteo's (open-meteo.com, free, no account), fetched once an hour while "
-        "the report is on. The voice is a pack of recorded words and numbers (about 1 MB, English; the speaking "
+        "The forecast is Open-Meteo's (open-meteo.com, free, no account), fetched every 2 to 4 hours while "
+        "the report is on; the place is rounded to about 1 km when asking. The voice is a pack of recorded words and numbers (about 1 MB, English; the speaking "
         "clock, dials 6478 and 863, uses it too), downloaded from the project's GitHub; it's kept in internal storage on a 16 MB board and "
         "needs a microSD card on an 8 MB one. Change the code under Built-in codes below.");
 
@@ -14310,44 +14320,27 @@ static const char *convert_mp3_upload(multipart_reader_t *mp, const char *dest_n
 }
 #endif /* CONFIG_AUDIO_CONVERT_MP3 */
 
-/* Stores the CURRENT part (an MP3) as it is: no conversion, since the player
- * decodes MP3 itself and a 40 kbps MP3 is about a third the size of the 8 kHz
- * WAV a conversion would make. Internal flash, like converted clips. */
-static const char *store_mp3_part(multipart_reader_t *mp, const char *dest_name)
+/* The dial codes page's own uploads: already 8 kHz mono mu-law, stored as they are. */
+static const char *store_ulaw_part(multipart_reader_t *mp, const char *dest_name,
+                                   const uint8_t *header, size_t got, size_t data_len)
 {
-    uint8_t *chunk = malloc(2048);
-    if (!chunk) return "out of memory";
-    size_t n = multipart_read_body(mp, chunk, 2048);
-    bool ok = n >= 3 && ((chunk[0] == 'I' && chunk[1] == 'D' && chunk[2] == '3') ||
-                         (chunk[0] == 0xFF && (chunk[1] & 0xE0) == 0xE0));
-    if (!ok) {
-        free(chunk);
-        return "not a valid MP3 file";
-    }
+    if (data_len > MEDIA_UPLOAD_MAX_BYTES) return "too large: 2 MB at most";
     storage_writer_t w;
-    if (storage_write_begin_local(dest_name, 0, &w) != ESP_OK) {
-        free(chunk);
-        return "couldn't open storage for writing";
-    }
-    size_t total = 0;
-    while (n > 0) {
-        if (storage_write_chunk(&w, chunk, n) != ESP_OK) {
-            free(chunk);
-            storage_write_abort(&w);
-            return "storage full";
-        }
+    if (storage_write_begin_local(dest_name, 44 + data_len, &w) != ESP_OK) return "not enough free space for it";
+    uint8_t *chunk = malloc(2048);
+    bool ok = chunk && storage_write_chunk(&w, header, got) == ESP_OK;
+    size_t n, total = got;
+    while (ok && (n = multipart_read_body(mp, chunk, 2048)) > 0) {
         total += n;
-        if (total > MEDIA_UPLOAD_MAX_BYTES) {
-            free(chunk);
-            storage_write_abort(&w);
-            return "too large: 2 MB at most";
-        }
+        ok = total <= MEDIA_UPLOAD_MAX_BYTES && storage_write_chunk(&w, chunk, n) == ESP_OK;
         g_webui_progress++;
-        n = multipart_read_body(mp, chunk, 2048);
     }
     free(chunk);
-    storage_write_end(&w);
-    return NULL;
+    if (!ok || total < 44 + data_len) {
+        storage_write_abort(&w);
+        return !chunk ? "out of memory" : ok ? "the upload was cut short" : "couldn't save it: storage may be full";
+    }
+    return storage_write_end(&w) == ESP_OK ? NULL : "couldn't save it: storage may be full";
 }
 
 static const char *convert_upload_part(multipart_reader_t *mp, const char *dest_name)
@@ -14370,7 +14363,14 @@ static const char *convert_upload_part(multipart_reader_t *mp, const char *dest_
 #endif
 
     audio_wav_info_t wav;
-    if (!audio_wav_parse(header, got, &wav) ||
+    bool parsed = audio_wav_parse(header, got, &wav);
+    if (parsed && wav.audio_format == 7 && wav.channels == 1 && wav.bits_per_sample == 8 &&
+        wav.sample_rate == 8000 && wav.data_offset == 44) {
+        const char *err = store_ulaw_part(mp, dest_name, header, got, wav.data_bytes);
+        free(header);
+        return err;
+    }
+    if (!parsed ||
         (wav.audio_format != 1 && wav.audio_format != 3) ||
         wav.channels == 0 || wav.channels > 8 ||
         (wav.bits_per_sample != 8 && wav.bits_per_sample != 16 &&
@@ -14723,34 +14723,14 @@ static esp_err_t dialcode_upload_handler(httpd_req_t *req)
             }
 
             const char *err;
-#ifdef CONFIG_PLAYER_MP3
-            if (is_mp3_name(filename)) {
-                /* An MP3 stays an MP3 (store_mp3_part()), under a .mp3 name. */
-                size_t dl = strlen(dest);
-                char old[STORAGE_MAX_NAME];
-                strlcpy(old, dest, sizeof(old));
-                if (dl > 4) memcpy(dest + dl - 4, ".mp3", 4);
-                if (new_code[0] && strcmp(old, dest)) {
-                    storage_reader_t probe = {0};
-                    if (storage_read_open(dest, &probe) == ESP_OK) {
-                        storage_read_close(&probe);
-                        strlcpy(dest, "clip_", sizeof(dest));
-                        strlcat(dest, new_code, sizeof(dest));
-                        strlcat(dest, ".mp3", sizeof(dest));
-                        for (char *p = dest; *p; p++) {
-                            if (*p == '*') *p = 's';
-                            if (*p == '#') *p = 'p';
-                        }
-                    }
-                }
-                err = store_mp3_part(&mp, dest);
-                if (!err && code[0] && strcmp(old, dest))
-                    dialplan_clip_set_filename(code, dest);
+#ifndef CONFIG_AUDIO_CONVERT_MP3
+            if (is_mp3_name(filename)) {   /* the page converts before sending, so this is a script or no JavaScript */
+                err = "MP3 files are converted by the web page: add it on Settings -> Dial Codes with JavaScript on";
             } else
 #endif
             {
                 bool renamed = false;
-                if (is_mp3_name(dest)) { /* a WAV replacing an MP3: store it as .wav */
+                if (is_mp3_name(dest)) { /* replacing an MP3: store it as .wav */
                     size_t dl = strlen(dest);
                     memcpy(dest + dl - 4, ".wav", 4);
                     renamed = true;
@@ -15695,13 +15675,6 @@ static void wd_alive_work(void *arg)
     s_wd_alive_us = esp_timer_get_time();
 }
 
-static bool wd_lines_idle(void)
-{
-    int n = board_hw_config_get().num_lines;
-    for (int l = 0; l < n; l++) if (telephony_state(l) != TEL_IDLE) return false;
-    return true;
-}
-
 static void webui_watchdog_task(void *arg)
 {
     (void)arg;
@@ -15718,7 +15691,7 @@ static void webui_watchdog_task(void *arg)
             if (webui_start() == ESP_OK) {
                 esp_rom_printf("webui watchdog: web server started again\n");
                 misses = 0;
-            } else if (++misses >= WD_MISSES && wd_lines_idle()) {
+            } else if (++misses >= WD_MISSES && telephony_restart_ok()) {
                 esp_rom_printf("webui watchdog: web server can't start again (memory) -- restarting\n");
                 s_wd_mark = WD_MARK;
                 esp_restart();
@@ -15740,8 +15713,11 @@ static void webui_watchdog_task(void *arg)
             esp_rom_printf("webui watchdog: web server not answering (%d of %d)\n", misses, WD_MISSES);
             continue;
         }
+        /* Not in the middle of a call or a running timer, unless it goes on so long that more than
+         * the web server may be stuck. */
+        if (!telephony_restart_ok() && misses < WD_MISSES * 40) continue;
         esp_rom_printf("webui watchdog: web server stuck for ~%d s -- restarting\n",
-                       WD_MISSES * (WD_PERIOD_MS + WD_WAIT_MS) / 1000);
+                       misses * (WD_PERIOD_MS + WD_WAIT_MS) / 1000);
         s_wd_mark = WD_MARK;
         esp_restart();
     }
@@ -15886,6 +15862,7 @@ esp_err_t webui_start(void)
         xTaskCreate(webui_watchdog_task, "webui_wd", 2048, NULL, tskIDLE_PRIORITY + 2, NULL);
         autoupdate_set_web_hooks(webui_pause, webui_resume);
         weather_set_web_hooks(webui_pause, webui_resume);
+        weather_set_busy_hook(telephony_in_use);
         voip_prov_set_web_hooks(webui_pause, webui_resume);
     }
 

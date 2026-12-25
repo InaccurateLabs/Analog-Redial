@@ -149,7 +149,7 @@ Optional features (VoIP, Bluetooth, Home Assistant, OSC, Payphone) always have t
 
 ## 5. Your own audio
 
-**From the browser:** Settings → Dial Codes takes a WAV upload in almost any format (any sample rate, 8 to 32 bit, mono or stereo) and converts it on the board. Changes take effect immediately, no rebuild.
+**From the browser:** Settings → Dial Codes takes almost any audio file (MP3, OGG, M4A, WAV, even a video's sound), up to 4 minutes 20 seconds. Your browser converts it to the board's own format, an 8 kHz mono WAV that takes 8 KB a second, and uploads that; your original stays on your computer. Changes take effect immediately, no rebuild. A clip that is still an MP3 from an older version can fail to play when the board is short of memory: click **edit** next to it, then **Convert file**.
 
 **From the command line:** `firmware/bringup/gen_prompt.py` makes a clip from an MP3 or from text (text-to-speech on your computer) and uploads it. It runs on macOS, Linux and Windows (`python gen_prompt.py` there); text and WAV files need nothing else installed, while an MP3 needs [ffmpeg](https://ffmpeg.org) on Linux and Windows. To build your own clips into every firmware image instead, see [`firmware/assets/README.md`](https://github.com/InaccurateLabs/Analog-Redial/blob/main/firmware/assets/README.md).
 

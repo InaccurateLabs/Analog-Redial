@@ -34,11 +34,13 @@ static const char *TAG = "weather";
 #define STALE_EXTRA_US   (3600LL * 1000000)
 #define RETRY_US         (5LL * 60 * 1000000)     /* after a failed fetch */
 #define TICK_US          (60LL * 1000000)
-/* A forecast fetch: with mbedTLS sizing its buffers per record (sdkconfig.defaults) it no longer needs a
+/* A forecast fetch over TLS (only if plain HTTP stops working, see fetch()): with mbedTLS sizing its buffers per record (sdkconfig.defaults) it no longer needs a
  * 16 KB block in one piece (the biggest record Open-Meteo sends is 3.4 KB), but it still uses about 38 KB
  * at its peak: measured 2026-11-25 on a 2-line board, free memory fell from 46 KB to a low of 7.7 KB. So
  * the free-memory gate must sit above that peak plus a margin, or a fetch started at 37-43 KB would
  * run the board out of memory. (It used to be 48 KB free and a 20 KB block.) */
+#define MIN_FREE_HEAP_PLAIN (20 * 1024)            /* over plain HTTP: two 1 KB buffers, the answer and its parse */
+#define NET_JOB_WAIT_MS  120000                    /* for another download to finish */
 #define MIN_FREE_HEAP    (44 * 1024)
 #define MIN_BLOCK        (10 * 1024)
 /* The voice pack comes in 16 KB records (measured from GitHub), so its download wants a block that size (a smaller one makes it resume at every record). */
@@ -468,22 +470,29 @@ static int arr_int(cJSON *obj, const char *key, int i, int dflt)
     return cJSON_IsNumber(v) ? (int)lround(v->valuedouble) : dflt;
 }
 
-/* Returns an error text, or NULL with the new forecast in s_fc. */
+/* Plain HTTP: the TLS handshake took some 45 KB at its peak, by far the most memory this board ever
+ * needs at once, every few hours, for public data. The place is rounded to 0.01 degree (about 1 km),
+ * since it travels unencrypted; the forecast's own grid is coarser than that. If Open-Meteo ever stops
+ * answering plain HTTP and redirects, s_need_tls sends it the old way.
+ * Returns an error text, or NULL with the new forecast in s_fc. */
+static bool s_need_tls;
+
 static const char *fetch(void)
 {
     weather_cfg_t c = weather_cfg();
     if (!have_place(&c)) return "no place picked yet";
     char url[360];
     snprintf(url, sizeof(url),
-             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+             "%s://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
              "&current=temperature_2m,weather_code"
              "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
              "&temperature_unit=%s&timezone=auto&forecast_days=2",
-             c.lat, c.lon, c.celsius ? "celsius" : "fahrenheit");
+             s_need_tls ? "https" : "http", c.lat, c.lon, c.celsius ? "celsius" : "fahrenheit");
     int status;
     char *body = get_small(url, &status);
     if (!body) {
         static char e[64];
+        if (!s_need_tls && status >= 300 && status < 400) s_need_tls = true;   /* worker() tries again */
         snprintf(e, sizeof(e), status ? "Open-Meteo answered HTTP %d" : "couldn't reach Open-Meteo", status);
         return e;
     }
@@ -549,6 +558,7 @@ void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pa
 static const char *with_memory(const char *(*job)(void), const char *short_msg)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
+    if (!net_job_begin(NET_JOB_WAIT_MS)) return "another download is running, will retry";
     bool freed = false;
     mem_job_begin();
     if (!heap_ok()) {
@@ -575,6 +585,7 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
     }
     if (freed) aec_restore_buffers();
     mem_job_end();
+    net_job_end();
     return err;
 }
 
@@ -583,6 +594,7 @@ static const char *with_memory(const char *(*job)(void), const char *short_msg)
 static const char *with_memory_pack(const char *base)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
+    if (!net_job_begin(NET_JOB_WAIT_MS)) return "another download is running: try again in a few minutes";
     bool freed = false;
     mem_job_begin();
     if (!heap_ok_pack()) {
@@ -624,6 +636,7 @@ static const char *with_memory_pack(const char *base)
     if (web_paused && s_web_resume) s_web_resume();   /* if it can't start, the web watchdog keeps trying */
     if (freed) aec_restore_buffers();
     mem_job_end();
+    net_job_end();
     return err;
 }
 
@@ -650,7 +663,10 @@ static void worker(void *arg)
     if (s_want_fetch) {
         s_want_fetch = false;
         s_last_try_us = esp_timer_get_time();
-        const char *err = with_memory(do_fetch, "short of memory, will retry");
+        const char *err = NULL;
+        if (!s_need_tls) err = heap_caps_get_free_size(MALLOC_CAP_8BIT) >= MIN_FREE_HEAP_PLAIN
+                             ? fetch() : "short of memory, will retry";
+        if (s_need_tls) err = with_memory(do_fetch, "short of memory, will retry");
         if (err) ESP_LOGW(TAG, "forecast: %s", err);
         set_msg(s_st.fetch_msg, sizeof(s_st.fetch_msg), "%s", err ? err : "");
     }
@@ -672,6 +688,9 @@ static bool kick(void)
     return true;
 }
 
+static bool (*s_line_busy)(void);
+void weather_set_busy_hook(bool (*busy)(void)) { s_line_busy = busy; }
+
 static void tick(void *arg)
 {
     (void)arg;
@@ -683,6 +702,7 @@ static void tick(void *arg)
     taskENTER_CRITICAL(&s_lock);
     bool due = !s_fc.valid || now - s_fc.fetched_us >= refresh_us(c.parts);
     taskEXIT_CRITICAL(&s_lock);
+    if (due && s_line_busy && s_line_busy()) return;   /* not during a call: the next tick looks again */
     /* Not at night: the quiet hours leave the radio and the forecast alone (a call still fetches one). */
     if (due && !board_quiet_hours_active() && (s_last_try_us == 0 || now - s_last_try_us >= RETRY_US)) {
         s_want_fetch = true;

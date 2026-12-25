@@ -2151,6 +2151,34 @@ void telephony_ring_clip(int line, const char *clip, int delay_s, bool repeat, i
     portEXIT_CRITICAL(&s_cbk_lock);
 }
 
+bool telephony_lines_free(void)
+{
+    int n = board_hw_config_get().num_lines;
+    for (int l = 0; l < n && l < NLINES; l++)
+        if (s_line[l].state != TEL_IDLE && s_line[l].state != TEL_OFFHOOK_ALERT) return false;
+    return true;
+}
+
+bool telephony_in_use(void) { return !telephony_lines_free(); }
+
+/* Something due long ago that still hasn't rung (the handset was left off hook) isn't worth waiting for. */
+static bool still_pending(int64_t due_us, int64_t now)
+{
+    return due_us && now < due_us + 3600LL * 1000000;
+}
+
+bool telephony_restart_ok(void)
+{
+    if (!telephony_lines_free()) return false;
+    int64_t now = esp_timer_get_time();
+    int n = board_hw_config_get().num_lines;
+    for (int l = 0; l < n && l < NLINES; l++) {
+        if (still_pending(s_line[l].timer_end_us, now) || still_pending(s_line[l].cbk_due_us, now)) return false;
+        if (s_cbk_req[l].set) return false;
+    }
+    return true;
+}
+
 static void cbk_tick(int line, int64_t now)
 {
     line_t *L = &s_line[line];

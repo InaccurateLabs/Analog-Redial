@@ -372,6 +372,8 @@ static SemaphoreHandle_t s_tls_mu;
 static int               s_tls_users;
 static bool              s_tls_aec_freed;
 
+#define NET_JOB_WAIT_MS 120000   /* a background task waits this long for another download to finish */
+
 static void tls_enter(void)
 {
     if (!s_tls_mu) s_tls_mu = xSemaphoreCreateMutex();
@@ -400,10 +402,17 @@ static char *begin(long *offset, char *msg, size_t msg_len)
     if (!s_key[0] && !s_token[0]) { snprintf(msg, msg_len, "Enter the enrollment key first"); return NULL; }
     char *resp = malloc(RESP_MAX);
     if (!resp) { snprintf(msg, msg_len, "Out of memory"); return NULL; }
+    bool httpd = strcmp(pcTaskGetName(NULL), "httpd") == 0;
+    if (!net_job_begin(httpd ? NET_JOB_WAIT_HTTPD_MS : NET_JOB_WAIT_MS)) {
+        snprintf(msg, msg_len, "The board is busy with another download: try again in a minute");
+        free(resp);
+        return NULL;
+    }
     tls_enter();
     if (server_offset(offset, resp, RESP_MAX) != ESP_OK) {
         snprintf(msg, msg_len, "Can't reach the provisioner at %s", s_url);
         tls_exit();
+        net_job_end();
         free(resp);
         return NULL;
     }
@@ -414,6 +423,7 @@ static char *begin(long *offset, char *msg, size_t msg_len)
 static void finish(char *resp)
 {
     tls_exit();
+    net_job_end();
     free(resp);
 }
 
@@ -918,6 +928,13 @@ static void hello_task(void *arg)
 {
     (void)arg;
     char msg[VOIP_PROV_MSG_LEN];
+    if (!net_job_begin(NET_JOB_WAIT_MS)) {   /* before pausing the web page: see aec.h */
+        s_hello_try_us = esp_timer_get_time();
+        snprintf(s_hello_status, sizeof(s_hello_status), "Waiting for another download to finish");
+        s_hello_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
     tls_enter();   /* hand back the echo cancellers' buffers before measuring */
     /* The handshake's peak (about 45 KB) is what takes the board's free memory to its lowest. The web page's
      * task and the page being sent hold ~20 KB of that: stop it for the few seconds the check-in takes. */
@@ -934,6 +951,7 @@ static void hello_task(void *arg)
     }
     if (web_paused && s_web_resume) s_web_resume();
     tls_exit();
+    net_job_end();
     int64_t now = esp_timer_get_time();
     s_hello_try_us = now;
     if (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED) s_hello_ok_us = now;

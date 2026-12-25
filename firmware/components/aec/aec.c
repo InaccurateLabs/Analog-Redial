@@ -9,6 +9,8 @@
 #endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -523,6 +525,22 @@ void mem_job_end(void)
 }
 
 bool mem_job_active(void) { return s_jobs > 0; }
+
+static _Atomic(SemaphoreHandle_t) s_net_mu;
+
+bool net_job_begin(uint32_t wait_ms)
+{
+    SemaphoreHandle_t mu = atomic_load(&s_net_mu);
+    if (!mu) {
+        SemaphoreHandle_t mine = xSemaphoreCreateRecursiveMutex(), none = NULL;
+        if (!mine) return false;
+        if (atomic_compare_exchange_strong(&s_net_mu, &none, mine)) mu = mine;
+        else { vSemaphoreDelete(mine); mu = none; }   /* another task made it first */
+    }
+    return xSemaphoreTakeRecursive(mu, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
+}
+
+void net_job_end(void) { xSemaphoreGiveRecursive(atomic_load(&s_net_mu)); }
 
 uint32_t mem_low_point(void)
 {

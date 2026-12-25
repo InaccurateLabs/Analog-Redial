@@ -77,6 +77,8 @@ esp_err_t weather_install(const char *base);
 /* The web server's pause and resume (webui_pause/webui_resume): the voice pack download stops the server
  * when memory is too short for the download otherwise, as the nightly update does. */
 void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void));
+/* True while a phone is in use: the scheduled forecast waits (dialing 1212 still fetches one). */
+void weather_set_busy_hook(bool (*busy)(void));
 esp_err_t weather_remove_pack(void);
 /* Looks again whether the pack file is there (the Storage tab can delete it): cheap, for the weather card. */
 void weather_pack_recheck(void);
