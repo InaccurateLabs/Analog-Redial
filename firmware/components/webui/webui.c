@@ -11923,7 +11923,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         bells ? "Listen for the coins' bell and gong on the line" : "Listen for coin tones on the line",
         bells ?
         "Hears the coins strike the phone's own bell and gong while the handset is up: one ding for a nickel, two "
-        "for a dime, the gong for a quarter. Leave half a second or more between coins. Drop a few of each and "
+        "for a dime, the gong for a quarter. Leave about two seconds between coins. Drop a few of each and "
         "watch the log." :
         "A payphone with a working totalizer sends a tone down the line for "
         "each coin: 1700 and 2200 Hz together, one beep for a nickel, two for a dime, five "

@@ -10,7 +10,7 @@
  * Nickel or dime: the dime's second strike lands about 0.4 s after the first, while the
  * bell still rings, and lifts its level for good. A nickel's level only falls, apart from
  * clicks. Loudness says nothing: it depends on how the coin was dropped. The limits come
- * from 16 coins on the live line (8 of each, in the host test). Don't set them from dial 211
+ * from 16 coins on the live line (8 of each, in the host test); 16 more, pennies included, were then all read right. Don't set them from dial 211
  * recordings: the recorder's automatic gain drops at the click after each coin and
  * reshapes the ring.
  *
