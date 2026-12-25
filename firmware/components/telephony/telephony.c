@@ -533,6 +533,9 @@ static void enter_idle(int line)
     s_line[line].dialout_tone = false;
     s_line[line].wrong_msg = 0;
     s_line[line].tone_return_us = 0;
+    /* Digits that never made a code: what a misread dial or a hang-up too soon looks like. */
+    if (s_line[line].coll.buf[0])
+        ESP_LOGI(TAG, "line %d: hung up after dialing '%s'", line, s_line[line].coll.buf);
     dialplan_collector_reset(&s_line[line].coll);
     /* A payphone's credit lasts one pickup; coins still in the hopper go back,
      * unless a call was answered (coins dropped during it). */
@@ -742,7 +745,7 @@ static void play_persistent(int line, call_progress_t tone, tel_state_t state)
 static bool coin_needed(int line)
 {
     payphone_cfg_t c = payphone_cfg();
-    return c.enabled && c.coin_required && s_line[line].credit_cents < c.price_cents;
+    return payphone_on_line(line) && c.coin_required && s_line[line].credit_cents < c.price_cents;
 }
 
 /* Which dial-plan results the coin rule holds back: calls always, and with
@@ -872,7 +875,7 @@ static void coin_q_play_next(int line)
 static void on_coin(int line, int cents, payphone_src_t src)
 {
     payphone_cfg_t c = payphone_cfg();
-    if (!c.enabled) return;
+    if (!payphone_on_line(line)) return;
     if (cents < 0) {
         payphone_logf(line, "coin tones not recognized (%d beeps)", -cents);
         return;
@@ -2298,6 +2301,8 @@ static void handle_action(int line, const dialplan_action_t *a)
     if (a->kind != ACT_NONE)
         webhook_event(a->kind == ACT_WRONG_NUMBER ? "wrong_number" : "dial", line,
                       s_line[line].coll.buf);
+    if (a->kind != ACT_NONE && a->kind != ACT_WRONG_NUMBER)   /* a wrong number logs itself */
+        ESP_LOGI(TAG, "line %d: dialed '%s'", line, s_line[line].coll.buf);
     /* A spoken digit may still be playing (readback); it mustn't block what's next. */
     if (a->kind != ACT_NONE && s_line[line].rb_clip) {
         player_stop_and_wait(line, 150);
@@ -2316,10 +2321,10 @@ static void handle_action(int line, const dialplan_action_t *a)
         return;
     }
     /* A paid code (weather, time, a clip...) is what "collected only if a board code was used" charges for. */
-    if (payphone_enabled() && !action_is_call(a) && action_needs_coin(a, s_line[line].coll.buf)) {
+    if (payphone_on_line(line) && !action_is_call(a) && action_needs_coin(a, s_line[line].coll.buf)) {
         s_line[line].code_used = true;
     }
-    if (action_is_call(a) && payphone_enabled() && payphone_cfg().coin_required) {
+    if (action_is_call(a) && payphone_on_line(line) && payphone_cfg().coin_required) {
         payphone_cfg_t pc = payphone_cfg();
         s_line[line].credit_cents -= pc.price_cents;
         payphone_logf(line, "call to %s: %d c used, credit %d c", s_line[line].coll.buf,
@@ -2657,13 +2662,13 @@ static bool pt_line_on(int line)
 {
     /* Payphone mode gates dial tone on coins, which a server can't see. The
      * web UI refuses the combination; this covers a payphone turned on later. */
-    return voip_pt_get(line).mode == VOIP_DIAL_DISA && voip_is_enabled() && !payphone_enabled();
+    return voip_pt_get(line).mode == VOIP_DIAL_DISA && voip_is_enabled() && !payphone_on_line(line);
 }
 
 /* Server-numbers mode: the same exclusions as DISA. */
 static bool sip_line_on(int line)
 {
-    return voip_pt_get(line).mode == VOIP_DIAL_SERVER && voip_is_enabled() && !payphone_enabled();
+    return voip_pt_get(line).mode == VOIP_DIAL_SERVER && voip_is_enabled() && !payphone_on_line(line);
 }
 
 /* Reorder after the server call ended: the off-hook alert follows after its
@@ -4263,7 +4268,7 @@ esp_err_t telephony_coin_inject(int line, int cents, payphone_src_t src)
 {
     if (line < 0 || line >= NLINES_ACTIVE) return ESP_ERR_INVALID_ARG;
     if (cents < 1 || cents > 100) return ESP_ERR_INVALID_ARG;
-    if (!payphone_enabled() || !s_q) return ESP_ERR_INVALID_STATE;
+    if (!payphone_on_line(line) || !s_q) return ESP_ERR_INVALID_STATE;
     in_evt_t e = { .line = line, .type = IN_COIN, .digit = (char)cents, .kind = src };
     return xQueueSend(s_q, &e, 0) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }

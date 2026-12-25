@@ -67,7 +67,11 @@ typedef struct {
     uint8_t  inside;              /* pp_inside_t */
     /* payphone_relay_method_t, appended last so a saved config of the older layout still loads. */
     uint8_t  relay_method;
+    /* Which lines are payphones, bit 0 = line 0; appended likewise (an older saved config gets every
+     * line, as before). Only used on a two-line board: ask payphone_on_line(). One padding byte follows. */
+    uint8_t  line_mask;
 } payphone_cfg_t;
+#define PAYPHONE_LINES_ALL 0xFF
 #define PAYPHONE_COIN_LIMIT_MAX 50
 
 /* What happens to the coins dropped during one pickup (telephony.c). A coin
@@ -115,6 +119,9 @@ void payphone_init(void);
 payphone_cfg_t payphone_cfg(void);
 esp_err_t payphone_cfg_set(const payphone_cfg_t *cfg);
 bool payphone_enabled(void);
+/* The features are on and `line` is a payphone. Anything done for one line asks this;
+ * payphone_enabled() is only for whether the feature is on at all. */
+bool payphone_on_line(int line);
 /* Dial codes that need no coin (Settings -> Dial Codes, when payphone features are on).
  * payphone_code_free(): the code is free (all codes free, or this one ticked).
  * payphone_code_listed(): this one is ticked. Codes are digits, * and #. */
@@ -157,8 +164,8 @@ void payphone_relay(int line, payphone_relay_t what, int cents, const char *why)
  * are ignored on that line, since the switches see the same coins. */
 void payphone_set_board_line(int line);
 int  payphone_board_line(void);
-/* Coin tones are listened for on `line`: payphone_tones_on(), and not the
- * coin board's line. */
+/* Coin tones are listened for on `line`: a payphone line, tone detection on, and
+ * not the coin board's line. */
 bool payphone_tones_on_line(int line);
 
 #ifdef __cplusplus

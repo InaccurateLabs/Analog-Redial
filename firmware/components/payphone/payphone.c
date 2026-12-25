@@ -1,6 +1,7 @@
 #include "payphone.h"
 #include "payphone_types.h"
 #include "green_box.h"
+#include "board.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "nvs.h"
@@ -26,8 +27,8 @@ typedef struct {
 } stored_cfg_t;
 /* New fields are only ever appended, so an older, shorter blob loads by copying its bytes over the
  * defaults (payphone_init). Blobs saved so far: 2 + 106 bytes (before the unanswered / limit fields),
- * 2 + 110 (before the phone type). */
-_Static_assert(sizeof(payphone_cfg_t) == 112, "payphone_cfg_t changed size: append fields only, and check payphone_init");
+ * 2 + 110 (before the phone type), 2 + 112 (before line_mask). */
+_Static_assert(sizeof(payphone_cfg_t) == 114, "payphone_cfg_t changed size: append fields only, and check payphone_init");
 #define CFG_OLDEST_SIZE 106
 
 static const payphone_cfg_t DEFAULTS = {
@@ -41,6 +42,7 @@ static const payphone_cfg_t DEFAULTS = {
     .coin_clip = { PAYPHONE_NICKEL_CLIP, PAYPHONE_DIME_CLIP, PAYPHONE_QUARTER_CLIP },
     .coin_limit = 8,
     .relay_method = PAYPHONE_RELAY_BOARD,   /* as before: the coin board fires the relay */
+    .line_mask = PAYPHONE_LINES_ALL,
 };
 
 static payphone_cfg_t     s_cfg;
@@ -169,6 +171,11 @@ esp_err_t payphone_code_free_set(const char *code, bool is_free)
 }
 
 bool payphone_enabled(void)  { return s_cfg.enabled; }
+bool payphone_on_line(int line)
+{
+    if (!s_cfg.enabled || line < 0 || line > 7) return false;
+    return board_hw_config_get().num_lines < 2 || ((s_cfg.line_mask >> line) & 1);
+}
 bool payphone_tones_on(void) { return s_cfg.enabled && s_cfg.tone_detect; }
 
 int payphone_coin_index(int cents)
@@ -298,5 +305,5 @@ int  payphone_board_line(void) { return s_board_line; }
 
 bool payphone_tones_on_line(int line)
 {
-    return payphone_tones_on() && line != s_board_line;
+    return s_cfg.tone_detect && payphone_on_line(line) && line != s_board_line;
 }

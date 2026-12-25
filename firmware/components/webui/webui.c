@@ -4474,7 +4474,7 @@ static int append_dialcodes_tab(char *buf, size_t cap, int off)
      * these codes are only reachable through the line's local codes prefix. */
     for (int l = 0; l < lines && l < 2; l++) {
         voip_pt_cfg_t pt = voip_pt_get(l);
-        if (pt.mode == VOIP_DIAL_LOCAL || !voip_is_enabled() || payphone_enabled()) continue;
+        if (pt.mode == VOIP_DIAL_LOCAL || !voip_is_enabled() || payphone_on_line(l)) continue;
         if (pt.escape[0]) {
             off = appendf(buf, cap, off,
                 "<p class=\"warn-text\">Line %d sends dialed numbers to the server. Dial <b>%s</b> "
@@ -5241,10 +5241,11 @@ static int append_dialing_mode_card(char *buf, size_t cap, int off)
         "<code>DISA()</code>; the provisioner's <code>--passthrough</code> option sets it up). The "
         "local codes prefix works the same way.</li></ul>"
         "<p class=\"hint\">Changes apply from the next time the handset is lifted.</p>", pfx);
-    if (payphone_enabled())
-        off = appendf(buf, cap, off,
-            "<p class=\"warn-text\">Payphone mode is on, so every line uses phone codes first: "
-            "the server can't see the coins.</p>");
+    for (int l = 0; l < nl; l++)
+        if (payphone_on_line(l))
+            off = appendf(buf, cap, off,
+                "<p class=\"warn-text\">Line %d is a payphone, so it uses phone codes first: "
+                "the server can't see the coins.</p>", l);
     off = appendf(buf, cap, off, "<form method=\"POST\" action=\"/voip_pt\" class=\"settings-form\">");
     for (int l = 0; l < nl; l++) {
         voip_pt_cfg_t c = voip_pt_get(l);
@@ -10855,8 +10856,8 @@ static esp_err_t voip_pt_handler(httpd_req_t *req)
             err = "The dial tone extension takes 1 to 31 letters, digits, - and _.";
         } else if (!voip_pt_escape_valid(esc)) {
             err = "The local codes prefix takes up to 7 of 0-9, * and #.";
-        } else if (cfg[l].mode != VOIP_DIAL_LOCAL && payphone_enabled()) {
-            err = "Payphone mode is on: every line has to use phone codes first.";
+        } else if (cfg[l].mode != VOIP_DIAL_LOCAL && payphone_on_line(l)) {
+            err = "A payphone line has to use phone codes first.";
         } else if (cfg[l].mode != VOIP_DIAL_LOCAL && !voip_user(l)[0]) {
             err = l ? "Line 2 has no number on the SIP server yet: set one first."
                     : "Line 1 has no number on the SIP server yet: set one first.";
@@ -11755,6 +11756,21 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
         c->inside);
 }
 
+/* Is `line` chosen as a payphone? As payphone_on_line(), but also while the feature is off. */
+static bool pp_line_chosen(const payphone_cfg_t *c, int line)
+{
+    return board_hw_config_get().num_lines < 2 || ((c->line_mask >> line) & 1);
+}
+
+/* The coin board serves one line: if that line isn't a payphone, move it to the one that is. */
+static void pp_coinboard_follow_line(const payphone_cfg_t *c)
+{
+    coinboard_cfg_t b = coinboard_cfg();
+    if (board_hw_config_get().num_lines < 2 || pp_line_chosen(c, b.line)) return;
+    b.line = pp_line_chosen(c, 0) ? 0 : 1;
+    coinboard_cfg_set(&b);
+}
+
 static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
 {
     payphone_cfg_t c = payphone_cfg();
@@ -11781,6 +11797,20 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
     if (nlines < 1) nlines = 1;
 
     if (pane == 0) {
+    if (nlines > 1) {
+        bool p0 = pp_line_chosen(&c, 0), p1 = pp_line_chosen(&c, 1);
+        off = appendf(buf, cap, off,
+            "<div class=\"card wide\"><h2>Which line is the payphone?</h2>"
+            "<form method=\"POST\" action=\"/payphone_set\" class=\"settings-form\">"
+            "<input type=\"hidden\" name=\"section\" value=\"line\">"
+            "<label>Payphone <select name=\"lines\">"
+            "<option value=\"1\"%s>Line 0</option><option value=\"2\"%s>Line 1</option>"
+            "<option value=\"3\"%s>Both lines</option></select></label>"
+            "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
+            "<p class=\"hint\">The other line is an ordinary phone: no coins asked for, and none listened "
+            "for. The settings below apply to the payphone.</p></div>",
+            p0 && !p1 ? " selected" : "", p1 && !p0 ? " selected" : "", p0 && p1 ? " selected" : "");
+    }
     off = append_payphone_type_card(buf, cap, off, &c);
     /* The cards this phone type uses. The coin board card also shows whenever a board is
      * enabled, and for "not sure" (where it has its own enable box). */
@@ -12007,9 +12037,10 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
             b.enabled ? "true" : "false", b.enabled ? " checked" : "");
         if (nlines > 1) {
             off = appendf(buf, cap, off,
-                "<label>On line <select name=\"line\"><option value=\"0\"%s>0</option>"
-                "<option value=\"1\"%s>1</option></select></label>",
-                b.line == 0 ? " selected" : "", b.line == 1 ? " selected" : "");
+                "<label>On line <select name=\"line\"><option value=\"0\"%s%s>0</option>"
+                "<option value=\"1\"%s%s>1</option></select></label>",
+                b.line == 0 ? " selected" : "", pp_line_chosen(&c, 0) ? "" : " disabled",
+                b.line == 1 ? " selected" : "", pp_line_chosen(&c, 1) ? "" : " disabled");
         } else {
             off = appendf(buf, cap, off, "<input type=\"hidden\" name=\"line\" value=\"0\">");
         }
@@ -12058,6 +12089,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         (unsigned long)t.count[0], (unsigned long)t.count[1], (unsigned long)t.count[2],
         (unsigned long)(t.cents / 100), (unsigned long)(t.cents % 100));
     for (int l = 0; l < nlines; l++) {
+        if (!pp_line_chosen(&c, l)) continue;
         off = appendf(buf, cap, off,
             "<form method=\"POST\" action=\"/payphone_coin\" class=\"settings-form\">"
             "<input type=\"hidden\" name=\"line\" value=\"%d\">"
@@ -12143,7 +12175,7 @@ static esp_err_t payphone_free_set_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* One card's form at a time (section=req|msg|tones|coins), so a card's unticked
+/* One card's form at a time (section=line|req|msg|tones|coins|relay), so a card's unticked
  * boxes don't clear the other cards' settings. */
 static esp_err_t payphone_set_handler(httpd_req_t *req)
 {
@@ -12189,9 +12221,19 @@ static esp_err_t payphone_set_handler(httpd_req_t *req)
     } else if (!strcmp(sec, "relay")) {
         v[0] = '\0'; form_field(body, "relay_method", v, sizeof(v));
         if (v[0]) c.relay_method = (uint8_t)atoi(v);
+    } else if (!strcmp(sec, "line")) {
+        v[0] = '\0'; form_field(body, "lines", v, sizeof(v));
+        int m = atoi(v);
+        if (m < 1 || m > 3) {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "lines is 1 (line 0), 2 (line 1) or 3 (both)");
+            return ESP_OK;
+        }
+        c.line_mask = m == 3 ? PAYPHONE_LINES_ALL : (uint8_t)m;
+        activity_log("Payphone: %s", m == 3 ? "both lines" : m == 1 ? "line 0" : "line 1");
     }
 #undef PP_BOX
     payphone_cfg_set(&c);
+    if (!strcmp(sec, "line")) pp_coinboard_follow_line(&c);
     return redirect_to(req, "/settings?tab=payphone");
 }
 
@@ -12246,7 +12288,7 @@ static esp_err_t payphone_coin_handler(httpd_req_t *req)
     esp_err_t err = telephony_coin_inject(atoi(lbuf), atoi(cbuf), PAYPHONE_SRC_SIM);
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-            err == ESP_ERR_INVALID_STATE ? "payphone features are off" : "bad line or coin");
+            err == ESP_ERR_INVALID_STATE ? "payphone features are off, or that line isn't the payphone" : "bad line or coin");
         return ESP_OK;
     }
     return redirect_to(req, "/settings?tab=payphone&sub=log");
@@ -12267,6 +12309,8 @@ static esp_err_t coinboard_set_handler(httpd_req_t *req)
     if (CB_FIELD("coin4")[0]) c.coin4_cents = (uint8_t)atoi(v);
 #undef CB_FIELD
     coinboard_cfg_set(&c);
+    payphone_cfg_t pc = payphone_cfg();
+    pp_coinboard_follow_line(&pc);
     activity_log("Coin Return board %s", c.enabled ? "enabled" : "disabled");
     return redirect_to(req, "/settings?tab=payphone");
 }
@@ -12494,6 +12538,8 @@ static esp_err_t payphone_json_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "relay_method", c.relay_method);
     int nlines = board_hw_config_get().num_lines;
     if (nlines < 1) nlines = 1;
+    cJSON *pl = cJSON_AddArrayToObject(root, "lines");   /* the payphone lines */
+    for (int l = 0; l < nlines; l++) if (pp_line_chosen(&c, l)) cJSON_AddItemToArray(pl, cJSON_CreateNumber(l));
     cJSON *cr = cJSON_AddArrayToObject(root, "credit");
     for (int l = 0; l < nlines; l++) cJSON_AddItemToArray(cr, cJSON_CreateNumber(telephony_credit(l)));
     cJSON *tot = cJSON_AddObjectToObject(root, "totals");
