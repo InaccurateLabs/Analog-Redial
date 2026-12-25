@@ -104,7 +104,7 @@ typedef enum {
     IN_CLIP_DONE,
     IN_REC_DONE,
     IN_BT_CALL,   /* .digit carries the new bt_call_state_t */
-    IN_COIN,      /* .digit = cents (negative: unrecognized tones, minus the beeps),
+    IN_COIN,      /* .digit = cents (negative: unrecognized tones, minus the beeps; 0: a bell ring that wasn't a coin),
                    * .kind = payphone_src_t */
 } in_type_t;
 
@@ -217,6 +217,7 @@ typedef struct {
      * off-hook alert then; 0 = not armed). */
     union { coin_tone_det_t tone; coin_bell_det_t bell; } coin;   /* one at a time: coin_bells says which */
     bool                 coin_bells;
+    uint8_t              coin_ring_n;   /* windows of the last bell ring to log */
     int                  credit_cents;
     bool                 ring_pickup;      /* this pickup answered the timer/alarm bell: no coin prompt (payphone) */
     int64_t              coin_next_us;
@@ -419,7 +420,12 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
             else coin_tone_init(&s_line[line].coin.tone, audio_sample_rate());
         }
         int c = bells ? coin_bell_push(&s_line[line].coin.bell, mono, n) : coin_tone_push(&s_line[line].coin.tone, mono, n);
-        if (c) {
+        bool ring = bells && s_line[line].coin.bell.heard;
+        if (ring) {
+            s_line[line].coin_ring_n = s_line[line].coin.bell.heard;
+            s_line[line].coin.bell.heard = 0;
+        }
+        if (c || ring) {   /* 0 cents: a ring that wasn't a coin, only logged */
             in_evt_t e = { .line = line, .type = IN_COIN, .digit = (char)c, .kind = bells ? PAYPHONE_SRC_BELL : PAYPHONE_SRC_TONE };
             xQueueSend(s_q, &e, 0);
         }
@@ -880,8 +886,25 @@ static void coin_q_play_next(int line)
     }
 }
 
+/* The bell's level over the last ring, a number per 22 ms: what nickel or dime was decided from. */
+static void log_coin_ring(int line, int cents)
+{
+    int n = s_line[line].coin_ring_n;
+    s_line[line].coin_ring_n = 0;
+    if (!n || !s_line[line].coin_bells) return;
+    char b[128];
+    int at = 0;
+    for (int i = 0; i < n && at < (int)sizeof(b) - 7; i++)
+        at += snprintf(b + at, sizeof(b) - at, " %u", s_line[line].coin.bell.hist[i] / 16);
+    ESP_LOGI(TAG, "line %d: bell%s:%s", line, cents ? "" : ", not a coin", b);
+}
+
 static void on_coin(int line, int cents, payphone_src_t src)
 {
+    if (src == PAYPHONE_SRC_BELL) {
+        log_coin_ring(line, cents);
+        if (!cents) return;
+    }
     payphone_cfg_t c = payphone_cfg();
     if (!payphone_on_line(line)) return;
     if (cents < 0) {

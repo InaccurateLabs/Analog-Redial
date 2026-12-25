@@ -3,42 +3,49 @@
 
 /* round(2 * cos(2 pi f / 8000) * 16384), Q14 */
 static const int32_t COEFF[COIN_BELL_BINS] = {
-    19602, 22553, 16380,   /* bell: 1183.5 Hz, then 150 Hz either side */
-    6670, 9167, 4132,   /* gong: 1739 Hz, then 100 Hz either side */
-    -8820, -6317, -11269,   /* gong: 2347 Hz, then 100 Hz either side */
+    19602, 20518, 18662,   /* bell: 1183.5 Hz, then 45 Hz either side (see coin_bell.h) */
+    6670, 9167, 4132,      /* gong: 1739 Hz, then 100 Hz either side */
+    -8820, -6317, -11269,  /* gong: 2347 Hz, then 100 Hz either side */
 };
 
-/* First half of a 160-point Hann window, Q15 (the second half mirrors it). */
-static const int16_t HANN[COIN_BELL_WIN / 2] = {
-    3, 28, 79, 155, 255, 381, 531, 705, 904, 1127,
-    1373, 1642, 1935, 2249, 2585, 2942, 3321, 3719, 4137, 4573,
-    5028, 5501, 5990, 6495, 7016, 7551, 8099, 8660, 9234, 9818,
-    10412, 11016, 11628, 12247, 12872, 13503, 14139, 14778, 15419, 16062,
-    16705, 17348, 17989, 18628, 19264, 19895, 20520, 21139, 21751, 22355,
-    22949, 23533, 24107, 24668, 25216, 25751, 26272, 26777, 27266, 27739,
-    28194, 28630, 29048, 29446, 29825, 30182, 30518, 30832, 31125, 31394,
-    31640, 31863, 32062, 32236, 32386, 32512, 32612, 32688, 32739, 32764,
+/* First half of a 356-point Hann window, Q15 (the second half mirrors it). */
+static const int16_t HANN[COIN_BELL_WIN / 2 + 1] = {
+    0, 3, 10, 23, 41, 64, 92, 125, 163, 206, 255, 308, 366, 429,
+    498, 571, 649, 732, 820, 913, 1010, 1113, 1220, 1331, 1448, 1569, 1695, 1825,
+    1960, 2100, 2243, 2392, 2544, 2701, 2862, 3028, 3197, 3371, 3549, 3730, 3916, 4106,
+    4299, 4496, 4697, 4901, 5109, 5321, 5536, 5754, 5976, 6201, 6429, 6660, 6895, 7132,
+    7372, 7615, 7860, 8109, 8360, 8613, 8869, 9127, 9387, 9650, 9914, 10181, 10450, 10720,
+    10992, 11266, 11542, 11819, 12097, 12377, 12658, 12940, 13223, 13507, 13792, 14078, 14365, 14652,
+    14940, 15228, 15517, 15806, 16095, 16384, 16673, 16962, 17251, 17540, 17828, 18116, 18403, 18690,
+    18976, 19261, 19545, 19828, 20110, 20391, 20671, 20949, 21226, 21502, 21776, 22048, 22318, 22587,
+    22854, 23118, 23381, 23641, 23899, 24155, 24408, 24659, 24908, 25153, 25396, 25636, 25873, 26108,
+    26339, 26567, 26792, 27014, 27232, 27447, 27659, 27867, 28071, 28272, 28469, 28662, 28852, 29038,
+    29219, 29397, 29571, 29740, 29906, 30067, 30224, 30376, 30525, 30668, 30808, 30943, 31073, 31199,
+    31320, 31437, 31548, 31655, 31758, 31855, 31948, 32036, 32119, 32197, 32270, 32339, 32402, 32460,
+    32513, 32562, 32605, 32643, 32676, 32704, 32727, 32745, 32758, 32765, 32767,
 };
 
-/* Levels are the tone's amplitude in samples, x16. */
+/* Levels are the tone's amplitude in samples, x16. Times are in steps of COIN_BELL_HOP, 22 ms. */
 #define BELL_MIN     (3 * 16)
 #define GONG_MIN     (3 * 16 / 2)
-#define BELL_ON_MIN  20   /* clear windows a coin's ring has at least; a knock on the housing has under 15 */
-#define BELL_GAP     6    /* windows without it that end a ring */
+#define BELL_ON_MIN  8    /* clear windows a coin's ring has at least */
+#define BELL_GAP     4    /* windows without it that end a ring */
 #define GONG_ON_MIN  2
-#define GONG_GAP     8
-#define GONG_HOLD    25   /* 0.5 s: the bell's own click isn't a quarter */
-/* Windows after the strike that are compared: 120-200 ms, and 260-420 ms. */
-#define EARLY_FROM   6
+#define GONG_GAP     7
+#define GONG_HOLD    22   /* 0.5 s: the bell's own click isn't a quarter */
+/* Windows after the strike that are compared: 90-220 ms, and 245-445 ms. */
+#define EARLY_FROM   4
 #define EARLY_TO     10
-#define LATE_FROM    13
-#define LATE_TO      21
-#define DIME_MIN_PCT 54   /* late level, as a share of early, that makes it a dime */
+#define LATE_FROM    11
+#define LATE_TO      20
+#define DIME_MIN_PCT 60   /* late level, as a share of early, that makes it a dime */
+#define COIN_MIN_PCT 10   /* less than this has died away too soon to be a coin */
 
 void coin_bell_init(coin_bell_det_t *d, uint32_t sample_rate)
 {
     memset(d, 0, sizeof(*d));
     d->dec = sample_rate > COIN_BELL_RATE ? sample_rate / COIN_BELL_RATE : 1;
+    d->filled[1] = -COIN_BELL_HOP;
 }
 
 static uint32_t isqrt64(uint64_t v)
@@ -53,9 +60,9 @@ static uint32_t isqrt64(uint64_t v)
     return (uint32_t)r;
 }
 
-static uint32_t level(const coin_bell_det_t *d, int k)
+static uint32_t level(const coin_bell_det_t *d, int b, int k)
 {
-    int64_t q1 = d->q1[k], q2 = d->q2[k];
+    int64_t q1 = d->q1[b][k], q2 = d->q2[b][k];
     int64_t p = q1 * q1 + q2 * q2 - ((COEFF[k] * q1) >> 14) * q2;
     return p > 0 ? isqrt64((uint64_t)p) / (COIN_BELL_WIN / 4) : 0;
 }
@@ -67,7 +74,7 @@ static uint32_t mean(const uint16_t *h, int from, int to)
     return s / (uint32_t)(to - from);
 }
 
-/* Enough of the ring has been heard: which coin? 0 while it's too soon to say. */
+/* Enough of the ring has been heard: which coin? 0 while it's too soon to say, -1 if it isn't one. */
 static int bell_coin(const coin_bell_det_t *d)
 {
     if (d->on < BELL_ON_MIN) return 0;
@@ -78,16 +85,17 @@ static int bell_coin(const coin_bell_det_t *d)
     if (s + LATE_TO > d->n) return 0;
     uint32_t early = mean(d->hist, s + EARLY_FROM, s + EARLY_TO);
     uint32_t late = mean(d->hist, s + LATE_FROM, s + LATE_TO);
+    if (late * 100 < early * COIN_MIN_PCT) return -1;
     return late * 100 >= early * DIME_MIN_PCT ? 10 : 5;
 }
 
-static int end_window(coin_bell_det_t *d)
+static int end_window(coin_bell_det_t *d, int b)
 {
     uint32_t v[COIN_BELL_BINS];
-    for (int k = 0; k < COIN_BELL_BINS; k++) v[k] = level(d, k);
+    for (int k = 0; k < COIN_BELL_BINS; k++) v[k] = level(d, b, k);
     int result = 0;
 
-    bool bell = v[0] >= BELL_MIN && v[0] * 4 > (v[1] + v[2]) * 5;     /* 2.5x its neighbours' mean */
+    bool bell = v[0] >= BELL_MIN && v[0] * 4 > (v[1] + v[2]) * 5;   /* 2.5x its neighbours' mean */
     if (bell || d->n) {
         if (d->n < COIN_BELL_HIST) {
             d->hist[d->n++] = v[0] > 65535 ? 65535 : (uint16_t)v[0];
@@ -96,9 +104,12 @@ static int end_window(coin_bell_det_t *d)
         d->gap = bell ? 0 : d->gap + 1;
         if (!d->done) {
             result = bell_coin(d);
-            if (result) { d->done = true; d->hold = GONG_HOLD; }
+            if (result) { d->done = true; d->hold = GONG_HOLD; d->heard = d->n; }
+            if (result < 0) result = 0;
         }
-        if (d->gap >= BELL_GAP) {
+        /* Once it's clearly the bell, wait until it has been judged: distortion can hide its tail. */
+        if (d->gap >= BELL_GAP && (d->done || d->on < BELL_ON_MIN)) {
+            if (!d->done && d->on >= BELL_ON_MIN / 2) d->heard = d->n;   /* too short for a coin */
             d->n = d->on = d->gap = 0;
             d->done = false;
         }
@@ -125,22 +136,26 @@ int coin_bell_push(coin_bell_det_t *d, const int16_t *samples, size_t n)
     for (size_t i = 0; i < n; i++) {
         d->dec_acc += samples[i];
         if (++d->dec_n < d->dec) continue;
-        int32_t x = d->dec_acc * 16 / (int32_t)d->dec;
+        int32_t in = d->dec_acc * 16 / (int32_t)d->dec;
         d->dec_acc = 0;
         d->dec_n = 0;
-        int h = d->filled < COIN_BELL_WIN / 2 ? d->filled : COIN_BELL_WIN - 1 - d->filled;
-        x = (int32_t)(((int64_t)x * HANN[h]) >> 15);
-        for (int k = 0; k < COIN_BELL_BINS; k++) {
-            int32_t q0 = (int32_t)(((int64_t)COEFF[k] * d->q1[k]) >> 14) - d->q2[k] + x;
-            d->q2[k] = d->q1[k];
-            d->q1[k] = q0;
-        }
-        if (++d->filled == COIN_BELL_WIN) {
-            int r = end_window(d);
-            if (r) result = r;
-            memset(d->q1, 0, sizeof(d->q1));
-            memset(d->q2, 0, sizeof(d->q2));
-            d->filled = 0;
+        for (int b = 0; b < 2; b++) {
+            int at = d->filled[b]++;
+            if (at < 0) continue;                /* the second set starts half a window later */
+            int32_t x = (int32_t)(((int64_t)in * HANN[at <= COIN_BELL_HOP ? at : COIN_BELL_WIN - at]) >> 15);
+            int32_t *q1 = d->q1[b], *q2 = d->q2[b];
+            for (int k = 0; k < COIN_BELL_BINS; k++) {
+                int32_t q0 = (int32_t)(((int64_t)COEFF[k] * q1[k]) >> 14) - q2[k] + x;
+                q2[k] = q1[k];
+                q1[k] = q0;
+            }
+            if (at + 1 == COIN_BELL_WIN) {
+                int r = end_window(d, b);
+                if (r) result = r;
+                memset(d->q1[b], 0, sizeof(d->q1[b]));
+                memset(d->q2[b], 0, sizeof(d->q2[b]));
+                d->filled[b] = 0;
+            }
         }
     }
     return result;

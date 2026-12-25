@@ -11,8 +11,14 @@
  * to it or partly cancel it, so strikes aren't counted. A nickel leaves the bell
  * and damps it about 0.25 s after the strike; a dime is still ringing it then. So
  * the bell's level after that point is compared with its level before.
- * On 30 recorded coins this got 29 right: one dime, with clicks over it, read as a
- * nickel. Pennies, speech and handling the phone gave no coins.
+ * On 30 recorded coins this got 28 right (two dimes read as nickels), also with dial tone
+ * mixed in. Pennies, speech and handling the phone gave no coins.
+ *
+ * Dial tone is on the line while coins drop, and a coin jolts the phone enough to
+ * distort it. That makes tones of its own at 1140 and 1230 Hz (2 x 350 + 440 and
+ * 350 + 2 x 440), 45 Hz either side of the bell. The window is long enough to tell
+ * them apart: 44.5 ms, whose nulls are 45 Hz out, which is also where the bell's two
+ * neighbours are measured. Windows overlap by half, so there are two sets of filters.
  */
 #pragma once
 
@@ -25,20 +31,22 @@ extern "C" {
 #endif
 
 #define COIN_BELL_RATE 8000   /* analysis rate, after averaging the input down */
-#define COIN_BELL_WIN  160    /* 20 ms windows */
+#define COIN_BELL_WIN  356    /* 44.5 ms windows ... */
+#define COIN_BELL_HOP  (COIN_BELL_WIN / 2)   /* ... one every 22 ms */
 #define COIN_BELL_BINS 9      /* the bell, two gong partials, and each one's two neighbours */
 #define COIN_BELL_HIST 48     /* windows of bell level kept while it rings */
 
 typedef struct {
     uint32_t dec, dec_n;      /* input samples averaged into one analysis sample */
     int32_t  dec_acc;
-    int32_t  q1[COIN_BELL_BINS], q2[COIN_BELL_BINS];
-    uint16_t filled;
-    uint16_t hist[COIN_BELL_HIST];   /* the bell's level since it started */
+    int32_t  q1[2][COIN_BELL_BINS], q2[2][COIN_BELL_BINS];
+    int16_t  filled[2];
+    uint16_t hist[COIN_BELL_HIST];   /* the bell's level since it started (kept until the next ring) */
     uint8_t  n;               /* windows in hist; 0 = not ringing */
     uint8_t  on;              /* of those, windows that were clearly the bell */
     uint8_t  gap;             /* windows since the last clear one */
     bool     done;            /* this ring has been counted */
+    uint8_t  heard;           /* set when a ring has been judged: windows in hist, for the log (the caller clears it) */
     uint8_t  gong_on, gong_gap;
     uint8_t  hold;            /* windows left in which a gong isn't counted (after a bell) */
 } coin_bell_det_t;

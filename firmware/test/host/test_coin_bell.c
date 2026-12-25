@@ -90,6 +90,13 @@ int main(int argc, char **argv)
     CHECK(n == 0, "loud noise: %d coins", n);
     noise(5); add(350, 2000, 0, 99, 9); add(440, 2000, 0, 99, 9); c = run(&n);
     CHECK(n == 0, "dial tone: %d coins", n);
+    /* A jolt distorts the dial tone: tones either side of the bell, with a dime's timing. */
+    noise(5); add(350, 1000, 0, 99, 9); add(440, 1000, 0, 99, 9);
+    add(1140, 60, 0.30, 0.6, 9); add(1230, 60, 0.30, 0.6, 9); c = run(&n);
+    CHECK(n == 0, "distorted dial tone: %d coins", n);
+    noise(5); add(350, 1000, 0, 99, 9); add(440, 1000, 0, 99, 9);
+    add(1140, 30, 0.30, 0.6, 9); add(1230, 30, 0.30, 0.6, 9); add(1183.5, 150, 0.30, 0.5, 0.55); c = run(&n);
+    CHECK(n == 1 && c == 5, "nickel over distorted dial tone: %d coins, %d c", n, c);
     noise(5); add(1700, 2000, 0.3, 99, 0.37); add(2200, 2000, 0.3, 99, 0.37); c = run(&n);
     CHECK(n == 0, "a newer phone's coin tone: %d coins", n);
     printf("test_coin_bell: %s\n", fails ? "FAILED" : "ok");
