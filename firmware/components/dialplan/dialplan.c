@@ -1450,6 +1450,7 @@ esp_err_t dialplan_clip_remove(const char *code)
 
 esp_err_t dialplan_clip_get_filename(const char *code, char *out, size_t out_len)
 {
+    if (!out || out_len == 0) return ESP_ERR_INVALID_ARG;
     int idx = clip_find_idx(code);
     if (idx < 0) return ESP_ERR_NOT_FOUND;
     strncpy(out, s_clips[idx].filename, out_len - 1);

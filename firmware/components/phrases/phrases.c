@@ -245,15 +245,16 @@ esp_err_t phrases_set_list(int list, const char *name, const char *code, bool ra
 /* ---- replacing the text ---- */
 
 typedef struct { uint16_t id; uint32_t h; bool kept; } old_t;
+typedef struct { old_t *arr; size_t count; size_t cap; } collect_old_ctx_t;
 
 static bool collect_old(uint16_t id, const char *text, void *ctx)
 {
-    old_t **pp = ctx;
-    old_t *o = *pp;
+    collect_old_ctx_t *c = ctx;
+    if (c->count >= c->cap) return false;
+    old_t *o = &c->arr[c->count++];
     o->id = id;
     o->h = hash(text);
     o->kept = false;
-    (*pp)++;
     return true;
 }
 
@@ -290,9 +291,9 @@ esp_err_t phrases_set_text(int list, const char *lines, char *msg, size_t msg_le
         return ESP_ERR_NO_MEM;
     }
     lock();
-    old_t *end = old;
-    read_lines(list, collect_old, &end);
-    size_t n_old = (size_t)(end - old);
+    collect_old_ctx_t cctx = { .arr = old, .count = 0, .cap = PHRASES_MAX };
+    read_lines(list, collect_old, &cctx);
+    size_t n_old = cctx.count;
 
     /* First pass: ids (an unchanged text keeps its id) and the file's size. */
     char t[PHRASE_TEXT_MAX];
@@ -469,6 +470,7 @@ static bool speak_item(int i, char *name, size_t name_len, char *text, size_t te
 
 esp_err_t phrases_speak(int list)
 {
+    if (list >= PHRASES_LISTS) return ESP_ERR_INVALID_ARG;
     s_speak.first = list < 0 ? 0 : list;
     s_speak.last = list < 0 ? PHRASES_LISTS - 1 : list;
     int total = 0;

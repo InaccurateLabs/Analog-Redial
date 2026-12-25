@@ -11,10 +11,10 @@ bool audio_wav_parse(const uint8_t *buf, size_t len, audio_wav_info_t *out)
     memset(out, 0, sizeof(*out));
     size_t off = 12;
     bool have_fmt = false, have_data = false;
-    while (off + 8 <= len) {
+    while (len >= 8 && off <= len - 8) {
         uint32_t sz = rd_u32(buf + off + 4);
         size_t body = off + 8;
-        if (memcmp(buf + off, "fmt ", 4) == 0 && body + 16 <= len) {
+        if (memcmp(buf + off, "fmt ", 4) == 0 && len - body >= 16) {
             out->audio_format    = rd_u16(buf + body + 0);
             out->channels        = rd_u16(buf + body + 2);
             out->sample_rate     = rd_u32(buf + body + 4);
@@ -25,8 +25,10 @@ bool audio_wav_parse(const uint8_t *buf, size_t len, audio_wav_info_t *out)
             out->data_bytes = sz;
             have_data = true;
         }
-        off = body + sz + (sz & 1); /* chunks are word-aligned */
         if (have_fmt && have_data) break;
+        size_t pad = sz & 1;
+        if (sz > len - body || pad > len - body - sz) break;
+        off = body + sz + pad; /* chunks are word-aligned */
     }
     return have_fmt && have_data;
 }
@@ -110,10 +112,12 @@ static int32_t sample_as_int16(const audio_convert_fmt_t *fmt, const uint8_t *sp
             if (v & 0x800000) v |= (int32_t)0xFF000000; /* sign-extend 24 -> 32 */
             return v >> 8; /* 24-bit range -> 16-bit range */
         }
-        default: { /* 32-bit int */
+        case 32: { /* 32-bit int */
             int32_t v = rd_le(sp, 4);
             return v >> 16; /* 32-bit range -> 16-bit range */
         }
+        default:
+            return 0;
     }
 }
 
@@ -146,6 +150,9 @@ size_t audio_convert_push(audio_convert_ctx_t *ctx, const void *in_bytes, size_t
                            int16_t *out, size_t out_cap_samples)
 {
     size_t frame_bytes = (size_t)ctx->fmt.in_channels * (ctx->fmt.in_bits / 8);
+    if (frame_bytes == 0 || frame_bytes > sizeof(ctx->leftover) || ctx->fmt.in_channels == 0) {
+        return 0;
+    }
     const uint8_t *p = (const uint8_t *)in_bytes;
     size_t remaining = in_len;
     size_t out_n = 0;

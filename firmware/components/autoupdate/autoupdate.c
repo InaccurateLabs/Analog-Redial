@@ -339,11 +339,13 @@ static void id_scan(id_scan_t *s, const uint8_t *data, size_t n)
                 s->found[k++] = (char)win[j++];
             if (j < wn && win[j] == 0x03) { s->found[k] = '\0'; return; }
             s->found[0] = '\0';
+            if (j < wn) continue; /* false prefix match inside window */
             keep_from = i;
             break;
         }
         s->carry_len = wn - keep_from;
-        memcpy(s->carry, win + keep_from, s->carry_len);
+        if (s->carry_len > sizeof(s->carry)) s->carry_len = sizeof(s->carry);
+        memmove(s->carry, win + wn - s->carry_len, s->carry_len);
     }
 }
 

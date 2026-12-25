@@ -305,9 +305,10 @@ static bool make_auth(const char *path, const char *body, bool use_token, long o
 
     char msg[192];
     int mlen = snprintf(msg, sizeof(msg), "POST\n%s\n%s\n%s\n%s", path, ts, nonce, body_hash);
+    if (mlen < 0 || mlen >= (int)sizeof(msg)) return false;
     mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
                     (const unsigned char *)secret, secret_len,
-                    (const unsigned char *)msg, mlen, digest);
+                    (const unsigned char *)msg, (size_t)mlen, digest);
     hex(digest, 32, sig);
 
     snprintf(auth, auth_len, "Redial-HMAC id=\"%s\", ts=\"%s\", nonce=\"%s\", sig=\"%s\"",

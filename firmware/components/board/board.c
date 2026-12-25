@@ -1428,6 +1428,7 @@ void board_hw_config_autodetect(void)
 
 void board_hostname(char *out, size_t len)
 {
+    if (!out || len == 0) return;
     char name[BOARD_NAME_MAX];
     board_name_get(name, sizeof(name));
 

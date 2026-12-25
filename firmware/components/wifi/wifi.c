@@ -309,7 +309,7 @@ static int build_candidates(candidate_t *out, int max)
 
     int n = 0;
     for (int i = 0; i < ns && n < max; i++) {
-        for (int k = 0; k < nk; k++) {
+        for (int k = 0; k < nk && n < max; k++) {
             if (strcmp(scan[i].ssid, known[k].ssid) != 0) continue;
             candidate_t c = { known[k].slot, scan[i].rssi };
             if (s_ssid[0] && strcmp(known[k].ssid, s_ssid) == 0) {
@@ -319,6 +319,7 @@ static int build_candidates(candidate_t *out, int max)
                 out[n] = c;
             }
             n++;
+            break;
         }
     }
     free(scan);
