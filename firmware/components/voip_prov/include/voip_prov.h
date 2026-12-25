@@ -92,6 +92,9 @@ esp_err_t   voip_prov_hello(char *msg, size_t msg_len);
 void        voip_prov_start(void);
 const char *voip_prov_hello_status(void);
 
+/* Lets the web page be stopped while the check-in's TLS handshake runs (the web UI sets these). */
+void voip_prov_set_web_hooks(bool (*pause)(void), bool (*resume)(void));
+
 int         voip_prov_tts_state(void);
 /* Has the server speak `text` (already expanded, e.g. {{boardname}}) and saves
  * the WAV it returns into local storage as `name`, streamed in small chunks.

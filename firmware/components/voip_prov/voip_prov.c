@@ -860,7 +860,7 @@ esp_err_t voip_prov_circle(const char *action, const char *arg, char *code, size
  * stopped registering for a few minutes (the home's address changed). A
  * provisioner without an allowlist just answers allowed:false. */
 
-#define HELLO_EVERY_S     (24 * 3600)
+#define HELLO_EVERY_S     (72 * 3600)   /* the server keeps an address 14 days */
 #define HELLO_RETRY_S     (10 * 60)    /* after a hello that failed */
 #define HELLO_UNREG_S     (3 * 60)     /* a line unregistered this long asks for one */
 #define HELLO_UNREG_GAP_S (30 * 60)    /* ...but not more often than this while it stays down */
@@ -909,11 +909,18 @@ esp_err_t voip_prov_hello(char *msg, size_t msg_len)
 
 const char *voip_prov_hello_status(void) { return s_hello_status; }
 
+static bool (*s_web_pause)(void);
+static bool (*s_web_resume)(void);
+void voip_prov_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
+
 static void hello_task(void *arg)
 {
     (void)arg;
     char msg[VOIP_PROV_MSG_LEN];
     tls_enter();   /* hand back the echo cancellers' buffers before measuring */
+    /* The handshake's peak (about 45 KB) is what takes the board's free memory to its lowest. The web page's
+     * task and the page being sent hold ~20 KB of that: stop it for the few seconds the check-in takes. */
+    bool web_paused = s_web_pause && s_web_pause();
     esp_err_t err;
     if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < HELLO_MIN_FREE ||
         heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < HELLO_MIN_BLOCK) {
@@ -924,6 +931,7 @@ static void hello_task(void *arg)
     } else {
         err = voip_prov_hello(msg, sizeof(msg));
     }
+    if (web_paused && s_web_resume) s_web_resume();
     tls_exit();
     int64_t now = esp_timer_get_time();
     s_hello_try_us = now;

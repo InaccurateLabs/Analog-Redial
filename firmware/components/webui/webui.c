@@ -1491,7 +1491,16 @@ static const char *WIFI_SCAN_JS =
     "if(pw){var o=sel.options[sel.selectedIndex];"
     "pw.required=!!(o&&o.dataset.secured)&&sel.value!==(sel.dataset.current||'');}"
     "}"
-    "wifiRescan();";
+    /* Settings keeps the network it's on in the list and scans only when asked (a scan takes ~3 s and
+     * interrupts the connection); the setup page, with no network yet, scans at once. */
+    "(function(){var sel=document.getElementById('ssid_select');"
+    "if(sel.dataset.current===undefined){wifiRescan();return;}"
+    "sel.innerHTML='';"
+    "if(sel.dataset.current){var o=document.createElement('option');o.value=sel.dataset.current;"
+    "o.textContent=sel.dataset.current;o.selected=true;sel.appendChild(o);}"
+    "else{var e=document.createElement('option');e.value='';e.textContent='Select a network\\u2026';e.selected=true;e.disabled=true;sel.appendChild(e);}"
+    "var m=document.createElement('option');m.value='__manual__';m.textContent='Other\\u2026 (enter manually)';sel.appendChild(m);"
+    "wifiSelectChange();})();";
 
 /* Recording a message or greeting only ever finishes at hang-up, well after
  * the page that started it was rendered -- there's no request/response to
@@ -1582,7 +1591,7 @@ static esp_err_t wifi_setup_page(httpd_req_t *req)
     const char *network_name_label = i18n_str("wifisetup.network_name", "Network name (SSID)");
     const char *scanning = i18n_str("general.wifi.scanning", "Scanning for nearby networks");
     const char *enter_network = i18n_str("general.wifi.enter_network", "Enter network name");
-    const char *rescan = i18n_str("general.wifi.rescan", "Rescan");
+    const char *rescan = i18n_str("general.wifi.rescan", "Scan for Wi-Fi networks");
     const char *password_label = i18n_str("general.wifi.password_label", "Password");
 
     /* Language belongs here rather than only in the header: this page is the
@@ -15855,6 +15864,7 @@ esp_err_t webui_start(void)
         xTaskCreate(webui_watchdog_task, "webui_wd", 2048, NULL, tskIDLE_PRIORITY + 2, NULL);
         autoupdate_set_web_hooks(webui_pause, webui_resume);
         weather_set_web_hooks(webui_pause, webui_resume);
+        voip_prov_set_web_hooks(webui_pause, webui_resume);
     }
 
     static httpd_uri_t routes[] = {   /* not const: POST routes get wrapped below */
