@@ -11909,20 +11909,27 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
 
     if (show & PP_CARD_TONES) {
     /* Coin tones */
+    bool bells = payphone_bells();
     off = appendf(buf, cap, off,
-        "<div class=\"card\"><h2>Coin tones <span class=\"chip warn\">untested</span></h2>"
+        "<div class=\"card\"><h2>%s <span class=\"chip warn\">untested</span></h2>"
         "<form method=\"POST\" action=\"/payphone_set\" class=\"settings-form\">"
         "<input type=\"hidden\" name=\"section\" value=\"tones\">"
         "<label><input type=\"checkbox\" name=\"tone_detect\" value=\"1\"%s> "
-        "Listen for coin tones on the line</label>"
+        "%s</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
         "</form>"
-        "<p class=\"hint\">A payphone with a working totalizer sends a tone down the line for "
+        "<p class=\"hint\">%s</p></div>",
+        bells ? "Coin bells" : "Coin tones", c.tone_detect ? " checked" : "",
+        bells ? "Listen for the coins' bell and gong on the line" : "Listen for coin tones on the line",
+        bells ?
+        "Hears the coins strike the phone's own bell and gong while the handset is up: one ding for a nickel, two "
+        "for a dime, the gong for a quarter. Leave half a second or more between coins. Drop a few of each and "
+        "watch the log." :
+        "A payphone with a working totalizer sends a tone down the line for "
         "each coin: 1700 and 2200 Hz together, one beep for a nickel, two for a dime, five "
         "short ones for a quarter. This hears them while the handset is up. Many phones "
         "converted for home use don't send them any more; drop a coin and watch the log. "
-        "Tones it hears but can't place show in the log as not recognized.</p></div>",
-        c.tone_detect ? " checked" : "");
+        "Tones it hears but can't place show in the log as not recognized.");
     }
 
     /* What each coin says: one row, one column per coin */

@@ -193,6 +193,7 @@ const char *payphone_src_name(payphone_src_t src)
     switch (src) {
         case PAYPHONE_SRC_TONE:  return "coin tones";
         case PAYPHONE_SRC_SIM:   return "simulated";
+        case PAYPHONE_SRC_BELL:  return "coin bell";
         case PAYPHONE_SRC_BOARD: return "Coin Return board";
         default:                 return "?";
     }
@@ -302,6 +303,8 @@ void payphone_relay(int line, payphone_relay_t what, int cents, const char *why)
 
 void payphone_set_board_line(int line) { s_board_line = line; }
 int  payphone_board_line(void) { return s_board_line; }
+
+bool payphone_bells(void) { return s_cfg.inside == PP_INSIDE_BELLS; }
 
 bool payphone_tones_on_line(int line)
 {

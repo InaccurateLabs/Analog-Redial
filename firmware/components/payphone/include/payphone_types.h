@@ -42,6 +42,7 @@ typedef enum {
     PP_INSIDE_COINLINE,      /* coin-line totalizer: sends coin tones, relay worked from the line */
     PP_INSIDE_COINLESS,      /* coinless conversion: no coin parts in use */
     PP_INSIDE_MANUAL,        /* not sure: show every setting, change nothing */
+    PP_INSIDE_BELLS,         /* 3-slot: coins strike a bell and a gong, heard on the line (coin_bell.h) */
     PP_INSIDE_N
 } pp_inside_t;
 

@@ -33,10 +33,10 @@ static const pp_housing_info_t HOUSINGS[PP_HOUSING_N] = {
         .name  = "Western Electric 3-slot",
         .made  = "1920s-1960s",
         .about = "Separate slots for nickels, dimes and quarters. Coins strike bells and a gong that the "
-                 "operator listened to, rather than sending tones, so Analog Redial can't count them.",
+                 "operator listened to, rather than sending tones. Analog Redial can listen for them too.",
         .dial  = "Rotary, or none on the earliest (manual) phones.",
         .ring  = "Its own bell, if fitted.",
-        .insides = { PP_INSIDE_COINLESS, PP_INSIDE_MANUAL },
+        .insides = { PP_INSIDE_BELLS, PP_INSIDE_COINLESS, PP_INSIDE_MANUAL },
     },
     [PP_HOUSING_MILLENNIUM] = {
         .name  = "Nortel Millennium",
@@ -117,6 +117,17 @@ static const pp_inside_info_t INSIDES[PP_INSIDE_N] = {
         .relay = "none",
         .tone_detect = 0, .coin_required = 0,
         .cards = 0,
+    },
+    [PP_INSIDE_BELLS] = {
+        .name  = "Its own bell and gong, heard on the line",
+        .about = "A nickel strikes the bell once, a dime twice, a quarter the gong, and a pickup beside them "
+                 "puts the sound on the line. The pickup must be connected: many conversions left it out. "
+                 "Tuned on one phone, so drop a few of each coin and watch the Log pane before turning Coin "
+                 "required on.",
+        .coins = "the bell and gong, heard on the line while the handset is up",
+        .relay = "none: coins are not collected or returned",
+        .tone_detect = 1, .coin_required = -1,
+        .cards = PP_CARD_REQUIRED | PP_CARD_MESSAGE | PP_CARD_TONES | PP_CARD_SOUNDS,
     },
     [PP_INSIDE_MANUAL] = {
         .name  = "Not sure: set everything by hand",

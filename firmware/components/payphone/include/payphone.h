@@ -96,6 +96,7 @@ typedef enum {
     PAYPHONE_SRC_TONE = 0,   /* coin tones on the line */
     PAYPHONE_SRC_SIM,        /* the web UI's simulate buttons */
     PAYPHONE_SRC_BOARD,      /* the coin board's switches */
+    PAYPHONE_SRC_BELL,       /* the 3-slot's bell and gong, heard on the line */
 } payphone_src_t;
 
 typedef struct {
@@ -167,6 +168,8 @@ int  payphone_board_line(void);
 /* Coin tones are listened for on `line`: a payphone line, tone detection on, and
  * not the coin board's line. */
 bool payphone_tones_on_line(int line);
+/* ... and it is the 3-slot's bell and gong (coin_bell.h) to listen for, not tones. */
+bool payphone_bells(void);
 
 #ifdef __cplusplus
 }

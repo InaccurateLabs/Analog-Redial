@@ -28,6 +28,7 @@
 #include "auxpins.h"
 #include "payphone.h"
 #include "coin_tone.h"
+#include "coin_bell.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "nvs.h"
@@ -214,7 +215,8 @@ typedef struct {
      * this pickup, and the "please deposit" message's timing in TEL_COIN_WAIT
      * (coin_next_us: play it again then; coin_alert_us: give up and sound the
      * off-hook alert then; 0 = not armed). */
-    coin_tone_det_t      coin;
+    union { coin_tone_det_t tone; coin_bell_det_t bell; } coin;   /* one at a time: coin_bells says which */
+    bool                 coin_bells;
     int                  credit_cents;
     bool                 ring_pickup;      /* this pickup answered the timer/alarm bell: no coin prompt (payphone) */
     int64_t              coin_next_us;
@@ -410,9 +412,15 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
      * with test mode on) would otherwise never reach the detector. */
     if (!line_offhook(line) && !ag1170_is_offhook(line)) return;
     if (payphone_tones_on_line(line)) {
-        int c = coin_tone_push(&s_line[line].coin, mono, n);
+        bool bells = payphone_bells();
+        if (bells != s_line[line].coin_bells) {   /* the phone type was changed */
+            s_line[line].coin_bells = bells;
+            if (bells) coin_bell_init(&s_line[line].coin.bell, audio_sample_rate());
+            else coin_tone_init(&s_line[line].coin.tone, audio_sample_rate());
+        }
+        int c = bells ? coin_bell_push(&s_line[line].coin.bell, mono, n) : coin_tone_push(&s_line[line].coin.tone, mono, n);
         if (c) {
-            in_evt_t e = { .line = line, .type = IN_COIN, .digit = (char)c, .kind = PAYPHONE_SRC_TONE };
+            in_evt_t e = { .line = line, .type = IN_COIN, .digit = (char)c, .kind = bells ? PAYPHONE_SRC_BELL : PAYPHONE_SRC_TONE };
             xQueueSend(s_q, &e, 0);
         }
     }
@@ -4203,7 +4211,8 @@ esp_err_t telephony_start(void)
     /* DTMF detector + RX tap only for lines that actually exist. */
     for (int line = 0; line < NLINES_ACTIVE; line++) {
         dtmf_detector_init(&s_line[line].det, audio_sample_rate());
-        coin_tone_init(&s_line[line].coin, audio_sample_rate());
+        s_line[line].coin_bells = false;
+        coin_tone_init(&s_line[line].coin.tone, audio_sample_rate());
         dtmf_tuning_t tuning;
         if (board_dtmf_tuning_get(line, &tuning, sizeof(tuning))) {
             dtmf_detector_set_tuning(&s_line[line].det, &tuning);

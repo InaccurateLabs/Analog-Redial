@@ -49,6 +49,8 @@ int main(void)
           !pp_inside_info(PP_INSIDE_PHONEONLY)->tested && (pp_cards(PP_HOUSING_QUADRUM, PP_INSIDE_PHONEONLY) & PP_CARD_TONES) &&
           !(pp_cards(PP_HOUSING_QUADRUM, PP_INSIDE_PHONEONLY) & PP_CARD_BOARD), "phone-only: no board, untested, hears tones");
     CHECK(pp_inside_fits(PP_HOUSING_WESTERN, PP_INSIDE_PHONEONLY) && !pp_inside_fits(PP_HOUSING_3SLOT, PP_INSIDE_PHONEONLY), "phone-only fits the right housings");
+    CHECK(pp_inside_default(PP_HOUSING_3SLOT) == PP_INSIDE_BELLS && !pp_inside_fits(PP_HOUSING_QUADRUM, PP_INSIDE_BELLS) &&
+          (pp_cards(PP_HOUSING_3SLOT, PP_INSIDE_BELLS) & PP_CARD_TONES), "bells: the 3-slot's own, with the listening card");
     CHECK(pp_inside_info(PP_INSIDE_COINBOARD)->tested, "the coin board is tested");
 
     const pp_known_t *k = pp_known(PP_HOUSING_QUADRUM, PP_INSIDE_COINBOARD);
