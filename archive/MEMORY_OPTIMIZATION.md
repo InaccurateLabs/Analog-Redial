@@ -24,7 +24,7 @@ Still to check on a running board: `/api/tasks` after a day, look for any of the
 
 In order of risk, lowest first. Each one: build, run on phone.local, compare `heap_free`, `heap_min_free` and `heap_largest_block` in `/api/tasks` before and after.
 
-1. **Console task.** Done another way (2026-12-25): the console task (4 KB stack) starts only once a computer is on the USB port, and ESP-IDF's own unused console task (about 1.9 KB) is deleted. Its stack stays at 4096: nobody has measured it with commands running.
+1. **Console task.** Done another way (2026-12-25): the console task (4 KB stack) starts only once a computer is on the USB port, and ESP-IDF's own unused console task (about 1.9 KB) is deleted. Its stack must stay at 4096: measured on testboard (v6, -Os, about 35 commands), `flashbench` leaves 732 bytes and `weather` 1,404, so 3072 would overflow.
 2. **Compile for size: `CONFIG_COMPILER_OPTIMIZATION_SIZE=y` (-Os instead of -Og).** In `sdkconfig.defaults` and the tracked `sdkconfig` since 2026-12-25. On v4: IRAM 9.5 KB smaller, the image 188 KB smaller. Cost: harder step-by-step debugging. Still to test: a VoIP call, DTMF, tones, a clip, a day of running.
 3. **`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16`** (was 32). **Done:** in the tracked config.
 4. **Wi-Fi code out of IRAM: `CONFIG_ESP_WIFI_IRAM_OPT`, `_EXTRA_IRAM_OPT`, `_RX_IRAM_OPT` all off.** The biggest saving (estimated 30-40 KB) and the riskiest: Wi-Fi code in flash can't run while the flash is written, so call audio may break up during a SPIFFS write, an answering-machine recording, an audio upload or an OTA. Test a VoIP call while each of those happens; keep it only if the audio stays clean.
