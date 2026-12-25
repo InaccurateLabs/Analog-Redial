@@ -393,12 +393,43 @@ static bool is_protected_asset(const char *name)
     return strncmp(name, "rec_", 4) != 0 && strncmp(name, "voicemail_", 10) != 0;
 }
 
-/* Deletes the single oldest *evictable* file (by mtime), skipping protected
- * assets. Returns its size, or 0 if there was nothing evictable. */
-static size_t evict_oldest(void)
+/* Files being written to internal flash now, so eviction never deletes one (a
+ * recording started before the clock was set looks like the oldest file). The
+ * entries point into the callers' storage_writer_t, which lives until end/abort. */
+#define OPEN_WRITERS 4
+static const char  *s_open_w[OPEN_WRITERS];
+static portMUX_TYPE s_open_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static void open_add(const char *path)
 {
+    portENTER_CRITICAL(&s_open_lock);
+    for (int i = 0; i < OPEN_WRITERS; i++) if (!s_open_w[i]) { s_open_w[i] = path; break; }
+    portEXIT_CRITICAL(&s_open_lock);
+}
+
+static void open_remove(const char *path)
+{
+    portENTER_CRITICAL(&s_open_lock);
+    for (int i = 0; i < OPEN_WRITERS; i++) if (s_open_w[i] == path) s_open_w[i] = NULL;
+    portEXIT_CRITICAL(&s_open_lock);
+}
+
+static bool being_written(const char *path)
+{
+    bool r = false;
+    portENTER_CRITICAL(&s_open_lock);
+    for (int i = 0; i < OPEN_WRITERS && !r; i++) r = s_open_w[i] && strcmp(s_open_w[i], path) == 0;
+    portEXIT_CRITICAL(&s_open_lock);
+    return r;
+}
+
+/* Deletes the single oldest *evictable* file (by mtime), skipping protected
+ * assets and files being written. False if there was nothing evictable. */
+static bool evict_oldest(size_t *freed)
+{
+    *freed = 0;
     DIR *d = opendir(MOUNT_POINT);
-    if (!d) return 0;
+    if (!d) return false;
     struct dirent *de;
     char path[288], oldest_path[288] = {0};
     struct stat st, oldest_st = { .st_mtime = 0 };
@@ -407,7 +438,7 @@ static size_t evict_oldest(void)
     while ((de = readdir(d)) != NULL) {
         if (is_protected_asset(de->d_name)) continue;
         full_path(path, sizeof(path), de->d_name);
-        if (stat(path, &st) != 0) continue;
+        if (being_written(path) || stat(path, &st) != 0) continue;
         if (!found || st.st_mtime < oldest_st.st_mtime) {
             found = true;
             oldest_st = st;
@@ -415,11 +446,12 @@ static size_t evict_oldest(void)
         }
     }
     closedir(d);
-    if (!found) return 0;
+    if (!found) return false;
     size_t sz = (size_t)oldest_st.st_size;
     ESP_LOGI(TAG, "evicting %s (%u bytes) to make room", oldest_path, (unsigned)sz);
-    unlink(oldest_path);
-    return sz;
+    if (unlink(oldest_path) != 0) return false;
+    *freed = sz;
+    return true;
 }
 
 /* `prefer_sd` false forces internal flash regardless of whether a card is
@@ -427,13 +459,14 @@ static size_t evict_oldest(void)
  * prompts need to survive the card being pulled mid-use; only real
  * recordings should follow it). */
 static esp_err_t write_begin_ex(const char *name, size_t expected_len, bool prefer_sd,
-                                 storage_writer_t *w)
+                                 bool growing, storage_writer_t *w)
 {
     w->file = NULL;
     w->path[0] = '\0';
     w->sd_held = false;
     w->bytes = 0;
     w->us = 0;
+    w->budget = 0;
     bool sd = prefer_sd && sdcard_acquire();
     w->sd_held = sd;
     w->internal = !sd;   /* released by storage_write_end()/_abort(), or below on failure */
@@ -480,13 +513,14 @@ static esp_err_t write_begin_ex(const char *name, size_t expected_len, bool pref
         size_t used = storage_used_bytes_internal();
         int guard = 64; /* bounded -- never loop forever if the dir is somehow stuck */
         while (used + expected_len > s_cap && guard-- > 0) {
-            size_t freed = evict_oldest();
-            if (freed == 0) break; /* nothing left to evict */
+            size_t freed;
+            if (!evict_oldest(&freed)) break; /* nothing left to evict */
             used -= freed;
         }
         if (used + expected_len > s_cap) {
             return ESP_ERR_NO_MEM;
         }
+        if (growing) w->budget = s_cap - used;
     }
 
     FILE *f = fopen(w->path, "wb");
@@ -495,22 +529,33 @@ static esp_err_t write_begin_ex(const char *name, size_t expected_len, bool pref
         return ESP_FAIL;
     }
     w->file = f;
+    if (w->internal) open_add(w->path);
     return ESP_OK;
 }
 
 esp_err_t storage_write_begin(const char *name, size_t expected_len, storage_writer_t *w)
 {
-    return write_begin_ex(name, expected_len, true, w);
+    return write_begin_ex(name, expected_len, true, false, w);
+}
+
+esp_err_t storage_write_begin_growing(const char *name, size_t first_len, storage_writer_t *w)
+{
+    return write_begin_ex(name, first_len, true, true, w);
 }
 
 esp_err_t storage_write_begin_local(const char *name, size_t expected_len, storage_writer_t *w)
 {
-    return write_begin_ex(name, expected_len, false, w);
+    return write_begin_ex(name, expected_len, false, false, w);
 }
 
 esp_err_t storage_write_chunk(storage_writer_t *w, const void *data, size_t len)
 {
     if (!w->file) return ESP_ERR_INVALID_STATE;
+    while (w->budget && w->bytes + len > w->budget) {   /* a growing file reached the free space */
+        size_t freed;
+        if (!evict_oldest(&freed)) return ESP_ERR_NO_MEM;
+        w->budget += freed;
+    }
     int64_t t0 = w->internal ? esp_timer_get_time() : 0;
     size_t written = fwrite(data, 1, len, (FILE *)w->file);
     if (w->internal) { w->us += esp_timer_get_time() - t0; w->bytes += (uint32_t)written; }
@@ -546,6 +591,7 @@ esp_err_t storage_write_end(storage_writer_t *w)
         }
     }
     w->file = NULL;
+    open_remove(w->path);
     writer_drop_sd(w);
     return (rc == 0) ? ESP_OK : ESP_FAIL;
 }
@@ -557,6 +603,7 @@ void storage_write_abort(storage_writer_t *w)
         w->file = NULL;
     }
     if (w->path[0]) unlink(w->path);
+    open_remove(w->path);
     writer_drop_sd(w);
 }
 

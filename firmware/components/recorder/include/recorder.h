@@ -25,7 +25,7 @@ extern "C" {
 typedef void (*recorder_done_cb_t)(int line, bool ok, void *ctx);
 
 /*
- * Start capturing `line` to `storage_name` (mono 16-bit 8 kHz WAV). Returns
+ * Start capturing `line` to `storage_name` (mono 8 kHz mu-law WAV). Returns
  * immediately; recording runs in the background until the FIRST of:
  *   - max_ms elapsed,
  *   - ~silence_ms of continuous quiet after the first ~1 s (0 = disable), or

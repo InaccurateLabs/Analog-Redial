@@ -147,19 +147,25 @@ static void downlink_push(int line, const int16_t *mono, size_t n, void *ctx)
  * quarter second of silence they'd talk through anyway. */
 #define REC_SETTLE_MS 250
 
+/* Room made before a recording starts (240 KB). Making more while recording can drop a moment of
+ * audio, so this covers a whole default-length voicemail (30 s). */
+#define REC_RESERVE_MS 30000
+
 static void wr_u16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; }
 static void wr_u32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 
+/* Recordings are 8-bit mu-law: half the flash of 16-bit, half the slow writes, and what a
+ * phone call sounds like anyway. The player, browsers and most audio programs read it. */
 static void build_wav_header(uint8_t *h, uint32_t rate, uint32_t data_bytes)
 {
     memcpy(h, "RIFF", 4);      wr_u32(h + 4, 36 + data_bytes); memcpy(h + 8, "WAVE", 4);
     memcpy(h + 12, "fmt ", 4); wr_u32(h + 16, 16);
-    wr_u16(h + 20, 1);         /* PCM */
+    wr_u16(h + 20, 7);         /* G.711 mu-law */
     wr_u16(h + 22, 1);         /* mono */
     wr_u32(h + 24, rate);
-    wr_u32(h + 28, rate * 2);  /* byte rate = rate * channels * bytes/sample */
-    wr_u16(h + 32, 2);         /* block align */
-    wr_u16(h + 34, 16);        /* bits/sample */
+    wr_u32(h + 28, rate);      /* byte rate = rate * channels * bytes/sample */
+    wr_u16(h + 32, 1);         /* block align */
+    wr_u16(h + 34, 8);         /* bits/sample */
     memcpy(h + 36, "data", 4); wr_u32(h + 40, data_bytes);
 }
 
@@ -223,17 +229,10 @@ static size_t pre_samples(const prebuf_t *p)
 
 static esp_err_t pre_flush(prebuf_t *p, storage_writer_t *w, uint32_t *bytes)
 {
-    int16_t tmp[128];
     for (int i = 0; i < p->count; i++) {
         int idx = (p->head + i) % p->n_alloc;
-        for (size_t o = 0; o < p->fill[idx]; ) {
-            size_t k = p->fill[idx] - o;
-            if (k > 128) k = 128;
-            for (size_t j = 0; j < k; j++) tmp[j] = ulaw_decode(p->c[idx][o + j]);
-            if (storage_write_chunk(w, tmp, k * sizeof(int16_t)) != ESP_OK) return ESP_FAIL;
-            *bytes += k * sizeof(int16_t);
-            o += k;
-        }
+        if (storage_write_chunk(w, p->c[idx], p->fill[idx]) != ESP_OK) return ESP_FAIL;
+        *bytes += p->fill[idx];
     }
     p->head = p->count = 0;
     return ESP_OK;
@@ -251,7 +250,7 @@ static void opener_task(void *arg)
 {
     opener_t *o = (opener_t *)arg;
     int st;
-    if (storage_write_begin(o->name, o->reserve, o->w) != ESP_OK) {
+    if (storage_write_begin_growing(o->name, o->reserve, o->w) != ESP_OK) {
         st = -1;
     } else {
         uint8_t hdr[44];
@@ -298,8 +297,10 @@ static void rec_task(void *arg)
         downlink_tap_added = true;
     }
 
-    /* Reserve room for a full max_ms clip so mid-record eviction can't clip us. */
-    size_t reserve = 44 + (size_t)((uint64_t)out_rate * 2 * a->max_ms / 1000);
+    /* Make room for the first REC_RESERVE_MS only: reserving a full 2-minute message deleted old
+     * ones to fit a 5-second one. Past that, storage makes room as the file grows. */
+    uint32_t reserve_ms = a->max_ms < REC_RESERVE_MS ? a->max_ms : REC_RESERVE_MS;
+    size_t reserve = 44 + (size_t)((uint64_t)out_rate * reserve_ms / 1000);
     op.reserve = reserve;
     if (!a->downlink) {
         if (pre_alloc(&pre)) {
@@ -315,7 +316,7 @@ static void rec_task(void *arg)
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     }
     if (!async_open) {
-        if (storage_write_begin(a->name, reserve, &w) != ESP_OK) {
+        if (storage_write_begin_growing(a->name, reserve, &w) != ESP_OK) {
             ESP_LOGW(TAG, "line %d: storage_write_begin('%s') failed", line, a->name);
             goto out;
         }
@@ -450,8 +451,21 @@ static void rec_task(void *arg)
             }
         }
         if (file_ready) {
-            if (storage_write_chunk(&w, out, on * sizeof(int16_t)) != ESP_OK) goto out;
-            data_bytes += on * sizeof(int16_t);
+            esp_err_t werr = ESP_OK;
+            for (size_t o = 0; o < on && werr == ESP_OK; ) {
+                uint8_t ub[256];
+                size_t k = on - o < sizeof(ub) ? on - o : sizeof(ub);
+                for (size_t i = 0; i < k; i++) ub[i] = ulaw_encode(out[o + i]);
+                werr = storage_write_chunk(&w, ub, k);
+                if (werr == ESP_OK) data_bytes += k;
+                o += k;
+            }
+            if (werr == ESP_ERR_NO_MEM && data_bytes) {   /* storage is full: keep what we have */
+                ESP_LOGW(TAG, "line %d: storage is full, recording ends here", line);
+                activity_log("Line %d: storage is full, the recording was cut short", line);
+                break;
+            }
+            if (werr != ESP_OK) goto out;
         } else {
             pre_add(&pre, out, on);               /* file still opening: hold it */
         }
@@ -490,9 +504,9 @@ static void rec_task(void *arg)
     wr_u32(sz, data_bytes);      storage_patch(a->name, 40, sz, 4);
 
     ok = (data_bytes > 0);
-    ESP_LOGI(TAG, "line %d: recorded '%s' (%u bytes PCM, %.1f s)",
+    ESP_LOGI(TAG, "line %d: recorded '%s' (%u bytes, %.1f s)",
              line, a->name, (unsigned)data_bytes,
-             (double)data_bytes / 2.0 / (double)out_rate);
+             (double)data_bytes / (double)out_rate);
     {
         char tr[220] = "";
         int o = 0;
@@ -505,7 +519,7 @@ static void rec_task(void *arg)
         ESP_LOGI(TAG, "line %d: gain trace (x, every ~0.5 s): %s", line, tr);
     }
     activity_log("Line %d: recording saved (%.1fs)",
-                  line, (double)data_bytes / 2.0 / (double)out_rate);
+                  line, (double)data_bytes / (double)out_rate);
 
 out:
     if (downlink_tap_added) {

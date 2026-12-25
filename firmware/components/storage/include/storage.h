@@ -87,9 +87,16 @@ typedef struct {
     bool  internal;    /* writing to the internal flash (its speed is what storage_write_kbs() reports) */
     uint32_t bytes;    /* written so far, for the speed measure */
     int64_t  us;       /* time spent inside the writes, not waiting for the data */
+    size_t   budget;   /* growing writes to internal flash: bytes it may reach before more room is made; 0 = fixed length */
 } storage_writer_t;
 
 esp_err_t storage_write_begin(const char *name, size_t expected_len, storage_writer_t *w);
+
+/* For a recording, whose length isn't known yet: makes room for first_len only,
+ * and storage_write_chunk() deletes older recordings later, one at a time, if it
+ * grows past the free space. When nothing is left to delete, storage_write_chunk()
+ * returns ESP_ERR_NO_MEM and what was written so far is still good: end it normally. */
+esp_err_t storage_write_begin_growing(const char *name, size_t first_len, storage_writer_t *w);
 
 /* Same, but always internal flash -- never the SD card, even when one's
  * mounted and would otherwise be primary. For clips/prompts (operator.wav,

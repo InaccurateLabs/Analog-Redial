@@ -73,3 +73,10 @@ cp "$LC/localcall_check.c" "$LC/include/localcall.h" "$OUT/"
 cp -r "$HERE/shim_localcall" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -Ishim_localcall -I. test_localcall.c localcall_check.c -o run_test_localcall
 ./run_test_localcall
+ST="$HERE/../../components/storage"
+cp "$ST/include/storage.h" "$OUT/"
+sed 's|^#define MOUNT_POINT "/assets".*|#define MOUNT_POINT "assets_t"|' "$ST/storage.c" > "$OUT/storage_under_test.c"
+cp -r "$HERE/shim_storage" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-format-truncation -O1 -Ishim_storage -I. \
+   test_storage.c -o run_test_storage
+./run_test_storage

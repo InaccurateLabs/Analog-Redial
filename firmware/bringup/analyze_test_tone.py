@@ -30,7 +30,28 @@ import wave
 from pathlib import Path
 
 
+def _ulaw(u: int) -> int:
+    u = ~u & 0xFF
+    s = (((u & 0x0F) << 3) + 0x84 << ((u >> 4) & 7)) - 0x84
+    return -s if u & 0x80 else s
+
+
+def read_ulaw_mono(path: Path) -> tuple[list[int], int] | None:
+    """The board records 8-bit mu-law, which the wave module can't open. None if it isn't that."""
+    b = path.read_bytes()
+    if len(b) < 44 or b[:4] != b"RIFF" or b[12:16] != b"fmt " or b[36:40] != b"data":
+        return None
+    fmt, channels, rate = struct.unpack("<HHI", b[20:28])
+    if fmt != 7 or channels != 1:
+        return None
+    size = struct.unpack("<I", b[40:44])[0]
+    return [_ulaw(u) for u in b[44:44 + size]], rate
+
+
 def read_wav_mono16(path: Path) -> tuple[list[int], int]:
+    ulaw = read_ulaw_mono(path)
+    if ulaw:
+        return ulaw
     with wave.open(str(path), "rb") as w:
         sr = w.getframerate()
         n = w.getnframes()
