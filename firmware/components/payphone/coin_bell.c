@@ -30,17 +30,15 @@ static const int16_t HANN[COIN_BELL_WIN / 2 + 1] = {
 #define GONG_MIN     (3 * 16 / 2)
 #define BELL_ON_MIN  8    /* clear windows a coin's ring has at least */
 #define BELL_GAP     4    /* windows without it that end a ring */
-#define GONG_ON_MIN  2
+#define GONG_ON_MIN  5    /* a quarter's gong lasts 9 to 12; a dime brushing past it, 3 */
 #define GONG_GAP     7
 #define GONG_HOLD    22   /* 0.5 s: the bell's own click isn't a quarter */
-/* Windows after the strike. Level: 90-220 ms. Second strike: looked for from 270 ms, judged at 580 ms. */
-#define EARLY_FROM   4
-#define EARLY_TO     10
-#define STEP_FROM    12
-#define JUDGE_AT     26
-#define STEP_PCT     112         /* a rise to this much of the level before it, that lasts, is a second strike */
-#define NICKEL_MIN   (160 * 16)  /* a nickel is about 300 here, a dime 85 */
-#define COIN_MIN_PCT 10          /* less than this left at the end has died away too soon to be a coin */
+/* Windows after the strike. */
+#define STEP_FROM    10   /* a second strike is looked for from 220 ms ... */
+#define JUDGE_AT     26   /* ... and the coin decided at 580 ms */
+#define STEP_WIN     4    /* windows compared on each side of it */
+#define STEP_PCT     121  /* a rise to this that lasts is a second strike: live nickels reach 114, dimes at least 128 */
+#define COIN_MIN_PCT 35   /* less than this left at the end has died away too soon to be a coin (live coins keep over 70) */
 
 void coin_bell_init(coin_bell_det_t *d, uint32_t sample_rate)
 {
@@ -75,6 +73,18 @@ static uint32_t mean(const uint16_t *h, int from, int to)
     return s / (uint32_t)(to - from);
 }
 
+/* Twice the median of STEP_WIN (4) levels: a click or a dip of one window doesn't count. */
+static uint32_t median2(const uint16_t *h)
+{
+    uint32_t lo = 65535, hi = 0, sum = 0;
+    for (int i = 0; i < STEP_WIN; i++) {
+        sum += h[i];
+        if (h[i] < lo) lo = h[i];
+        if (h[i] > hi) hi = h[i];
+    }
+    return sum - lo - hi;
+}
+
 /* Enough of the ring has been heard: which coin? 0 while it's too soon to say, -1 if it isn't one. */
 static int bell_coin(const coin_bell_det_t *d)
 {
@@ -85,19 +95,10 @@ static int bell_coin(const coin_bell_det_t *d)
     while (d->hist[s] * 5 < peak * 2) s++;
     if (s + JUDGE_AT > d->n) return 0;
     const uint16_t *h = d->hist + s;
-    uint32_t early = mean(h, EARLY_FROM, EARLY_TO);
-    if (mean(h, STEP_FROM, JUDGE_AT) * 100 < early * COIN_MIN_PCT) return -1;
-    if (early < NICKEL_MIN) return 10;
-    /* A loud dime: three windows in a row above the three that end two windows earlier (the
-     * strike itself can dip the level in between). */
-    for (int i = STEP_FROM; i + 3 <= JUDGE_AT; i++) {
-        uint32_t lo = 65535, hi = 0;
-        for (int k = 0; k < 3; k++) {
-            if (h[i + k] < lo) lo = h[i + k];
-            if (h[i - 4 + k] > hi) hi = h[i - 4 + k];
-        }
-        if (lo * 100 >= hi * STEP_PCT) return 10;
-    }
+    if (mean(h, STEP_FROM, JUDGE_AT) * 100 < mean(h, 0, STEP_FROM) * COIN_MIN_PCT) return -1;
+    /* The window before the rise is skipped: the strike often dips the level first. */
+    for (int i = STEP_FROM; i + STEP_WIN <= JUDGE_AT; i++)
+        if (median2(h + i) * 100 >= median2(h + i - STEP_WIN - 1) * STEP_PCT) return 10;
     return 5;
 }
 

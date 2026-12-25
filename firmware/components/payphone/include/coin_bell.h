@@ -7,12 +7,12 @@
  * may need other numbers. No ESP-IDF in here: firmware/test/host runs it on
  * synthetic strikes and, when given files, on recordings.
  *
- * Nickel or dime: the heavier nickel rings the bell about 3.5 times as loud, and the
- * dime's second strike lifts the level again about 0.4 s after the first. The second
- * strike lands while the bell still rings and can also cancel part of it, so loudness
- * decides first, and a loud ring is a dime only if it steps up. Both were measured on
- * the live line. Don't use dial 211 recordings for this: the recorder's automatic gain
- * drops at the click after each coin and reshapes the ring.
+ * Nickel or dime: the dime's second strike lands about 0.4 s after the first, while the
+ * bell still rings, and lifts its level for good. A nickel's level only falls, apart from
+ * clicks. Loudness says nothing: it depends on how the coin was dropped. The limits come
+ * from 16 coins on the live line (8 of each, in the host test). Don't set them from dial 211
+ * recordings: the recorder's automatic gain drops at the click after each coin and
+ * reshapes the ring.
  *
  * Dial tone is on the line while coins drop, and a coin jolts the phone enough to
  * distort it. That makes tones of its own at 1140 and 1230 Hz (2 x 350 + 440 and
