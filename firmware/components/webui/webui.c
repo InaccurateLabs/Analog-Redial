@@ -11923,12 +11923,13 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         bells ? "Coin bells" : "Coin tones", bells ? "" : " <span class=\"chip warn\">untested</span>", c.tone_detect ? " checked" : "",
         bells ? "Listen for the coins' bell and gong on the line" : "Listen for coin tones on the line",
         bells ?
-        "Hears the coins strike the phone's own bell and gong while the handset is up: one ding for a nickel, two "
+        "Hears the coins strike the phone's own bell and gong at dial tone or while it asks for coins (not during a "
+        "call): one ding for a nickel, two "
         "for a dime, the gong for a quarter. Leave about two seconds between coins. Drop a few of each and "
         "watch the log." :
         "A payphone with a working totalizer sends a tone down the line for "
         "each coin: 1700 and 2200 Hz together, one beep for a nickel, two for a dime, five "
-        "short ones for a quarter. This hears them while the handset is up. Many phones "
+        "short ones for a quarter. This hears them at dial tone or while it asks for coins, not during a call. Many phones "
         "converted for home use don't send them any more; drop a coin and watch the log. "
         "Tones it hears but can't place show in the log as not recognized.");
     }

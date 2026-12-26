@@ -217,6 +217,8 @@ typedef struct {
      * off-hook alert then; 0 = not armed). */
     union { coin_tone_det_t tone; coin_bell_det_t bell; } coin;   /* one at a time: coin_bells says which */
     bool                 coin_bells;
+    bool                 coin_on;       /* coins were being listened for (coin_listening()) */
+    int64_t              coin_lift_us;  /* when the handset was last lifted */
     int64_t              coin_heard_us; /* when the coin detector last got audio */
     uint8_t              coin_ring_n;   /* windows of the last bell ring to log */
     int                  credit_cents;
@@ -398,6 +400,22 @@ static void ag_cb(const ag1170_event_t *ev, void *ctx)
 static volatile int s_dt_line = -1;
 static dtmf_test_capture_t *volatile s_dt_cap;
 
+/* Coins are listened for only where one can pay for something: not during a call or a clip, where
+ * the far end's voice or the clip comes back on the line and can sound like a coin. */
+static bool coin_listening(int line)
+{
+    switch (s_line[line].state) {
+        case TEL_DIALTONE:
+        case TEL_DIALING:
+        case TEL_COIN_WAIT:
+            return true;
+        case TEL_PLAYING:   /* a coin's own message: the next coin may drop during it */
+            return s_line[line].coin_playing || esp_timer_get_time() < s_line[line].coin_tail_until_us;
+        default:
+            return false;
+    }
+}
+
 static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
 {
     /* On-hook, the only thing on this input is SLIC/line noise -- which the
@@ -419,13 +437,19 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
         int64_t now = esp_timer_get_time();
         bool lifted = now - s_line[line].coin_heard_us > 400000;
         s_line[line].coin_heard_us = now;
-        if (bells != s_line[line].coin_bells || (bells && lifted)) {   /* or the phone type was changed */
+        if (lifted) s_line[line].coin_lift_us = now;
+        bool on = coin_listening(line), resumed = on && !s_line[line].coin_on;
+        s_line[line].coin_on = on;
+        if (bells != s_line[line].coin_bells || resumed || (bells && lifted)) {   /* or the phone type was changed */
             s_line[line].coin_bells = bells;
-            if (bells) coin_bell_init(&s_line[line].coin.bell, audio_sample_rate());
-            else coin_tone_init(&s_line[line].coin.tone, audio_sample_rate());
+            if (bells) {
+                coin_bell_init(&s_line[line].coin.bell, audio_sample_rate());
+                /* Back at dial tone, not just lifted: no handset jolt to ignore. */
+                if (now - s_line[line].coin_lift_us > 1000000) s_line[line].coin.bell.hold = 0;
+            } else coin_tone_init(&s_line[line].coin.tone, audio_sample_rate());
         }
-        int c = bells ? coin_bell_push(&s_line[line].coin.bell, mono, n) : coin_tone_push(&s_line[line].coin.tone, mono, n);
-        bool ring = bells && s_line[line].coin.bell.heard;
+        int c = !on ? 0 : bells ? coin_bell_push(&s_line[line].coin.bell, mono, n) : coin_tone_push(&s_line[line].coin.tone, mono, n);
+        bool ring = on && bells && s_line[line].coin.bell.heard;
         if (ring) {
             s_line[line].coin_ring_n = s_line[line].coin.bell.heard;
             s_line[line].coin.bell.heard = 0;
