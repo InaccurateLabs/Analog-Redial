@@ -11711,7 +11711,8 @@ static int append_payphone_type_card(char *buf, size_t cap, int off, const payph
                           k ? (k->swap >= 0 ? ", and the Coin Return board's pulse and swap as measured" : ", and the Coin Return board's pulse as measured") : "");
         if (in->tested)
             off = appendf(buf, cap, off, "<tr><td>Status</td><td><span class=\"chip pass\">tested</span> on one "
-                          "phone (the GTE / Quadrum style set); other phones haven't been tried</td></tr>");
+                          "phone (%s); other phones haven't been tried</td></tr>",
+                          c->inside == PP_INSIDE_BELLS ? "a Western Electric 233" : "the GTE / Quadrum style set");
         else if (c->inside != PP_INSIDE_MANUAL)
             off = appendf(buf, cap, off, "<tr><td>Status</td><td><span class=\"chip warn\">untested</span> "
                           "no phone has been tried with this yet, so expect to adjust it</td></tr>");
@@ -11911,7 +11912,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
     /* Coin tones */
     bool bells = payphone_bells();
     off = appendf(buf, cap, off,
-        "<div class=\"card\"><h2>%s <span class=\"chip warn\">untested</span></h2>"
+        "<div class=\"card\"><h2>%s%s</h2>"
         "<form method=\"POST\" action=\"/payphone_set\" class=\"settings-form\">"
         "<input type=\"hidden\" name=\"section\" value=\"tones\">"
         "<label><input type=\"checkbox\" name=\"tone_detect\" value=\"1\"%s> "
@@ -11919,7 +11920,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
         "</form>"
         "<p class=\"hint\">%s</p></div>",
-        bells ? "Coin bells" : "Coin tones", c.tone_detect ? " checked" : "",
+        bells ? "Coin bells" : "Coin tones", bells ? "" : " <span class=\"chip warn\">untested</span>", c.tone_detect ? " checked" : "",
         bells ? "Listen for the coins' bell and gong on the line" : "Listen for coin tones on the line",
         bells ?
         "Hears the coins strike the phone's own bell and gong while the handset is up: one ding for a nickel, two "

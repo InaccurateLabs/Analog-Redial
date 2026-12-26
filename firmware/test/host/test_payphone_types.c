@@ -52,6 +52,7 @@ int main(void)
     CHECK(pp_inside_default(PP_HOUSING_3SLOT) == PP_INSIDE_BELLS && !pp_inside_fits(PP_HOUSING_QUADRUM, PP_INSIDE_BELLS) &&
           (pp_cards(PP_HOUSING_3SLOT, PP_INSIDE_BELLS) & PP_CARD_TONES), "bells: the 3-slot's own, with the listening card");
     CHECK(pp_inside_info(PP_INSIDE_COINBOARD)->tested, "the coin board is tested");
+    CHECK(pp_inside_info(PP_INSIDE_BELLS)->tested, "the 3-slot's bells are tested");
 
     const pp_known_t *k = pp_known(PP_HOUSING_QUADRUM, PP_INSIDE_COINBOARD);
     CHECK(k && k->swap == 0 && k->pulse_ms == 100 && k->hv && k->notes, "the first phone is known");

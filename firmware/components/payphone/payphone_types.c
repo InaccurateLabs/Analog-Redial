@@ -126,6 +126,7 @@ static const pp_inside_info_t INSIDES[PP_INSIDE_N] = {
                  "required on.",
         .coins = "the bell and gong, heard on the line while the handset is up",
         .relay = "none: coins are not collected or returned",
+        .tested = true,   /* on a Western Electric 233 */
         .tone_detect = 1, .coin_required = -1,
         .cards = PP_CARD_REQUIRED | PP_CARD_MESSAGE | PP_CARD_TONES | PP_CARD_SOUNDS,
     },
