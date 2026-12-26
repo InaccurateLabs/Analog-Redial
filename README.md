@@ -31,8 +31,8 @@
 </table>
 
 <p align="center">
-  <a href="https://youtu.be/3b8vMIZM7FU"><img src="https://img.youtube.com/vi/3b8vMIZM7FU/hqdefault.jpg" alt="Watch the Analog Redial video on YouTube" width="480"></a><br>
-  <a href="https://youtu.be/3b8vMIZM7FU">Watch the video</a>
+  <a href="https://youtu.be/RSWKeqNtufQ"><img src="https://img.youtube.com/vi/RSWKeqNtufQ/hqdefault.jpg" alt="Watch the Analog Redial video on YouTube" width="480"></a><br>
+  <a href="https://youtu.be/RSWKeqNtufQ">Watch the video</a>
 </p>
 
 
