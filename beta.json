@@ -1,0 +1,49 @@
+{
+  "version": "v1.6.0-beta.5",
+  "channel": "beta",
+  "released": "2026-12-26",
+  "notes": "Storage: saving recordings, voicemails and clips stays fast. On a well-used board it could drop to a few KB/s, lose recorded audio, or say full with space left. The board now tidies its storage by itself while the phones are on the hook; no reformat needed, and nothing is erased. From beta 4: a short Wi-Fi stall no longer drops call audio; recordings and voicemails of 2 to 4 seconds are kept again (beta 3 deleted them); 3-slot payphones can count coins by the phone's own bell and gong, and you choose which line is the payphone. From beta 3: upload any audio file as a dial code clip; many memory-safety fixes by Stephen Thorne (jerub). To try: leave the phones on the hook for a few minutes, then leave a message with 211 and play it back.",
+  "base": "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/",
+  "images": {
+    "smd4/16MB": {
+      "file": "v1.6.0-beta.5/smd4-16MB.bin",
+      "size": 2312816,
+      "sha256": "aab8045d77066a979fc1d6e9337ca65417e37e621ca5625768b1bcdfa80b75e7"
+    },
+    "smd5/16MB": {
+      "file": "v1.6.0-beta.5/smd5-16MB.bin",
+      "size": 2312400,
+      "sha256": "92133c4cf1b21a6ad6566ae21902c4bdd3e6fc08de0ccf00f443107d56a34a3c"
+    },
+    "smd6/16MB": {
+      "file": "v1.6.0-beta.5/smd6-16MB.bin",
+      "size": 2317664,
+      "sha256": "32a13e9d8df6999c6b2454b296287a51f02c5067826c293559df3bc2aaa30022"
+    },
+    "smd2/16MB": {
+      "file": "v1.6.0-beta.5/smd2-16MB.bin",
+      "size": 2295424,
+      "sha256": "e3a1458f904b10e7c524b7b03d91008277a8d86be4c73fd71ab7f8189b835e89"
+    },
+    "smd4/8MB": {
+      "file": "v1.6.0-beta.5/smd4-8MB.bin",
+      "size": 2244736,
+      "sha256": "91cf75dbf40eae6e02e1c5eaadfcbc8e756867c2cf901f6fd9fae9956dfe9668"
+    },
+    "smd5/8MB": {
+      "file": "v1.6.0-beta.5/smd5-8MB.bin",
+      "size": 2244320,
+      "sha256": "a3a33c7200cd482ad0db0273e7dd83144fbcde835feb02f62284071ac1566427"
+    },
+    "smd6/8MB": {
+      "file": "v1.6.0-beta.5/smd6-8MB.bin",
+      "size": 2249600,
+      "sha256": "b8a9d71711473a0a519673e3b345bd06fab90c668a63b2b6c71fe371c8a8914c"
+    },
+    "smd2/8MB": {
+      "file": "v1.6.0-beta.5/smd2-8MB.bin",
+      "size": 2227648,
+      "sha256": "f1b10ec99fe6ca4a868422dda4fcfbe657693692b2c0318af5f3c88c56de6b35"
+    }
+  }
+}

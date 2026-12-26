@@ -1,0 +1,49 @@
+{
+  "version": "v1.5.2",
+  "channel": "stable",
+  "released": "2026-12-20",
+  "notes": "Update channels: Settings \u2192 Hardware \u2192 Update channel can be Stable (as before, the default) or Beta, which also gets test releases before they become stable. A board on a beta can go back with Go back to stable in the Firmware card.",
+  "base": "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/",
+  "images": {
+    "smd4/16MB": {
+      "file": "v1.5.2/smd4-16MB.bin",
+      "size": 2382688,
+      "sha256": "dc74d5910873776afb9c771f301570caf82406e9ede3f61accb622332e767675"
+    },
+    "smd5/16MB": {
+      "file": "v1.5.2/smd5-16MB.bin",
+      "size": 2382272,
+      "sha256": "72f5a2366fc02763e22a9722cafb5e29c9a348cb9c5d66a38b19d5c1256a1fd7"
+    },
+    "smd6/16MB": {
+      "file": "v1.5.2/smd6-16MB.bin",
+      "size": 2388192,
+      "sha256": "1fc653b45dbc0971b52e599ea24515313f53bcf1d54b2eada91a3db9a084f727"
+    },
+    "smd2/16MB": {
+      "file": "v1.5.2/smd2-16MB.bin",
+      "size": 2361440,
+      "sha256": "2bc4866dbbdebe24c7ee81e12c505d5f23fc4dda4e132e737a1d9b211e682232"
+    },
+    "smd4/8MB": {
+      "file": "v1.5.2/smd4-8MB.bin",
+      "size": 2308448,
+      "sha256": "b39e8e14e88bab43d147546ab518934e47cec31f43c1c6c75a34fcf4791c89fc"
+    },
+    "smd5/8MB": {
+      "file": "v1.5.2/smd5-8MB.bin",
+      "size": 2308016,
+      "sha256": "b6b3c7a0f96ff48ee332d0e1b5dbd374ee2fa0c67688e0cf1ddabb05f555e270"
+    },
+    "smd6/8MB": {
+      "file": "v1.5.2/smd6-8MB.bin",
+      "size": 2313952,
+      "sha256": "e17a77bfa4257055d8916961dac33e3745c0da93cf90fee2bd381ce2b27c1922"
+    },
+    "smd2/8MB": {
+      "file": "v1.5.2/smd2-8MB.bin",
+      "size": 2287888,
+      "sha256": "0b6872c7ef722f4344d01946558bac11e76385f1c41f82b62f55bb823751e7c6"
+    }
+  }
+}
