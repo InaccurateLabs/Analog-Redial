@@ -1040,7 +1040,8 @@ static void on_coin(int line, int cents, payphone_src_t src)
  * 8000ms gives real room to think without sitting through the full max_ms on
  * every short message that just ends with a quiet hangup. */
 #define RECORD_SILENCE_MS 8000
-#define REC_MIN_MS        2000   /* 211 and answering machine messages shorter than this are deleted (8 kHz 16-bit = 16 bytes/ms) */
+#define REC_MIN_MS        2000   /* 211 and answering machine messages shorter than this are deleted */
+#define REC_BYTES_PER_MS  8      /* recordings are 8 kHz mu-law, 1 byte a sample */
 
 void telephony_am_greeting_name(char *out, size_t len, int line)
 {
@@ -3613,7 +3614,7 @@ static void fsm_task(void *arg)
                     /* A message shorter than REC_MIN_MS (a hang-up, a click) is not kept. */
                     if (e.digit && (e.kind == REC_VOICEMAIL || e.kind == REC_ARCHIVE)) {
                         size_t sz = 0;
-                        if (storage_where(s_line[l].rec_name, &sz) != STORAGE_WHERE_NONE && sz < 44 + REC_MIN_MS * 16) {
+                        if (storage_where(s_line[l].rec_name, &sz) != STORAGE_WHERE_NONE && sz < 44 + REC_MIN_MS * REC_BYTES_PER_MS) {
                             storage_delete(s_line[l].rec_name);
                             activity_log("Line %d: message under %d s discarded", l, REC_MIN_MS / 1000);
                             e.digit = 0;

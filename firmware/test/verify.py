@@ -403,15 +403,18 @@ def t_voip(ctx):
     # This POST really persists to NVS (there's no simulated/dry-run mode), so
     # snapshot the current server/user0 first and restore them afterward --
     # otherwise a DVT run leaves the phone pointed at the dummy "dvt.local"
-    # forever (only user0/server are touched; passwords are never sent here,
+    # forever (only user0/server are changed; passwords are never sent here,
     # so voip_set_config() leaves them alone either way).
     orig = ctx.dev.status()
     orig_server = orig.get("voip_server", "")
     orig_user0 = orig.get("voip_user0", "")
+    # A form without user1 means "clear line 2", password included, and a password
+    # can't be read back: always send line 2's number along.
+    orig_user1 = orig.get("voip_user1", "")
     if not (orig_server or orig_user0 or ctx.ser):
         raise Skip("no VoIP settings to restore afterwards without --serial")
     try:
-        ctx.dev.post_form("/voip_set", {"server": "dvt.local", "user0": "1000"})
+        ctx.dev.post_form("/voip_set", {"server": "dvt.local", "user0": "1000", "user1": orig_user1})
         s, d = ctx.dev.get_bytes("/voip_server_script")
         if s != 200 or not d.startswith(b"#!/bin/bash"):
             raise Fail("server script not generated (status %d)" % s)
@@ -425,7 +428,8 @@ def t_voip(ctx):
         ctx.note("VoIP config saved; Asterisk script generated + valid")
     finally:
         if orig_server or orig_user0:
-            ctx.dev.post_form("/voip_set", {"server": orig_server, "user0": orig_user0})
+            ctx.dev.post_form("/voip_set", {"server": orig_server, "user0": orig_user0,
+                                                 "user1": orig_user1})
             ctx.note("restored prior VoIP config (server=%r, user0=%r)" % (orig_server, orig_user0))
         elif ctx.ser:
             # /voip_set treats a blank field as "leave unchanged", so a board

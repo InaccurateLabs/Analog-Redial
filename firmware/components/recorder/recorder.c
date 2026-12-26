@@ -178,6 +178,8 @@ static void build_wav_header(uint8_t *h, uint32_t rate, uint32_t data_bytes)
 #define PRE_CHUNK_SAMPLES 4096   /* held as 8-bit mu-law (G.711, 1 byte a sample): half the RAM of 16-bit */
 #define PRE_MAX_CHUNKS    3      /* 4 KB blocks (a big one won't fit a fragmented heap): up to 1.5 s at 8 kHz */
 
+#define PRE_LOW_HEAP      24576
+
 typedef struct {
     uint8_t *c[PRE_MAX_CHUNKS];
     uint16_t fill[PRE_MAX_CHUNKS];
@@ -194,6 +196,8 @@ static bool pre_alloc(prebuf_t *p)   /* takes what the heap offers; needs at lea
 {
     memset(p, 0, sizeof(*p));
     while (p->n_alloc < PRE_MAX_CHUNKS) {
+        /* Two blocks (1 s) will do when memory is short: opening the file and the web server need some too. */
+        if (p->n_alloc >= 2 && heap_caps_get_free_size(MALLOC_CAP_8BIT) < PRE_LOW_HEAP) break;
         uint8_t *m = malloc(PRE_CHUNK_SAMPLES);
         if (!m) break;
         p->c[p->n_alloc++] = m;
