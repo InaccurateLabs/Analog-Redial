@@ -10,7 +10,7 @@
 <p align="center">
   <b>Bring old telephones back to life.</b><br>
   Plug in one or two analog phones, rotary or touch-tone, and they get real
-  dial tone, ringing, an operator recording and an answering machine: a complete standalone phone system.<br>
+  dial tone, ringing, an operator recording, an answering machine, and much more: a complete standalone phone system.<br>
   Hackable open source hardware and software with a working web UI for configuration.</p>
 
 <p align="center">
@@ -43,11 +43,11 @@
 
 | | What you get | What you need |
 |---|---|---|
-| **Offline Calling** | Two phones, one board. Dial **321** (configurable) and the other phone rings.  No Wi-Fi required. Use in 2 rooms of a house or a fun toy for kids| 2 phones |
+| **Offline Calling** | Two phones, one board. Dial **321** (configurable) and the other phone rings.  No Wi-Fi required. Use in 2 rooms of a house or a fun toy for kids| 2 phones<br>2-line Analog Redial board |
 | **A phone that does things** | Dial a code and something happens: play a clip, leave a message, hear a joke. For museum exhibits, art pieces, a wedding guestbook phone. Add your own codes and audio from the browser. | One phone |
 | **Call between boards** | Put a board in each room. Each gets its own 4-digit number the first time it's on your Wi-Fi; dial another board's number and its phone rings. It's VoIP over your home network: no server needed. | Two or more boards <br> Wi-Fi |
-| **VoIP server** | Register a line with Asterisk, FreePBX or any SIP server and call anything that server can reach, at home or away. If the server goes down, the boards can still call each other directly. | One phone <br> Wi-Fi <br> SIP server |
-| **Home Assistant** | Every pickup, hang-up and dial code becomes an event, so a dial code can turn on a light and the phone can ring when your doorbell does. Over MQTT or a plain webhook. *Experimental.* | Wi-Fi and Home Assistant (or any MQTT broker) |
+| **VoIP server** | Register a line with Asterisk, FreePBX or any SIP server and call anything that server can reach, at home or away. If the server goes down, the boards can still call each other directly. Use it to call your AI audio agent on your home server. | One phone <br> Wi-Fi <br> SIP server |
+| **Home Assistant & Open Sound Control** | Every pickup, hang-up and dial code becomes an event, so a dial code can turn on a light and the phone can ring when your doorbell does. Over MQTT or a plain webhook. *Experimental.* | Wi-Fi and Home Assistant (or any MQTT broker) |
 | **Switch things** | Dial a code and a pin goes high for a few seconds or continuously: a relay, a buzzer, a lamp. | A relay <br> (on v4/v5: one line, no microSD) |
 | **Bluetooth calls** | Pair your mobile and the rotary phone becomes its handset: the bell rings for incoming calls, lift to answer, dial out on the rotary dial. | A BT401 Bluetooth board (about $3.50; [how to build it](docs/bt401.md)) |
 
@@ -80,7 +80,7 @@ Every network option runs on the board's own Wi-Fi, with nothing to add. Bluetoo
 - **Messages.** Record a message with **211** and download it from the browser.
   	- Optional per-line answering machine, each line with its own greeting, that also answers VoIP or local calls.
   	- Storage to internal flash or microSD card for hours of storage (on v6 with one or two lines; on v4 and v5, one-line boards only).
-- **Payphones.** Dial tone, ringing, dialing and calls work on a payphone like on any phone. With the coin board it counts coins and collects or returns them (working on one payphone so far). See [Payphones](docs/setup.md#10-payphones).
+- **Payphones.** Dial tone, ringing, dialing and calls work on a payphone like on any phone. Detects coin tones from old 3-slot payphones to require payment before dialtone, if desired. With the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) it counts coins and collects or returns them (working on one payphone so far). See [Payphones](docs/setup.md#10-payphones).
 - **Home automation.** Every pickup, hang-up, dial code and incoming ring can go to Home Assistant, or any system that takes a webhook or MQTT. Home Assistant can ring a phone or fire a pin output back. Experimental; see [Home Assistant](docs/home-assistant.md).
 - **Things on the pins.** A dial code can switch one of four spare pins (a relay, a buzzer, a lamp) for a set number of seconds, or toggle it.
 - **Day to day.** Quiet hours that silence the bell overnight. Remembers several Wi-Fi networks. An optional web password. Firmware updates from the browser. A one-button rescue mode for when it can't find its network. Board blink codes to indicate activity and errors.
@@ -177,7 +177,7 @@ Going further: [Troubleshooting](docs/troubleshooting.md) · [VoIP setup](docs/v
 | Sep 2026 | **v4** <br><img src="docs/pics/smd4_board.jpg" width="220" alt="Analog Redial v4 board"> | 2-layer, built around a cheaper 32-pin ESP32-C6-DevKitC-1, one or two phone lines, optional microSD. |
 | Oct 2026 | **v5** <br><img src="docs/pics/V5_board.jpg" width="220" alt="Analog Redial v5 board">| Working: takes a genuine or clone ESP32-C6 module, and adds the expansion header (used for the Bluetooth board). <br>**With a clone module, remove the clone's bottom-right 5V pin** (see [Get a board](docs/board.md)). |
 | Oct 2026 | **v5.1** | v5 with the clone-module 5V pin fixed (nothing to remove) and small silkscreen and fab-file updates. Released, not built: v6 followed it. |
-| Nov 2026 | **v6** <br><img src="docs/pics/build-v6/16-finished.jpg" width="220" alt="Analog Redial v6 board"> | **CURRENT VERSION. Built and working.** Two phone lines, payphone support (the coin board runs a real payphone) and extra I/O, with an I²C I/O expander driving the second line. And additional overvoltage protection for the DC jack. |
+| Nov 2026 | **v6** <br><img src="docs/pics/build-v6/16-finished.jpg" width="220" alt="Analog Redial v6 board"> | **CURRENT VERSION. Built and working.** Two phone lines, payphone support (the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) runs a real payphone) and extra I/O, with an I²C I/O expander driving the second line. And additional overvoltage protection for the DC jack. |
 
 ### Related projects
 
@@ -201,7 +201,7 @@ Other open-source projects that bring old phones back to life:
 | **Offline phone-to-phone** | ✅ | ❌ | ❌ | ❌ |
 | **Dial codes & actions** | ✅ | ❌ | ❌ | ❌ |
 | **Home automation** | ✅ | ❌ | ❌ | ❌ |
-| **Payphone coin support** | ✅ with the coin board (smart-phone coin relays) | ❌ | ❌ | ✅ +/-130 V |
+| **Payphone coin support** | ✅ with the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) (smart-phone coin relays) | ❌ | ❌ | ✅ +/-130 V |
 | **OTA firmware update** | ✅ | ✅ | ❌ | ❌ |
 | **Battery powered** | USB-C power bank | ✅ | ✅ | ❌ |
 | **Approx. cost** | **~$37** (+$15 BT) | **~$60** + SIM | **~$60** shield + gCore (~$80-100) | **~$50-80** est. |
@@ -212,7 +212,7 @@ Other open-source projects that bring old phones back to life:
 
 **weeBell** by [danjulio](https://github.com/danjulio) pairs a phone to your cellphone via Bluetooth (the phone becomes a handset). It uses the same ES8388 codec as Analog Redial, and the gCore it runs on brings a large display. The POTS shield is [available assembled on Tindie](https://www.tindie.com/products/30895/) for about $60, but it also needs a [gCore](https://www.tindie.com/products/29204) (ESP32 board with a 480 × 320 display, roughly $80-100) and an 18650 battery, so a complete build costs well over $140. weeBell replaces danjulio's earlier Teensy-based Blue Pot.
 
-**1dcoinctrl** by [hharte](https://github.com/hharte) is a coin-line controller for Western Electric 1D/2D "dumb" payphones. It generates +/-130 VDC for coin collect/refund and interfaces with Asterisk — the closest existing project to the Analog Redial payphone coin board. It requires a separate ATA and Asterisk server; it does not generate dial tone or ring voltage itself. Cost is estimated at $50-80 for a full 4-line build (PIC MCU, DC-DC converter, 7+ relays, PCB).
+**1dcoinctrl** by [hharte](https://github.com/hharte) is a coin-line controller for Western Electric 1D/2D "dumb" payphones. It generates +/-130 VDC for coin collect/refund and interfaces with Asterisk — the closest existing project to the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return). It requires a separate ATA and Asterisk server; it does not generate dial tone or ring voltage itself. Cost is estimated at $50-80 for a full 4-line build (PIC MCU, DC-DC converter, 7+ relays, PCB).
 
 ## License
 

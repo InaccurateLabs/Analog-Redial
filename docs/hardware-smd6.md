@@ -14,7 +14,7 @@ Build instructions: [Build a v6 board](build-v6.md).
 |--------|-----|
 | **U6, a TCA9534A I/O expander** (I²C 0x38) drives line 1's SLIC | Frees GPIO18-21 for the microSD card: two lines and microSD on one board, no J5 |
 | **J10, a 7-pin JST XH header** with the expander's four spare pins (P4-P7) | Extra I/O that works whatever the lines and card are set to (§6) |
-| **J11, a 5-pin JST XH I²C accessory header** | Add-on boards on the shared I²C bus, such as the Coin Return board (§7) |
+| **J11, a 5-pin JST XH I²C accessory header** | Add-on boards on the shared I²C bus, such as the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) (§7) |
 | **Clone-module footprint fixed** | A 30-pin clone needs no pin removed; only JP2/JP3 to set (§8) |
 | **D1 is an SS34 (3 A)** instead of v5's SS14 (1 A) | Headroom on the DC-jack input |
 | **U7, a WS3222D over-voltage switch**, plus D13 (SMAJ22A) on the DC-jack input | A wrong adapter (9 V, 12 V, up to about 22 V) cuts +5 V off instead of damaging the board |
@@ -59,7 +59,7 @@ One bus (SDA GPIO22, SCL GPIO23 as on v5), pulled up to 3.3 V by **R3** and **R4
 |---------|--------|-------|
 | 0x10 | ES8388 codec | on the board |
 | 0x38 | U6, line 1's expander | on the board |
-| 0x39, 0x48 | Coin Return board (TCA9534A, ADS1115) | on J11's cable |
+| 0x39, 0x48 | [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) (TCA9534A, ADS1115) | on J11's cable |
 
 An accessory on J11 must avoid 0x10 and 0x38. Keep the bus at 100 kHz: J11 can carry a cable of up to about 1 m.
 

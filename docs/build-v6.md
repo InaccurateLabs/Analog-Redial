@@ -2,7 +2,7 @@
 
 # Build a v6 board, step by step
 
-> **v6 is the current board.** It's built and working: both phone lines, the codec, Wi-Fi and the Coin Return board. The photos on this page are from a one-line v6 build. Have a v5 or v5.1 board? Use [Build a v5 board](build-v5.md).
+> **v6 is the current board.** It's built and working: both phone lines, the codec, Wi-Fi and the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return). The photos on this page are from a one-line v6 build. Have a v5 or v5.1 board? Use [Build a v5 board](build-v5.md).
 
 From a board that arrives from the fab with its surface-mount parts on (including U6, the line 1 I/O expander) to a board ready to flash. Every part you add is through-hole. It's the [v5 build](build-v5.md) with three differences: there's **no J5** (two lines and the microSD card work together, nothing to set), there are two **JST headers** to add (J10 and J11), and a clone module needs **no pin removed**. Board details: [v6 board reference](hardware-smd6.md).
 
@@ -14,7 +14,7 @@ From a board that arrives from the fab with its surface-mount parts on (includin
 |--------|---------|
 | **Lines** | one (line 0) or two: the second line needs U3, J8 and C17, with nothing else to set |
 | **Extra I/O (J10)** | fit it if you'll use the pin outputs |
-| **Accessory header (J11)** | fit it for the Coin Return board or another I²C add-on |
+| **Accessory header (J11)** | fit it for the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) or another I²C add-on |
 | **Module** | genuine ESP32-C6-DevKitC-1, 32 pins (recommended), or a 30-pin clone with JP2/JP3 moved (step 1) |
 
 ## 2. Tools
@@ -136,7 +136,7 @@ Place the DC jack in its holes and solder it from the back: chunky pins, so use 
 </table> The accessory headers go in now too, if you want them:
 
 - **J10**, 7 pins, extra I/O. The holes take either a standard 2.54 mm 1×7 pin header or a 2.5 mm JST XH header (B7B-XH-A): use whichever you like.
-- **J11**, 5 pins, the I²C accessory header for the Coin Return board or any other I²C board. Same choice: a standard 2.54 mm 1×5 pin header or a JST XH (S5B-XH-A right-angle on v6.1, B5B-XH-A vertical on the first five v6 boards).
+- **J11**, 5 pins, the I²C accessory header for the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) or any other I²C board. Same choice: a standard 2.54 mm 1×5 pin header or a JST XH (S5B-XH-A right-angle on v6.1, B5B-XH-A vertical on the first five v6 boards).
 
 ### Step 5: RJ12 jacks and 470 µF capacitors
 

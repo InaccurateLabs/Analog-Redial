@@ -217,7 +217,7 @@ The board works with a payphone just as with any other phone: it gives dial tone
 | A Western Electric 3-slot's own bell and gong, heard on the line | hears each coin and asks for coins before a call; can't collect or return them | **yes** (one Western Electric 233) |
 | No coin parts (coinless) | nothing: it is a normal phone | not needed |
 
-**A phone that says each coin's value as it drops** ("5 cents", "10 cents") has a smart board with an electronic coin validator, such as a Protel 7000. That board counts the coins and works the coin relay itself, so Analog Redial and the Coin Return board can't run them. To use the coin board, the smart board has to be removed or bypassed, and the keypad, hookswitch and handset then need a circuit of their own to reach Analog Redial (a conversion kit or a donor phone's board).
+**A phone that says each coin's value as it drops** ("5 cents", "10 cents") has a smart board with an electronic coin validator, such as a Protel 7000. That board counts the coins and works the coin relay itself, so Analog Redial and the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) can't run them. To use the coin board, the smart board has to be removed or bypassed, and the keypad, hookswitch and handset then need a circuit of their own to reach Analog Redial (a conversion kit or a donor phone's board).
 
 The card fills in the settings that phone needs and hides the cards that don't apply; "Show all settings" brings them back, and "Other, or not sure" sets nothing. [telesfor.org's payphone wiki](https://telesfor.org/payphones/doku.php?id=smart) helps to identify a phone. The settings themselves:
 
