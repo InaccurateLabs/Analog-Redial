@@ -1,7 +1,10 @@
 **Home** · [1 · Get a board](docs/board.md) · [2 · Parts & assembly](docs/bom.md) · [3 · Flash & test](docs/flashing.md) · [4 · Set up & use](docs/setup.md)
 
 <h1 align="center">
-  <img src="docs/assets/logo.svg" alt="Analog Redial" width="480">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo_dark.svg">
+    <img src="docs/assets/logo_light.svg" alt="Analog Redial" width="480">
+  </picture>
 </h1>
 
 <p align="center">
