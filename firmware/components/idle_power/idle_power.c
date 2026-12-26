@@ -8,6 +8,7 @@
 #include "wifi.h"
 #include "nvs_flash.h"
 #include "nvs.h"
+#include "storage.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -225,6 +226,21 @@ static bool all_lines_idle(int num_lines)
     return true;
 }
 
+static bool phones_idle(void) { return all_lines_idle(board_hw_config_get().num_lines); }
+
+/* Internal storage is tidied while the phones have been on the hook for a while (storage_tidy_poll()),
+ * whether or not low-power idle is on. */
+#define TIDY_CHECK_MS   5000
+#define TIDY_AFTER_MS   15000
+static void tidy_storage_when_idle(int64_t now)
+{
+    static int64_t s_last_us, s_busy_us;
+    if (now - s_last_us < TIDY_CHECK_MS * 1000LL) return;
+    s_last_us = now;
+    if (!phones_idle()) s_busy_us = now;
+    else if (now - s_busy_us >= TIDY_AFTER_MS * 1000LL) storage_tidy_poll(phones_idle);
+}
+
 /* Restores full power on every subsystem this component might have touched.
  * Called the instant anything stops being idle, whether that's a real
  * off-hook, the feature being disabled, or VoIP getting configured mid-sleep. */
@@ -257,6 +273,7 @@ static void idle_power_task(void *arg)
         int64_t now = esp_timer_get_time();
 
         audio_allow_pause(s_cfg.pause_audio && all_lines_idle(num_lines));
+        tidy_storage_when_idle(now);
 
         /* Web UI activity (or anything else that pings us) counts as "not
          * idle" for the idle clock even though telephony itself still says

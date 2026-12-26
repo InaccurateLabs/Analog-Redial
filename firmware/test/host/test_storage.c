@@ -45,6 +45,45 @@ static size_t grow(storage_writer_t *w, size_t want, esp_err_t *err)
     return n;
 }
 
+static int ok_calls;                       /* the phone is picked up after this many checks */
+static bool on_hook(void) { return ok_calls-- > 0; }
+
+static void test_tidy(void)
+{
+    storage_writer_t w;
+    reset();
+    shim_dirty = 2000000; shim_clean = 0;
+    ok_calls = 0;                                       /* phone in use: nothing starts */
+    storage_tidy_poll(on_hook);
+    assert(shim_gc_runs == 0);
+    ok_calls = 1000; shim_heap = 20000;                 /* short of memory: nothing starts */
+    storage_tidy_poll(on_hook);
+    assert(shim_gc_runs == 0);
+    shim_heap = 100000;
+    assert(storage_write_begin_local("a.wav", 100, &w) == ESP_OK);   /* a file is being written: not now */
+    storage_tidy_poll(on_hook);
+    assert(shim_gc_runs == 0);
+    assert(storage_write_end(&w) == ESP_OK);
+    ok_calls = 11;                                      /* picked up partway: stops there, carries on later */
+    storage_tidy_poll(on_hook);
+    assert(shim_gc_runs == 10 && !s_tidying);
+    ok_calls = 1000;
+    storage_tidy_poll(on_hook);
+    assert(shim_clean == TIDY_BYTES);
+    int runs = shim_gc_runs;
+    storage_tidy_poll(on_hook);                         /* nothing changed since: nothing to do */
+    assert(shim_gc_runs == runs);
+    shim_clean -= 100000 / 2048 * 2048;                 /* a recording used some of it */
+    assert(storage_write_begin_local("b.wav", 100, &w) == ESP_OK && storage_write_end(&w) == ESP_OK);
+    ok_calls = 1000;
+    storage_tidy_poll(on_hook);
+    assert(shim_clean == TIDY_BYTES);
+    shim_clean = 0; shim_dirty = 0;                     /* nothing left to clean: ends, and doesn't try again */
+    assert(storage_delete("b.wav") == ESP_OK);
+    storage_tidy_poll(on_hook);
+    assert(s_tidied_gen == s_generation);
+}
+
 int main(void)
 {
     storage_writer_t w, w2;
@@ -103,5 +142,7 @@ int main(void)
     size_t blen = 0;
     assert(storage_read("parts.wav", back, sizeof(back) - 1, &blen) == ESP_OK && blen == 7 && !strcmp(back, "abcdefg"));
 
+    test_tidy();
+    puts("storage tidy: all passed");
     return 0;
 }

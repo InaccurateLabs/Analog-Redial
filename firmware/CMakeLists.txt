@@ -53,3 +53,24 @@ endif()
 idf_build_set_property(COMPILE_OPTIONS "-Wno-error=format-truncation" APPEND)
 
 project(rotary_phone_gateway)
+
+# SPIFFS picks which block to clean by score: 5 points per deleted page (75 at
+# most) plus 50 for every erase since the block was last used. Its erase count is
+# one running number for the whole file system, so age always wins and it cleans
+# the oldest block even when that is full of live data: once everything has been
+# written once, a save takes 8-16x the writes (1-10 KB/s) and can fail as "full"
+# with megabytes still to reclaim. Weight 0 makes it pick the emptiest block.
+# ESP-IDF has no setting for this, so the build uses a copy of its header with
+# that one number changed. The format on flash is the same.
+set(SPIFFS_CFG_SRC "$ENV{IDF_PATH}/components/spiffs/include/spiffs_config.h")
+set(SPIFFS_CFG_DIR "${CMAKE_BINARY_DIR}/spiffs_config")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SPIFFS_CFG_SRC}")
+file(READ "${SPIFFS_CFG_SRC}" SPIFFS_CFG)
+string(REGEX REPLACE "(#define SPIFFS_GC_HEUR_W_ERASE_AGE +)\\(50\\)" "\\1(0)" SPIFFS_CFG_NEW "${SPIFFS_CFG}")
+if(SPIFFS_CFG_NEW STREQUAL SPIFFS_CFG)
+    message(FATAL_ERROR "SPIFFS_GC_HEUR_W_ERASE_AGE (50) not found in ${SPIFFS_CFG_SRC}: "
+        "ESP-IDF changed, see the comment above this check in CMakeLists.txt")
+endif()
+file(CONFIGURE OUTPUT "${SPIFFS_CFG_DIR}/spiffs_config.h" CONTENT "${SPIFFS_CFG_NEW}" @ONLY)
+idf_component_get_property(spiffs_lib spiffs COMPONENT_LIB)
+target_include_directories(${spiffs_lib} BEFORE PRIVATE "${SPIFFS_CFG_DIR}")

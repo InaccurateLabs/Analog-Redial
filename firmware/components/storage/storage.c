@@ -5,6 +5,8 @@
 #include "esp_spiffs.h"
 #include "esp_timer.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
+#include "esp_system.h"
 #include <sys/stat.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -325,6 +327,69 @@ esp_err_t storage_gc(size_t bytes)
     return esp_spiffs_gc("storage", bytes ? bytes : (total > used ? total - used : 0));
 }
 
+/* Clean space to keep ready: a minute of recording (8 KB/s). */
+#define TIDY_BYTES      (480 * 1024)
+#define TIDY_STEP       2048            /* a block or so at a time: each holds the file system for about 0.2 s */
+#define TIDY_STACK      3072            /* 1.8 KB used on a v4 (2026-12-26) */
+#define TIDY_MIN_HEAP   (32 * 1024)     /* not when memory is short */
+#define TIDY_NEVER      UINT32_MAX
+static uint32_t s_tidied_gen = TIDY_NEVER;   /* s_generation when it was last tidy; TIDY_NEVER: not since boot */
+static volatile bool s_tidying, s_tidy_stop;
+static bool (*s_tidy_ok)(void);
+
+static bool writing_now(void);
+
+/* True when it got to the end. A step asks for a little more clean space than the one before; SPIFFS answers
+ * at once while it already has that much, and otherwise cleans until it does. */
+static bool tidy_run(void)
+{
+    size_t total = 0, used = 0;
+    if (esp_spiffs_info("storage", &total, &used) != ESP_OK || total <= used) return true;
+    size_t room = total - used, slack = total / 20;
+    size_t want = room > slack ? room - slack : 0;    /* never its last 5 %: there's nothing left to gain by then */
+    if (want > TIDY_BYTES) want = TIDY_BYTES;
+    for (size_t n = TIDY_STEP; n <= want; n += TIDY_STEP) {
+        if (s_tidy_stop || writing_now() || !s_tidy_ok()) return false;
+        int64_t t0 = esp_timer_get_time();
+        if (esp_spiffs_gc("storage", n) != ESP_OK) return true;    /* as clean as it gets */
+        if (esp_timer_get_time() - t0 > 10000) vTaskDelay(pdMS_TO_TICKS(50));   /* it cleaned: let others in */
+    }
+    return true;
+}
+
+static void tidy_task(void *arg)
+{
+    (void)arg;
+    uint32_t gen = s_generation;
+    int64_t t0 = esp_timer_get_time();
+    if (tidy_run()) {
+        s_tidied_gen = gen;
+        s_write_kbs = 0;    /* measured afresh by the next big write */
+        int ms = (int)((esp_timer_get_time() - t0) / 1000);
+        if (ms > 500) ESP_LOGI(TAG, "tidied internal storage in %d.%d s", ms / 1000, ms % 1000 / 100);
+    }
+    s_tidying = false;
+    vTaskDelete(NULL);
+}
+
+/* A restart waits for the step in progress. */
+static void tidy_shutdown(void)
+{
+    s_tidy_stop = true;
+    for (int i = 0; s_tidying && i < 100; i++) vTaskDelay(pdMS_TO_TICKS(20));
+}
+
+void storage_tidy_poll(bool (*may_run)(void))
+{
+    if (s_tidying || s_tidy_stop || s_tidied_gen == s_generation || writing_now() || !may_run()) return;
+    if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < TIDY_MIN_HEAP) return;
+    static bool hooked;
+    if (!hooked) hooked = esp_register_shutdown_handler(tidy_shutdown) == ESP_OK;
+    s_tidy_ok = may_run;
+    s_tidying = true;
+    if (xTaskCreate(tidy_task, "tidy", TIDY_STACK, NULL, tskIDLE_PRIORITY + 1, NULL) != pdPASS) s_tidying = false;
+}
+
 size_t storage_free_bytes_internal(void)
 {
     size_t used = storage_used_bytes_internal();
@@ -399,6 +464,15 @@ static bool is_protected_asset(const char *name)
 #define OPEN_WRITERS 4
 static const char  *s_open_w[OPEN_WRITERS];
 static portMUX_TYPE s_open_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static bool writing_now(void)
+{
+    bool r = false;
+    portENTER_CRITICAL(&s_open_lock);
+    for (int i = 0; i < OPEN_WRITERS && !r; i++) r = s_open_w[i] != NULL;
+    portEXIT_CRITICAL(&s_open_lock);
+    return r;
+}
 
 static void open_add(const char *path)
 {
@@ -613,7 +687,7 @@ esp_err_t storage_write_end(storage_writer_t *w)
         if (w->more) s_pieces_us = w->us;
         else if (rc == 0 && w->bytes >= 64 * 1024 && w->us > 0) {
             s_write_kbs = (w->bytes / 1024.0f) / (w->us / 1e6f);
-            if (s_write_kbs < SLOW_WRITE_KBS) ESP_LOGW(TAG, "internal storage wrote %u KB at %.0f KB/s: slow (a reformat cures it)",
+            if (s_write_kbs < SLOW_WRITE_KBS) ESP_LOGW(TAG, "internal storage wrote %u KB at %.0f KB/s: slow (out of clean space; it is tidied while the phones are idle)",
                                                       (unsigned)(w->bytes / 1024), s_write_kbs);
         }
     }

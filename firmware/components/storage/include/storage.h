@@ -205,9 +205,13 @@ size_t   storage_free_bytes_internal(void);
  * in the middle of a write when it runs short of clean blocks, which can make a write 10 to 20 times
  * slower. This does that work now, up to `bytes` (0 = everything it can). Takes seconds. */
 esp_err_t storage_gc(size_t bytes);
+/* The same work in small steps while no phone is in use, so the next recording finds clean space. Call it
+ * now and then: when files have changed since the last tidy it starts a low-priority task that exits when done
+ * (its 3 KB of stack is used only meanwhile). It stops, and starts over on a later call, as soon as may_run()
+ * says no or a file is being written. */
+void storage_tidy_poll(bool (*may_run)(void));
 /* Speed of the last file of 64 KB or more written to internal storage, in KB/s (0 = none yet). Free: the
- * writes are timed as they happen. A SPIFFS that has seen much churn can write 10-20 times slower than a
- * fresh one (13 against 130-190 KB/s); a reformat (storage_format_internal) cures it. */
+ * writes are timed as they happen. Slow means it ran out of clean space (storage_tidy_poll() makes more). */
 float storage_write_kbs(void);
 
 /* Backup and restore of everything in internal storage, hidden state files included, as one stream: the web
