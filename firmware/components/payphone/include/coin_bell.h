@@ -54,6 +54,7 @@ typedef struct {
     uint8_t  hold;            /* windows left in which a gong isn't counted (after a bell) */
 } coin_bell_det_t;
 
+/* Also at each pickup: lifting the handset can jolt the gong, so quarters aren't heard for the first second. */
 void coin_bell_init(coin_bell_det_t *d, uint32_t sample_rate);
 
 /* Push mono PCM at the rate given to coin_bell_init(). Returns 0 most of the time,

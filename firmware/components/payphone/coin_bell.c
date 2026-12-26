@@ -32,6 +32,8 @@ static const int16_t HANN[COIN_BELL_WIN / 2 + 1] = {
 #define BELL_GAP     4    /* windows without it that end a ring */
 #define GONG_ON_MIN  5    /* a quarter's gong lasts 9 to 12; a dime brushing past it, 3 */
 #define GONG_GAP     7
+#define GONG_PEAK    (5 * 16)  /* its loudest window: quarters are 10 to 44, lifting the handset 2 or 3 */
+#define START_HOLD   45   /* 1 s from the start, i.e. the handset being lifted, without gongs */
 #define GONG_HOLD    22   /* 0.5 s: the bell's own click isn't a quarter */
 /* Windows after the strike. */
 #define STEP_FROM    10   /* a second strike is looked for from 220 ms ... */
@@ -45,6 +47,7 @@ void coin_bell_init(coin_bell_det_t *d, uint32_t sample_rate)
     memset(d, 0, sizeof(*d));
     d->dec = sample_rate > COIN_BELL_RATE ? sample_rate / COIN_BELL_RATE : 1;
     d->filled[1] = -COIN_BELL_HOP;
+    d->hold = START_HOLD;
 }
 
 static uint32_t isqrt64(uint64_t v)
@@ -139,7 +142,7 @@ static int end_window(coin_bell_det_t *d, int b)
         if (d->gong_on < 255) d->gong_on++;
         if (v[3] > d->gong_peak) d->gong_peak = v[3] > 65535 ? 65535 : (uint16_t)v[3];
     } else if (d->gong_on && ++d->gong_gap >= GONG_GAP) {
-        if (d->gong_on >= GONG_ON_MIN && !result) {
+        if (d->gong_on >= GONG_ON_MIN && d->gong_peak >= GONG_PEAK && !result) {
             result = 25;
             d->gong_heard = d->gong_on;
             d->gong_level = d->gong_peak;

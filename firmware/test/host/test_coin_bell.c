@@ -60,12 +60,15 @@ static void live(const int *lv, double gain)
 }
 
 /* Every coin heard, as a sum and a count. */
+static bool settle = true;
 static int run(int *count)
 {
     coin_bell_det_t d;
     coin_bell_init(&d, RATE);
     int sum = 0;
     *count = 0;
+    static const int16_t quiet[RATE / 10];
+    for (int i = 0; i < 11 && settle; i++) coin_bell_push(&d, quiet, RATE / 10);   /* past the pickup */
     for (int i = 0; i < RATE * SECS; i += 320) {
         int c = coin_bell_push(&d, buf + i, 320);
         if (c) { sum += c; ++*count; }
@@ -120,6 +123,14 @@ int main(int argc, char **argv)
     CHECK(n == 0, "a dime brushing the gong: %d coins, %d c", n, c);
     noise(5); add(1739, 40, 0.30, 0.2, 0.42); add(2347, 40, 0.30, 0.2, 0.42); add(642, 40, 0.30, 0.2, 0.42); c = run(&n);
     CHECK(n == 1 && c == 25, "quarter: %d coins, %d c", n, c);
+    noise(1); add(1739, 3, 0.30, 0.2, 0.42); add(2347, 3, 0.30, 0.2, 0.42); c = run(&n);
+    CHECK(n == 0, "a faint gong: %d coins, %d c", n, c);
+    settle = false;
+    noise(5); add(1739, 40, 0.30, 0.2, 0.42); add(2347, 40, 0.30, 0.2, 0.42); c = run(&n);
+    CHECK(n == 0, "a gong as the handset is lifted: %d coins, %d c", n, c);
+    noise(5); live(LIVE[15].lv, 1); c = run(&n);
+    CHECK(n == 1 && c == 10, "a dime right after lifting: %d coins, %d c", n, c);
+    settle = true;
     noise(5); add(1183.5, 300, 0.30, 0.03, 9); c = run(&n);
     CHECK(n == 0, "a knock: %d coins", n);
     noise(2000); c = run(&n);

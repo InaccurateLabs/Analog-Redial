@@ -217,6 +217,7 @@ typedef struct {
      * off-hook alert then; 0 = not armed). */
     union { coin_tone_det_t tone; coin_bell_det_t bell; } coin;   /* one at a time: coin_bells says which */
     bool                 coin_bells;
+    int64_t              coin_heard_us; /* when the coin detector last got audio */
     uint8_t              coin_ring_n;   /* windows of the last bell ring to log */
     int                  credit_cents;
     bool                 ring_pickup;      /* this pickup answered the timer/alarm bell: no coin prompt (payphone) */
@@ -414,7 +415,11 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
     if (!line_offhook(line) && !ag1170_is_offhook(line)) return;
     if (payphone_tones_on_line(line)) {
         bool bells = payphone_bells();
-        if (bells != s_line[line].coin_bells) {   /* the phone type was changed */
+        /* A gap longer than a dial pulse or a contact jolted by a coin: a new pickup. */
+        int64_t now = esp_timer_get_time();
+        bool lifted = now - s_line[line].coin_heard_us > 400000;
+        s_line[line].coin_heard_us = now;
+        if (bells != s_line[line].coin_bells || (bells && lifted)) {   /* or the phone type was changed */
             s_line[line].coin_bells = bells;
             if (bells) coin_bell_init(&s_line[line].coin.bell, audio_sample_rate());
             else coin_tone_init(&s_line[line].coin.tone, audio_sample_rate());
