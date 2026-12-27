@@ -189,7 +189,12 @@ static bool play_mp3(int line, storage_reader_t *rd, uint8_t *buf, size_t have,
  * about 25 KB, and finding the next one means searching the partition -- on a
  * full "storage" partition long enough to be heard, 1.6 s into a 16-bit clip
  * ("the number you ... dialed"). So a WAV is read by its own small task into
- * PREFETCH_BYTES of buffer while the player plays from it. */
+ * PREFETCH_BYTES of buffer while the player plays from it.
+ *
+ * Playing pieces of a voice pack (player_play_segments()) needs it most: every
+ * jump to another word is such a search, 100-250 ms on payphone and maxphone,
+ * heard as a gap before nearly every word of the weather report. The task makes
+ * the jumps too, while the word before is still playing. */
 #define PREFETCH_BYTES 6144
 #define PREFETCH_STACK 5120
 #define SLOW_READ_MS   60
@@ -202,7 +207,9 @@ static bool play_mp3(int line, storage_reader_t *rd, uint8_t *buf, size_t have,
 
 typedef struct {
     storage_reader_t    *rd;
-    size_t               remaining;
+    const player_seg_t  *segs;         /* the pieces to read, back to back into sb */
+    size_t               nsegs;
+    uint32_t             data_offset, data_bytes;   /* the WAV's audio in the file */
     StreamBufferHandle_t sb;
     volatile bool       *stop;
     volatile bool        eof;
@@ -210,21 +217,37 @@ typedef struct {
     int                  line;
 } prefetch_t;
 
+/* Bytes piece `s` really has: 0 if it starts past the end. The reader and the player must agree on this. */
+static size_t seg_bytes(const player_seg_t *s, uint32_t data_bytes)
+{
+    if (s->off >= data_bytes) return 0;
+    return s->len < data_bytes - s->off ? s->len : data_bytes - s->off;
+}
+
 static void prefetch_task(void *arg)
 {
     prefetch_t *pf = arg;
     uint8_t tmp[512];
-    size_t at = 0;
-    while (pf->remaining > 0 && !*pf->stop) {
-        size_t want = pf->remaining < sizeof(tmp) ? pf->remaining : sizeof(tmp);
+    size_t at = 0, si = 0, remaining = 0;
+    bool jump = false;
+    while (!*pf->stop) {
+        if (remaining == 0) {
+            if (si == pf->nsegs) break;
+            remaining = seg_bytes(&pf->segs[si++], pf->data_bytes);
+            jump = true;
+            continue;
+        }
+        size_t want = remaining < sizeof(tmp) ? remaining : sizeof(tmp);
         int64_t t0 = esp_timer_get_time();
+        if (jump && storage_read_seek(pf->rd, pf->data_offset + pf->segs[si - 1].off) != ESP_OK) break;
+        jump = false;
         size_t got = storage_read_chunk(pf->rd, tmp, want);
         int64_t ms = (esp_timer_get_time() - t0) / 1000;
         if (ms >= SLOW_READ_MS)
             ESP_LOGI(TAG, "line %d: storage read took %lld ms at %u bytes into the audio (read ahead covers it)",
                      pf->line, (long long)ms, (unsigned)at);
         if (got == 0) break;
-        pf->remaining -= got;
+        remaining -= got;
         at += got;
         for (size_t sent = 0; sent < got && !*pf->stop; )
             sent += xStreamBufferSend(pf->sb, tmp + sent, got - sent, pdMS_TO_TICKS(50));
@@ -359,10 +382,13 @@ static void play_task(void *arg)
             free(resampled);
             goto out;
         }
-        /* Read ahead for a whole clip (segment playback is short and seeks around: it reads directly). */
-        prefetch_t pf = { .rd = &rd, .remaining = wav.data_bytes, .stop = &s_line[line].stop_requested, .line = line };
+        player_seg_t whole = { 0, wav.data_bytes, 0 };
+        const player_seg_t *segs = a->segs ? a->segs : &whole;
+        size_t nsegs = a->segs ? a->nsegs : 1;
+        prefetch_t pf = { .rd = &rd, .segs = segs, .nsegs = nsegs, .data_offset = wav.data_offset,
+                          .data_bytes = wav.data_bytes, .stop = &s_line[line].stop_requested, .line = line };
         bool prefetching = false;
-        if (!a->segs) {
+        {
             pf.sb = xStreamBufferCreate(PREFETCH_BYTES, 1);
             pf.done = xSemaphoreCreateBinary();
             prefetching = pf.sb && pf.done &&
@@ -383,14 +409,10 @@ static void play_task(void *arg)
         uint32_t gaps = audio_ext_underruns(line);
         size_t played = 0;   /* data bytes handed to the line, for where a gap happened */
         uint32_t bytes_per_s = wav.sample_rate * (ulaw ? 1 : 2);
-        player_seg_t whole = { 0, wav.data_bytes, 0 };
-        const player_seg_t *segs = a->segs ? a->segs : &whole;
-        size_t nsegs = a->segs ? a->nsegs : 1;
         for (size_t si = 0; si < nsegs && !s_line[line].stop_requested; si++) {
-            if (segs[si].off >= wav.data_bytes) continue;
-            if (a->segs && storage_read_seek(&rd, wav.data_offset + segs[si].off) != ESP_OK) break;
-            size_t remaining = segs[si].len;
-            if (remaining > wav.data_bytes - segs[si].off) remaining = wav.data_bytes - segs[si].off;
+            size_t remaining = seg_bytes(&segs[si], wav.data_bytes);
+            if (remaining == 0) continue;
+            if (a->segs && !prefetching && storage_read_seek(&rd, wav.data_offset + segs[si].off) != ESP_OK) break;
             while (remaining > 0 && !s_line[line].stop_requested) {
                 /* u-law: read bytes into the top half, expand to 16-bit in place
                  * (writing sample i never reaches a byte not yet read). */
