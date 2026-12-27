@@ -64,6 +64,12 @@ You can do a lot with VoIP adapters and an Asterisk server, but this system can 
 
 Every network option runs on the board's own Wi-Fi, with nothing to add. Bluetooth is the only one that needs an extra board. The diagram is for the v6 board, where a second line, microSD and four spare pins all work at once. On v4 and v5 the J5 jumpers pick one of the three: [the v4 / v5 version](docs/assets/setup-overview-v5-top-web.png).
 
+### Optional extension board(s)
+
+- bluetooth board (works now)
+- Ethernet adapter ("soon")
+- Battery & charging board (TBD)
+
 ### The finer print
 
 - **Dialing.** Rotary pulse and touch-tone, on either line. Dial codes can be up to 10 digits (spaces, dashes and parentheses are ignored). Add your own codes and audio clips from the browser and give any built-in code a different number.
