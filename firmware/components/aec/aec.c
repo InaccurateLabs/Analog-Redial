@@ -526,6 +526,27 @@ void mem_job_end(void)
 
 bool mem_job_active(void) { return s_jobs > 0; }
 
+#define TLS_ROOMY_FREE (52 * 1024)   /* a TLS handshake's 45 KB and some to spare */
+#define TLS_WAIT_MS    3000
+static TaskHandle_t volatile s_page_task;   /* the task sending a web page, NULL = none */
+static _Atomic int s_tls_up;
+
+void mem_page_busy(bool busy) { s_page_task = busy ? xTaskGetCurrentTaskHandle() : NULL; }
+
+void mem_tls_begin(void)
+{
+    for (int t = 0; t < TLS_WAIT_MS && esp_get_free_heap_size() < TLS_ROOMY_FREE; t += 20) {
+        TaskHandle_t p = s_page_task;
+        if (!p || p == xTaskGetCurrentTaskHandle()) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    atomic_fetch_add(&s_tls_up, 1);
+}
+
+void mem_tls_end(void) { atomic_fetch_sub(&s_tls_up, 1); }
+
+bool mem_tls_in_the_way(void) { return atomic_load(&s_tls_up) > 0 && esp_get_free_heap_size() < TLS_ROOMY_FREE; }
+
 static _Atomic(SemaphoreHandle_t) s_net_mu;
 
 static volatile bool       s_hold;

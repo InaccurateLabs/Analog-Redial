@@ -124,6 +124,15 @@ void     mem_job_end(void);
 bool     mem_job_active(void);
 uint32_t mem_low_point(void);
 
+/* A web page being sent and a TLS connection each take 35-45 KB for a moment; a two-line board has about 65 KB free, so
+ * both at once left 1.5-6 KB (electrical, 2026-12-26). While memory is short they take turns: a connection waits up to
+ * 3 s for the page being sent, and a page waits before it starts while a connection is up (webui.c). Bracket every
+ * connection, one by one, not the whole job: a speech job makes a dozen with pauses between. */
+void mem_tls_begin(void);
+void mem_tls_end(void);
+bool mem_tls_in_the_way(void);     /* for the page: a connection is up and memory is short */
+void mem_page_busy(bool busy);     /* the calling task starts / has finished sending a page */
+
 /* One secure (TLS) job at a time: two handshakes at once need about 90 KB, and the first to finish
  * would start the web server again (webui_resume) in the middle of the other's. Take it before
  * pausing the web server or measuring memory. Nestable within a task; end it in the same task.

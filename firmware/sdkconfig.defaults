@@ -143,3 +143,7 @@ CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=2816
 # Call audio arrives in bursts after a Wi-Fi stall (200+ ms is common): a
 # 6-packet queue (120 ms) overflowed and lost the rest. 16 packets = 320 ms.
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=16
+
+# A closed web connection stays in memory (about 300 bytes) for twice this long. 60 s was the
+# default: opening a few settings pages held 6 KB for two minutes. 10 s is plenty at home.
+CONFIG_LWIP_TCP_MSL=5000

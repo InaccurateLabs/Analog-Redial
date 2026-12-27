@@ -39,3 +39,17 @@ Buffers for a feature that's usually off (diagnostics, streams, logs) are alloca
 ## Watching memory on a running board
 
 `GET /api/tasks` has `heap_lows`: the lowest free RAM of each of the last 24 hours, with the largest block and the last log line before it. SIP keep-alives and registration refreshes are at debug level, so the 8 KB log reaches back hours instead of ten minutes. It costs 1.4 KB of static RAM; lower `HEAP_LOW_HOURS` in `logbuf.h` to save it.
+
+## Short dips: what they were (measured 2026-12-26 on electrical, two lines)
+
+Idle, electrical has about 66 KB free. The dips to 1.5-10 KB lasted a fraction of a second. A diagnostic build with `CONFIG_HEAP_USE_HOOKS` listed who held memory at each new low:
+
+| Cause | Took | Now |
+|---|---|---|
+| `/api/status`, asked for every second or two by each open page: a cJSON tree of small pieces, then a print buffer that doubles | about 16 KB for a 2.2 KB answer | written straight into one buffer, about 3 KB |
+| A settings page and a TLS connection (speech, check-in) at the same moment | 35-45 KB each | they take turns while memory is short: `mem_tls_begin()` in `aec.h`, `page_wait_for_memory()` in `webui.c` |
+| Closed web connections kept for two minutes | about 300 bytes each | 10 s (`CONFIG_LWIP_TCP_MSL=5000`) |
+
+Lowest free memory, before and after: recording a 211 message with a status page open 9.6 -> 24.9 KB; fourteen settings tabs in a row 24.8 -> 36.9 KB; settings tabs opened nonstop during a speech download 6.1 -> 8.4-11.2 KB (the page can take several seconds then).
+
+Still to try: the other cJSON answers in `webui.c`, which are asked for less often.

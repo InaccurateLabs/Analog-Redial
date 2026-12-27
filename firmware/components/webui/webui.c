@@ -208,6 +208,8 @@ typedef struct {
     size_t       sent;
     bool         failed;  /* the client went away: keep rendering, send nothing */
     int64_t      t0_us, first_us;  /* started / first data handed to the network, for slow-page log */
+    uint32_t     waited_ms;        /* spent in page_wait_for_memory() */
+    uint32_t     low;              /* least free RAM seen while sending */
 } page_stream_t;
 
 static page_stream_t *s_ps;
@@ -222,9 +224,28 @@ volatile uint32_t g_webui_progress;
 static volatile int64_t s_long_job_until_us;
 #define LONG_JOB_MAX_US (10 * 60 * 1000000LL)
 
+/* Short of memory: wait for what's already sent to leave (its copies in TCP and Wi-Fi are freed as the browser
+ * confirms them) before adding more. Before a page starts, also let a TLS connection finish (aec.h). Bounded per page,
+ * so a page that can't be helped is still sent. */
+#define PAGE_LOW_FREE    (24 * 1024)
+#define PAGE_WAIT_MAX_MS 6000
+
+static void page_wait_for_memory(bool starting)
+{
+    for (;;) {
+        uint32_t f = esp_get_free_heap_size();
+        if (f < s_ps->low) s_ps->low = f;
+        if ((f >= PAGE_LOW_FREE && !(starting && mem_tls_in_the_way())) || s_ps->waited_ms >= PAGE_WAIT_MAX_MS) return;
+        vTaskDelay(pdMS_TO_TICKS(20));
+        s_ps->waited_ms += 20;
+        g_webui_progress++;
+    }
+}
+
 static void page_stream_send(const char *data, size_t len)
 {
     if (s_ps->failed || len == 0) return;
+    page_wait_for_memory(false);
     if (!s_ps->first_us) s_ps->first_us = esp_timer_get_time();
     if (httpd_resp_send_chunk(s_ps->req, data, len) != ESP_OK) { s_ps->failed = true; wifi_link_send_failed(); }
     else { s_ps->sent += len; g_webui_progress++; }
@@ -244,7 +265,11 @@ static void page_stream_begin(page_stream_t *ps, httpd_req_t *req, char *buf)
     ps->req = req;
     ps->buf = buf;
     ps->t0_us = esp_timer_get_time();
+    ps->low = UINT32_MAX;
     s_ps = ps;
+    page_wait_for_memory(true);   /* before the builders ask for their own buffers; before mem_page_busy(), or the
+                                   * connection and the page would wait for each other */
+    mem_page_busy(true);
 }
 
 static esp_err_t page_stream_end(page_stream_t *ps)
@@ -256,10 +281,12 @@ static esp_err_t page_stream_end(page_stream_t *ps)
     if (total_ms > 300) {
         /* A page that takes this long also holds the CPU for that long: say so. */
         ESP_LOGI(TAG, "slow page %s: first data after %lld ms, last chunk handed over after %lld ms, "
-                      "finished after %lld ms (%u bytes)", ps->req->uri,
+                      "finished after %lld ms (%u bytes; %u KB free at the lowest, waited %u ms for memory)", ps->req->uri,
                  (long long)((ps->first_us ? ps->first_us - ps->t0_us : 0) / 1000),
-                 (long long)((t_render - ps->t0_us) / 1000), (long long)total_ms, (unsigned)ps->sent);
+                 (long long)((t_render - ps->t0_us) / 1000), (long long)total_ms, (unsigned)ps->sent,
+                 (unsigned)(ps->low / 1024), (unsigned)ps->waited_ms);
     }
+    mem_page_busy(false);
     s_ps = NULL;
     return ps->failed ? ESP_FAIL : ESP_OK;
 }
@@ -541,9 +568,62 @@ static int append_activity_panel(char *buf, size_t cap, int off)
     return off;
 }
 
-static cJSON *build_status_json(void)
+/* A JSON answer written straight into one growing buffer. /api/status is asked for every second or two by every open
+ * page: as a cJSON tree it was some 250 small allocations, about 14 KB for a 2.2 KB answer. */
+typedef struct { char *b; size_t len, cap; bool first, oom; } jw_t;
+
+static void jw_raw(jw_t *j, const char *t, size_t n)
 {
-    cJSON *root = cJSON_CreateObject();
+    if (j->oom) return;
+    if (j->len + n + 1 > j->cap) {
+        size_t cap = j->len + n + 1 + 1024;
+        char *b = realloc(j->b, cap);
+        if (!b) { j->oom = true; return; }
+        j->b = b;
+        j->cap = cap;
+    }
+    memcpy(j->b + j->len, t, n);
+    j->len += n;
+    j->b[j->len] = '\0';
+}
+
+static void jw_text(jw_t *j, const char *t)
+{
+    jw_raw(j, "\"", 1);
+    for (const char *c = t ? t : ""; *c; c++) {
+        char e[8];
+        if (*c == '"' || *c == '\\') { e[0] = '\\'; e[1] = *c; jw_raw(j, e, 2); }
+        else if ((unsigned char)*c < 0x20) jw_raw(j, e, (size_t)snprintf(e, sizeof(e), "\\u%04x", (unsigned char)*c));
+        else jw_raw(j, c, 1);
+    }
+    jw_raw(j, "\"", 1);
+}
+
+/* The comma and "key": in front of a value; key NULL = an array's item. */
+static void jw_key(jw_t *j, const char *key)
+{
+    if (!j->first) jw_raw(j, ",", 1);
+    j->first = false;
+    if (key) { jw_text(j, key); jw_raw(j, ":", 1); }
+}
+
+static void jw_open(jw_t *j, const char *key, char c) { jw_key(j, key); jw_raw(j, &c, 1); j->first = true; }
+static void jw_close(jw_t *j, char c) { jw_raw(j, &c, 1); j->first = false; }
+static void jw_str(jw_t *j, const char *key, const char *v) { jw_key(j, key); jw_text(j, v); }
+static void jw_bool(jw_t *j, const char *key, bool v) { jw_key(j, key); jw_raw(j, v ? "true" : "false", v ? 4 : 5); }
+static void jw_num(jw_t *j, const char *key, double v)
+{
+    char t[32];
+    int n = v == (double)(int64_t)v ? snprintf(t, sizeof(t), "%lld", (long long)v) : snprintf(t, sizeof(t), "%.3f", v);
+    jw_key(j, key);
+    jw_raw(j, t, (size_t)n);
+}
+
+/* The answer, for the caller to free; NULL when out of memory. */
+static char *build_status_json(void)
+{
+    jw_t w = { .first = true }, *j = &w;
+    jw_open(j, NULL, '{');
     char ip[16];
     wifi_get_ip_str(ip, sizeof(ip));
     int num_lines = board_hw_config_get().num_lines;
@@ -554,84 +634,84 @@ static cJSON *build_status_json(void)
     wifi_live_name(name, sizeof(name));
     board_hardware_str(hw, sizeof(hw));
     board_serial_str(serial, sizeof(serial));
-    cJSON_AddStringToObject(root, "board_name", name);
-    cJSON_AddStringToObject(root, "hardware", hw);
-    cJSON_AddStringToObject(root, "serial", serial);
-    cJSON_AddStringToObject(root, "fw_version", esp_app_get_description()->version);
-    cJSON_AddStringToObject(root, "board_image", BOARD_IMAGE_ID); /* "smd4/16MB": which firmware file fits this board */
+    jw_str(j, "board_name", name);
+    jw_str(j, "hardware", hw);
+    jw_str(j, "serial", serial);
+    jw_str(j, "fw_version", esp_app_get_description()->version);
+    jw_str(j, "board_image", BOARD_IMAGE_ID); /* "smd4/16MB": which firmware file fits this board */
 
-    cJSON_AddBoolToObject(root, "wifi_connected", wifi_is_connected());
-    cJSON_AddStringToObject(root, "wifi_ssid", wifi_get_ssid());
-    cJSON_AddStringToObject(root, "wifi_ip", ip);
-    cJSON_AddNumberToObject(root, "wifi_rssi", wifi_rssi());
-    cJSON_AddNumberToObject(root, "uptime_s", (double)(esp_timer_get_time() / 1000000));
-    cJSON_AddNumberToObject(root, "reset_reason", (double)esp_reset_reason()); /* esp_reset_reason_t */
+    jw_bool(j, "wifi_connected", wifi_is_connected());
+    jw_str(j, "wifi_ssid", wifi_get_ssid());
+    jw_str(j, "wifi_ip", ip);
+    jw_num(j, "wifi_rssi", wifi_rssi());
+    jw_num(j, "uptime_s", (double)(esp_timer_get_time() / 1000000));
+    jw_num(j, "reset_reason", (double)esp_reset_reason()); /* esp_reset_reason_t */
     {
         board_restart_stats_t rs;
         board_restart_stats_get(&rs);
-        cJSON_AddNumberToObject(root, "restarts_brownout", (double)rs.brownouts);
-        cJSON_AddBoolToObject(root, "power_warning", rs.power_warning);
-        cJSON_AddBoolToObject(root, "jitter_buffer_suggested", rtp_jitter_buffer_suggested());
+        jw_num(j, "restarts_brownout", (double)rs.brownouts);
+        jw_bool(j, "power_warning", rs.power_warning);
+        jw_bool(j, "jitter_buffer_suggested", rtp_jitter_buffer_suggested());
     }
-    cJSON_AddNumberToObject(root, "heap_free", (double)esp_get_free_heap_size());
-    cJSON_AddNumberToObject(root, "heap_min_free", (double)esp_get_minimum_free_heap_size());
-    cJSON_AddNumberToObject(root, "heap_largest_block",
+    jw_num(j, "heap_free", (double)esp_get_free_heap_size());
+    jw_num(j, "heap_min_free", (double)esp_get_minimum_free_heap_size());
+    jw_num(j, "heap_largest_block",
                             (double)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-    cJSON_AddBoolToObject(root, "memory_low", webui_memory_low());
-    cJSON_AddNumberToObject(root, "storage_used", (double)storage_used_bytes());
-    cJSON_AddNumberToObject(root, "storage_write_kbs", (double)(int)storage_write_kbs());   /* 0 = no big write yet */
-    cJSON_AddBoolToObject(root, "storage_slow", storage_writes_slow());
-    cJSON_AddNumberToObject(root, "storage_cap", (double)storage_cap_bytes());
-    cJSON_AddBoolToObject(root, "storage_on_sd", storage_using_sd());
+    jw_bool(j, "memory_low", webui_memory_low());
+    jw_num(j, "storage_used", (double)storage_used_bytes());
+    jw_num(j, "storage_write_kbs", (double)(int)storage_write_kbs());   /* 0 = no big write yet */
+    jw_bool(j, "storage_slow", storage_writes_slow());
+    jw_num(j, "storage_cap", (double)storage_cap_bytes());
+    jw_bool(j, "storage_on_sd", storage_using_sd());
 
     /* Diagnostics / DVT-harness introspection. */
-    cJSON_AddStringToObject(root, "log_level", logctl_level_name(logctl_get_level()));
-    cJSON_AddBoolToObject(root, "test_mode", telephony_test_enabled());
-    cJSON_AddBoolToObject(root, "test_loopback", audio_test_loopback());
+    jw_str(j, "log_level", logctl_level_name(logctl_get_level()));
+    jw_bool(j, "test_mode", telephony_test_enabled());
+    jw_bool(j, "test_loopback", audio_test_loopback());
     /* No passwords here -- server/user only, so a test harness can snapshot
      * the persisted VoIP config before poking it and restore it after. */
-    cJSON_AddStringToObject(root, "voip_server", voip_server());
-    cJSON_AddStringToObject(root, "voip_prov_hello", voip_prov_hello_status());
-    cJSON_AddBoolToObject(root, "voip_server_found", voip_server_found());
-    cJSON_AddStringToObject(root, "voip_user0", voip_user(0));
+    jw_str(j, "voip_server", voip_server());
+    jw_str(j, "voip_prov_hello", voip_prov_hello_status());
+    jw_bool(j, "voip_server_found", voip_server_found());
+    jw_str(j, "voip_user0", voip_user(0));
     if (num_lines > 1) {
-        cJSON_AddStringToObject(root, "voip_user1", voip_user(1));
+        jw_str(j, "voip_user1", voip_user(1));
     }
 
     bt_companion_status_t bt_st = bt_companion_get_status();
-    cJSON_AddBoolToObject(root, "bt_enabled", bt_st.enabled);
-    cJSON_AddBoolToObject(root, "bt_link_up", bt_st.link_up);
-    cJSON_AddBoolToObject(root, "bt_connected", bt_st.bt_connected);
-    cJSON_AddBoolToObject(root, "bt_asleep", bt_st.asleep);
-    cJSON_AddStringToObject(root, "bt_paired_name", bt_st.paired_name);
-    cJSON_AddStringToObject(root, "bt_addr", bt_st.bd_addr);
+    jw_bool(j, "bt_enabled", bt_st.enabled);
+    jw_bool(j, "bt_link_up", bt_st.link_up);
+    jw_bool(j, "bt_connected", bt_st.bt_connected);
+    jw_bool(j, "bt_asleep", bt_st.asleep);
+    jw_str(j, "bt_paired_name", bt_st.paired_name);
+    jw_str(j, "bt_addr", bt_st.bd_addr);
     {
         bt_companion_detect_t d = bt_companion_detect_result();
-        cJSON_AddStringToObject(root, "bt_detected",
+        jw_str(j, "bt_detected",
                                 !d.ran ? "unchecked" : d.found == BOARD_BT_BM64 ? "bm64"
                                 : d.found == BOARD_BT_BT401 ? "bt401" : "none");
-        cJSON_AddBoolToObject(root, "bt_module_autoset", d.changed);
+        jw_bool(j, "bt_module_autoset", d.changed);
     }
     {
         board_bt_module_t m = bt_companion_module();
-        cJSON_AddStringToObject(root, "bt_module",
+        jw_str(j, "bt_module",
                                 m == BOARD_BT_BM64 ? "bm64" : m == BOARD_BT_BT401 ? "bt401" : "none");
     }
 
     {
         char wh[WEBHOOK_URL_MAX];
         webhook_url_get(wh, sizeof(wh));
-        cJSON_AddBoolToObject(root, "webhook_on", wh[0] != '\0');
-        cJSON_AddNumberToObject(root, "webhook_last_status", webhook_last_status());
+        jw_bool(j, "webhook_on", wh[0] != '\0');
+        jw_num(j, "webhook_last_status", webhook_last_status());
         mqtt_ha_state_t ms = mqtt_ha_state();
-        cJSON_AddStringToObject(root, "mqtt",
+        jw_str(j, "mqtt",
                                 ms == MQTT_HA_CONNECTED ? "connected" : ms == MQTT_HA_CONNECTING ? "connecting" : "off");
-        cJSON_AddNumberToObject(root, "mqtt_heap_cost", mqtt_ha_heap_cost());
-        cJSON_AddNumberToObject(root, "new_messages", telephony_new_messages());
+        jw_num(j, "mqtt_heap_cost", mqtt_ha_heap_cost());
+        jw_num(j, "new_messages", telephony_new_messages());
         {
             static const char *const cs[] = { "idle", "armed", "recording", "saving" };
-            cJSON_AddStringToObject(root, "callcap", cs[callcap_state() & 3]);
-            cJSON_AddStringToObject(root, "callcap_last", callcap_last_name());
+            jw_str(j, "callcap", cs[callcap_state() & 3]);
+            jw_str(j, "callcap_last", callcap_last_name());
         }
     }
 
@@ -640,69 +720,74 @@ static cJSON *build_status_json(void)
          * since the last read (this one resets it). See audio_timing(). */
         audio_timing_t at;
         audio_timing(&at);
-        cJSON *jt = cJSON_AddObjectToObject(root, "audio");
-        cJSON_AddNumberToObject(jt, "earpiece_lost_ms", at.earpiece_lost_ms);
-        cJSON_AddNumberToObject(jt, "mic_lost_ms", at.mic_lost_ms);
-        cJSON_AddNumberToObject(jt, "uncancelled_ms", at.uncancelled_ms);
-        cJSON_AddNumberToObject(jt, "work_max_us", at.work_max_us);
+        jw_open(j, "audio", '{');
+        jw_num(j, "earpiece_lost_ms", at.earpiece_lost_ms);
+        jw_num(j, "mic_lost_ms", at.mic_lost_ms);
+        jw_num(j, "uncancelled_ms", at.uncancelled_ms);
+        jw_num(j, "work_max_us", at.work_max_us);
+        jw_close(j, '}');
     }
-    cJSON *lines = cJSON_AddArrayToObject(root, "lines");
+    jw_open(j, "lines", '[');
     for (int l = 0; l < num_lines; l++) {
-        cJSON *jl = cJSON_CreateObject();
-        cJSON_AddNumberToObject(jl, "line", l);
-        cJSON_AddStringToObject(jl, "state", telephony_state_name(telephony_state(l)));
-        cJSON_AddStringToObject(jl, "last_number", telephony_last_number(l));
-        /* No escaping here (unlike the HTML page): cJSON handles JSON string
-         * quoting itself, and consumers of this API get the raw value. */
-        cJSON_AddStringToObject(jl, "caller_name", telephony_caller_name(l));
-        cJSON_AddStringToObject(jl, "caller_number", telephony_caller_number(l));
-        cJSON_AddNumberToObject(jl, "rx_level", audio_rx_level(l));
+        jw_open(j, NULL, '{');
+        jw_num(j, "line", l);
+        jw_str(j, "state", telephony_state_name(telephony_state(l)));
+        jw_str(j, "last_number", telephony_last_number(l));
+        /* No escaping here (unlike the HTML page): jw_text() does the JSON
+         * quoting, and consumers of this API get the raw value. */
+        jw_str(j, "caller_name", telephony_caller_name(l));
+        jw_str(j, "caller_number", telephony_caller_number(l));
+        jw_num(j, "rx_level", audio_rx_level(l));
         {
             rtp_stats_t rs;
             rtp_stats_get(l, &rs);
-            cJSON *jr = cJSON_AddObjectToObject(jl, "rtp");
-            cJSON_AddBoolToObject(jr, "active", rs.active);
-            cJSON_AddNumberToObject(jr, "duration_s", rs.duration_s);
-            cJSON_AddNumberToObject(jr, "rx_pkts", rs.rx_pkts);
-            cJSON_AddNumberToObject(jr, "rx_lost", rs.rx_lost);
-            cJSON_AddNumberToObject(jr, "rx_late", rs.rx_late);
-            cJSON_AddNumberToObject(jr, "rx_gaps60", rs.rx_gaps60);
-            cJSON_AddNumberToObject(jr, "rx_max_gap_ms", rs.rx_max_gap_ms);
-            cJSON_AddNumberToObject(jr, "jitter_ms", rs.jitter_us / 1000.0);
-            cJSON_AddNumberToObject(jr, "dl_drops", rs.dl_drops);
-            cJSON_AddNumberToObject(jr, "playout_delay_ms", rs.jb_delay_ms);
-            cJSON_AddNumberToObject(jr, "playout_max_delay_ms", rs.jb_max_delay_ms);
-            cJSON_AddNumberToObject(jr, "concealed_ms", rs.concealed_ms);
-            cJSON_AddNumberToObject(jr, "playout_dropped", rs.jb_dropped);
-            cJSON_AddNumberToObject(jr, "too_late", rs.too_late);
-            cJSON_AddNumberToObject(jr, "tx_pkts", rs.tx_pkts);
-            cJSON_AddNumberToObject(jr, "tx_underruns", rs.tx_underruns);
-            cJSON_AddNumberToObject(jr, "tx_send_fail", rs.tx_send_fail);
-            cJSON_AddNumberToObject(jr, "rssi_start", rs.rssi_start);
-            cJSON_AddNumberToObject(jr, "rssi_end", rs.rssi_end);
-            cJSON_AddBoolToObject(jr, "jb_on", rs.jb_on);
+            jw_open(j, "rtp", '{');
+            jw_bool(j, "active", rs.active);
+            jw_num(j, "duration_s", rs.duration_s);
+            jw_num(j, "rx_pkts", rs.rx_pkts);
+            jw_num(j, "rx_lost", rs.rx_lost);
+            jw_num(j, "rx_late", rs.rx_late);
+            jw_num(j, "rx_gaps60", rs.rx_gaps60);
+            jw_num(j, "rx_max_gap_ms", rs.rx_max_gap_ms);
+            jw_num(j, "jitter_ms", rs.jitter_us / 1000.0);
+            jw_num(j, "dl_drops", rs.dl_drops);
+            jw_num(j, "playout_delay_ms", rs.jb_delay_ms);
+            jw_num(j, "playout_max_delay_ms", rs.jb_max_delay_ms);
+            jw_num(j, "concealed_ms", rs.concealed_ms);
+            jw_num(j, "playout_dropped", rs.jb_dropped);
+            jw_num(j, "too_late", rs.too_late);
+            jw_num(j, "tx_pkts", rs.tx_pkts);
+            jw_num(j, "tx_underruns", rs.tx_underruns);
+            jw_num(j, "tx_send_fail", rs.tx_send_fail);
+            jw_num(j, "rssi_start", rs.rssi_start);
+            jw_num(j, "rssi_end", rs.rssi_end);
+            jw_bool(j, "jb_on", rs.jb_on);
+            jw_close(j, '}');
         }
         if (aec_is_enabled(l)) {
             /* Stats since the last read (reading resets them). */
             aec_status_t as;
             aec_get_status(l, &as);
-            cJSON *ja = cJSON_AddObjectToObject(jl, "aec");
-            cJSON_AddNumberToObject(ja, "delay_ms", as.delay_ms);
-            cJSON_AddNumberToObject(ja, "erle_db", as.erle_db);
-            cJSON_AddNumberToObject(ja, "freeze_pct", as.freeze_pct);
-            cJSON_AddBoolToObject(ja, "converged", as.converged);
-            cJSON_AddNumberToObject(ja, "avg_us", as.avg_us);
-            cJSON_AddNumberToObject(ja, "max_us", as.max_us);
+            jw_open(j, "aec", '{');
+            jw_num(j, "delay_ms", as.delay_ms);
+            jw_num(j, "erle_db", as.erle_db);
+            jw_num(j, "freeze_pct", as.freeze_pct);
+            jw_bool(j, "converged", as.converged);
+            jw_num(j, "avg_us", as.avg_us);
+            jw_num(j, "max_us", as.max_us);
+            jw_close(j, '}');
         }
-        cJSON_AddItemToArray(lines, jl);
+        jw_close(j, '}');
     }
-    return root;
+    jw_close(j, ']');
+    jw_close(j, '}');
+    if (w.oom) { free(w.b); return NULL; }
+    return w.b;
 }
 
 static esp_err_t status_json_handler(httpd_req_t *req)
 {
-    /* During the board's own update download, one status every 10 s at most:
-     * the JSON is built from many small allocations. */
+    /* During the board's own update download, one status every 10 s at most. */
     if (autoupdate_downloading(NULL, 0, NULL)) {
         static int64_t last_us;
         int64_t now = esp_timer_get_time();
@@ -714,11 +799,9 @@ static esp_err_t status_json_handler(httpd_req_t *req)
         }
         last_us = now;
     }
-    cJSON *root = build_status_json();
-    char *text = cJSON_PrintUnformatted(root);
+    char *text = build_status_json();
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, text ? text : "{}");
-    cJSON_Delete(root);
     free(text);
     return ESP_OK;
 }

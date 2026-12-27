@@ -192,6 +192,7 @@ static int http_call(const char *method, const char *path, const char *body,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return -1;
+    mem_tls_begin();   /* a web page and this connection take turns when memory is short (aec.h) */
     int blen = body ? (int)strlen(body) : 0;
     if (body) esp_http_client_set_header(c, "Content-Type", "application/json");
     if (auth_hdr) esp_http_client_set_header(c, "Authorization", auth_hdr);
@@ -211,6 +212,7 @@ static int http_call(const char *method, const char *path, const char *body,
         }
     }
     esp_http_client_cleanup(c);
+    mem_tls_end();
     return status;
 }
 
@@ -1058,6 +1060,7 @@ static int tts_post(const char *body, bool use_token, long offset, const char *n
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return -1;
+    mem_tls_begin();   /* a web page and this connection take turns when memory is short (aec.h) */
     esp_http_client_set_header(c, "Content-Type", "application/json");
     esp_http_client_set_header(c, "Authorization", auth);
     esp_http_client_set_header(c, "Connection", "close");
@@ -1120,6 +1123,7 @@ static int tts_post(const char *body, bool use_token, long offset, const char *n
         }
     }
     esp_http_client_cleanup(c);
+    mem_tls_end();
     return status;
 }
 
