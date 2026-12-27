@@ -177,7 +177,12 @@ static int append_delay_field(char *buf, size_t cap, int off, const char *pre, u
 typedef struct { char num[12]; char label[72]; bool self; } phone_opt_t;
 #define PHONE_OPTS_MAX (2 + HOMECALL_PEERS_MAX * 2)
 
-static int phone_options(phone_opt_t *o, int max)
+/* Everything on the hunt page that has a big local buffer is NOINLINE: the size-optimized build otherwise merges them
+ * all into one 9 KB stack frame, on top of the Settings page's own 5.6 KB. That overflowed the web server's 16 KB
+ * stack and restarted the board whenever the page was opened (v1.6.0-beta.5, 2026-12-26). */
+#define NOINLINE __attribute__((noinline))
+
+static NOINLINE int phone_options(phone_opt_t *o, int max)
 {
     int n = 0, lines = board_hw_config_get().num_lines;
     bool two = lines > 1 && homecall_number(0)[0] && homecall_number(1)[0];
@@ -204,7 +209,7 @@ static int phone_options(phone_opt_t *o, int max)
 }
 
 /* A clue's "Dial it on" (ring = false) or "Then ring" (ring = true) menu. */
-static int append_phone_select(char *buf, size_t cap, int off, const char *name, const char *cur, bool ring,
+static NOINLINE int append_phone_select(char *buf, size_t cap, int off, const char *name, const char *cur, bool ring,
                                const phone_opt_t *o, int n)
 {
     off = appendf(buf, cap, off, "<select name=\"%s\">", name);
@@ -247,7 +252,7 @@ static void phone_name(const char *num, const phone_opt_t *o, int n, char *out, 
 }
 
 /* A board whose hunt was sent from another one: what happens here, read-only. */
-static int append_hunt_follower(char *buf, size_t cap, int off, const char *owner, const char *owner_ip)
+static NOINLINE int append_hunt_follower(char *buf, size_t cap, int off, const char *owner, const char *owner_ip)
 {
     hunt_cfg_t cfg;
     hunt_get_cfg(&cfg);
@@ -283,7 +288,7 @@ static int append_hunt_follower(char *buf, size_t cap, int off, const char *owne
 }
 
 /* Which phones are in the hunt, and the button that sends it to them. */
-static int append_hunt_phones_card(char *buf, size_t cap, int off)
+static NOINLINE int append_hunt_phones_card(char *buf, size_t cap, int off)
 {
     hunt_peer_t p[HUNT_PEERS_MAX];
     int n = hunt_peers(p, HUNT_PEERS_MAX);
@@ -320,17 +325,19 @@ static int append_hunt_phones_card(char *buf, size_t cap, int off)
         unsent ? "<p class=\"hint\" style=\"color:var(--amber)\">Changed since it was last sent.</p>" : "");
 }
 
-static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
+/* The text buffers of the hunt page, on the heap while it is built (about 5 KB). */
+typedef struct {
+    char text[HUNT_TEXT_MAX], right[HUNT_TEXT_MAX], legend[200];
+    char et[HUNT_TEXT_MAX * 6], er[HUNT_TEXT_MAX * 6], el[200 * 6];
+} hunt_page_text_t;
+_Static_assert(HUNT_TEXT_MAX >= 200, "the settings card keeps its 200-byte texts in text/right");
+
+static NOINLINE int append_hunt_settings_card(char *buf, size_t cap, int off, bool can_speak, int n, hunt_page_text_t *b)
 {
-    char owner[32], owner_ip[16];
-    if (hunt_follower(owner, sizeof(owner), owner_ip, sizeof(owner_ip)))
-        return append_hunt_follower(buf, cap, off, owner, owner_ip);
     hunt_cfg_t cfg;
     hunt_get_cfg(&cfg);
-    int n = hunt_count();
-    char rep[200], erep[200 * 6];
-    hunt_repeat_text(rep, sizeof(rep));
-    html_escape(rep, erep, sizeof(erep));
+    hunt_repeat_text(b->right, 200);
+    html_escape(b->right, b->er, sizeof(b->er));
     int prog = hunt_progress();
 
     char progress[96];
@@ -354,9 +361,8 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         cfg.enabled ? "" : " off", cfg.enabled ? " checked" : "",
         cfg.enabled ? "on" : "off", cfg.enabled ? "On" : "Off", progress);
     off = append_games_note(buf, cap, off, 10);
-    char wrong[200], ew[200 * 6];
-    hunt_wrong_text(wrong, sizeof(wrong));
-    html_escape(wrong, ew, sizeof(ew));
+    hunt_wrong_text(b->text, 200);
+    html_escape(b->text, b->et, sizeof(b->et));
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/hunt\" id=\"huntcfg\"><input type=\"hidden\" name=\"op\" value=\"cfg\"></form>"
         "<div class=\"grid2\"><div class=\"settings-form\">"
@@ -376,10 +382,10 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<div class=\"toolbar sub\"><button form=\"huntcfg\" type=\"submit\" class=\"primary\">Save</button></div>"
         "</div><div>",
         cfg.in_order ? " checked" : "",
-        (unsigned)cfg.timeout_h, ew,
-        cfg.repeat_offer ? " checked" : "", erep, cfg.replay_code);
+        (unsigned)cfg.timeout_h, b->et,
+        cfg.repeat_offer ? " checked" : "", b->er, cfg.replay_code);
     off = append_hunt_phones_card(buf, cap, off);
-    off = appendf(buf, cap, off, "</div></div>"
+    return appendf(buf, cap, off, "</div></div>"
         "<form method=\"POST\" action=\"/hunt\" class=\"toolbar sub\">"
         "<button type=\"submit\" name=\"op\" value=\"reset\">Start over now</button>"
         "<button type=\"submit\" name=\"op\" value=\"speak\"%s>Make missing audio</button>"
@@ -389,6 +395,20 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
         "<a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/scavenger-hunt.md\" "
         "target=\"_blank\" rel=\"noopener\">the scavenger hunt guide</a>.</p></div>",
         can_speak ? "" : " disabled");
+}
+
+static NOINLINE int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
+{
+    char owner[32], owner_ip[16];
+    if (hunt_follower(owner, sizeof(owner), owner_ip, sizeof(owner_ip)))
+        return append_hunt_follower(buf, cap, off, owner, owner_ip);
+    hunt_page_text_t *b = malloc(sizeof(*b));
+    if (!b) return appendf(buf, cap, off, "<div class=\"card wide\"><p>Not enough memory to show the hunt right now. "
+                                          "Try again in a moment.</p></div>");
+    char *text = b->text, *right = b->right, *legend = b->legend;
+    const size_t legend_len = sizeof(b->legend);
+    int n = hunt_count();
+    off = append_hunt_settings_card(buf, cap, off, can_speak, n, b);
 
     phone_opt_t *po = malloc(sizeof(phone_opt_t) * PHONE_OPTS_MAX);
     int npo = po ? phone_options(po, PHONE_OPTS_MAX) : 0;
@@ -413,30 +433,30 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
     for (int i = 0; i <= n && i < HUNT_CLUES_MAX; i++) {
         bool fresh = i == n;   /* the empty box for a new step */
         hunt_clue_t c = { .delay_s = HUNT_DELAY_DEFAULT, .rings = HUNT_RINGS_DEFAULT };
-        char text[HUNT_TEXT_MAX] = "", right[HUNT_TEXT_MAX] = "";
-        if (!fresh && (!hunt_clue(i, &c) || !hunt_clue_text(i, text, sizeof(text)))) continue;
-        if (!fresh) hunt_clue_right(i, right, sizeof(right));
+        text[0] = right[0] = '\0';
+        if (!fresh && (!hunt_clue(i, &c) || !hunt_clue_text(i, text, sizeof(b->text)))) continue;
+        if (!fresh) hunt_clue_right(i, right, sizeof(b->right));
         bool question = c.answer[0] != '\0';
         char pre[8];
         if (fresh) snprintf(pre, sizeof(pre), "n_");
         else snprintf(pre, sizeof(pre), "c%d_", i);
         /* The title: where, how it starts, what it asks for. */
-        char legend[200], nm[48];
+        char nm[48];
         phone_name(c.phone, po, npo, nm, sizeof(nm));
-        int l = snprintf(legend, sizeof(legend), fresh ? "New step %d" : "Step %d", i + 1);
+        int l = snprintf(legend, legend_len, fresh ? "New step %d" : "Step %d", i + 1);
         if (!fresh) {
-            if (c.follow) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s, straight after step %d", nm, i);
-            else if (c.ring) l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": %s rings", nm);
-            else l += snprintf(legend + l, sizeof(legend) - (size_t)l, ": dial %s on %s", c.code, nm);
-            if (l < (int)sizeof(legend))
-                l += snprintf(legend + l, sizeof(legend) - (size_t)l, question ? ", a question (answer %s)" : ", a clue", c.answer);
-            if (i == n - 1 && l < (int)sizeof(legend)) l += snprintf(legend + l, sizeof(legend) - (size_t)l, " (the end)");
+            if (c.follow) l += snprintf(legend + l, legend_len - (size_t)l, ": %s, straight after step %d", nm, i);
+            else if (c.ring) l += snprintf(legend + l, legend_len - (size_t)l, ": %s rings", nm);
+            else l += snprintf(legend + l, legend_len - (size_t)l, ": dial %s on %s", c.code, nm);
+            if (l < (int)legend_len)
+                l += snprintf(legend + l, legend_len - (size_t)l, question ? ", a question (answer %s)" : ", a clue", c.answer);
+            if (i == n - 1 && l < (int)legend_len) l += snprintf(legend + l, legend_len - (size_t)l, " (the end)");
             char clip[24];
             size_t sz = 0;
             hunt_clip_name(c.id, clip, sizeof(clip));
             bool audio = storage_where(clip, &sz) != STORAGE_WHERE_NONE;
             if (question && right[0]) { hunt_right_clip_name(c.id, clip, sizeof(clip)); audio = audio && storage_where(clip, &sz) != STORAGE_WHERE_NONE; }
-            if (!audio && l < (int)sizeof(legend)) snprintf(legend + l, sizeof(legend) - (size_t)l, " (no audio yet)");
+            if (!audio && l < (int)legend_len) snprintf(legend + l, legend_len - (size_t)l, " (no audio yet)");
         }
         const draft_t *d = find_draft(fresh ? -1 : i);
         if (d) {
@@ -444,19 +464,18 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
             c = d->c;
             c.id = id;
             question = d->question;
-            strlcpy(text, d->text, sizeof(text));
-            strlcpy(right, d->right, sizeof(right));
+            strlcpy(text, d->text, sizeof(b->text));
+            strlcpy(right, d->right, sizeof(b->right));
         }
         if (i == 0) { c.ring = false; c.follow = false; }
-        char el[sizeof(legend) * 6], et[HUNT_TEXT_MAX * 6], er[HUNT_TEXT_MAX * 6];
-        html_escape(legend, el, sizeof(el));
-        html_escape(text, et, sizeof(et));
-        html_escape(right, er, sizeof(er));
+        html_escape(legend, b->el, sizeof(b->el));
+        html_escape(text, b->et, sizeof(b->et));
+        html_escape(right, b->er, sizeof(b->er));
         char fid[12];
         if (fresh) snprintf(fid, sizeof(fid), "newclue");
         else snprintf(fid, sizeof(fid), "clue%d", i);
         off = appendf(buf, cap, off, "<fieldset class=\"settings-form step\" id=\"%s\" onchange=\"huntShow(this)\"><legend>%s</legend>",
-                      fid, el);
+                      fid, b->el);
         off = append_draft_note(buf, cap, off, d);
         char fld[16];
         snprintf(fld, sizeof(fld), "%sphone", pre);
@@ -501,7 +520,7 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
             pre, HUNT_TEXT_MAX - 1,
             i == 0 ? "This is the operator. Your first question: in what year did Elvis Presley die? Dial the year." :
                      "Go to the phone you have to pay to use, and wait for it to ring.",
-            et, pre, question ? " checked" : "", question ? "" : " hidden", pre, c.answer, pre, HUNT_TEXT_MAX - 1, er);
+            b->et, pre, question ? " checked" : "", question ? "" : " hidden", pre, c.answer, pre, HUNT_TEXT_MAX - 1, b->er);
         if (!fresh) {
             off = appendf(buf, cap, off,
                 "<div class=\"toolbar sub\">"
@@ -518,6 +537,7 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
     }
     free_drafts();
     free(po);
+    free(b);
     return appendf(buf, cap, off,
         "<div class=\"toolbar sticky-save\"><button type=\"submit\" name=\"act\" value=\"save\" class=\"primary\">"
         "Save all</button></div></form></div>");
@@ -525,7 +545,7 @@ static int append_hunt_cards(char *buf, size_t cap, int off, bool can_speak)
 
 /* Making the audio on a computer instead of on the VoIP server: the same gen_prompt.py --sync command
  * as the prompts have (it reads /api/prompt_requests, which lists the phrases and hunt clues too). */
-static int append_laptop_audio_card(char *buf, size_t cap, int off, const char *what)
+static NOINLINE int append_laptop_audio_card(char *buf, size_t cap, int off, const char *what)
 {
     off = appendf(buf, cap, off,
         "<div class=\"card wide\"><h2>Make the audio on your computer</h2>"
