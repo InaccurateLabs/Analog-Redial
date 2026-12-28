@@ -854,6 +854,20 @@ static bool fresh(forecast_t *out)
     return out->valid && esp_timer_get_time() - out->fetched_us < refresh_us(weather_cfg().parts) + STALE_EXTRA_US;
 }
 
+bool weather_fetch_needed(void)
+{
+    forecast_t f;
+    if (s_st.pack != WEATHER_PACK_READY || fresh(&f)) return false;
+    weather_refresh();
+    return s_task_running;
+}
+
+bool weather_fetching(void)
+{
+    forecast_t f;
+    return s_task_running && !fresh(&f);
+}
+
 /* Words for the text version (numbers are written as digits). */
 static const struct { const char *name, *text; } WORDS[] = {
     { "intro", "Here's the weather." }, { "now", "Right now," }, { "and", "and" }, { "degrees", "degrees." },

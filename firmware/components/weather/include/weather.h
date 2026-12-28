@@ -86,6 +86,11 @@ void weather_pack_recheck(void);
 /* Fetches the forecast now, in the background. */
 void weather_refresh(void);
 
+/* No recent forecast to read out: starts fetching one and returns true. False if there is one, or it can't
+ * start or be played (no voice pack). weather_fetching() then says whether it's still on its way. */
+bool weather_fetch_needed(void);
+bool weather_fetching(void);
+
 /* What the report would say right now, as text (web UI, console). */
 size_t weather_report_text(char *buf, size_t cap);
 

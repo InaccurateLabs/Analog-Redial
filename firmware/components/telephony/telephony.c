@@ -141,6 +141,14 @@ typedef struct {
      * ~50 ms decay, for telling this phone's own key press from a far-end
      * tone leaking back into the mic (see dtmf_tap()). */
     uint16_t             mic_hold, ear_hold;
+    /* What the mic side heard on dial tone this pickup, logged at a hang-up with nothing dialed
+     * (key_check_log()): tells a line the board can't hear from keys it hears but doesn't recognize. */
+    int64_t              kc_since_us;    /* first dial tone of this pickup, 0 = none yet */
+    uint32_t             kc_n, kc_sum;   /* audio frames measured, and the sum of their levels */
+    uint16_t             kc_min, kc_max, kc_other;   /* kc_other: the codec's other channel, at most */
+    uint8_t              kc_keys;        /* keys recognized */
+    bool                 kc_dialed;      /* one of them was dialed */
+    int64_t              wx_until_us;    /* 1212 is waiting for the forecast, at most until then; 0 = not */
     /* transient tone auto-return */
     int64_t              tone_return_us; /* 0 = no auto-return */
     bool                 dialout_tone;   /* the second dial tone (after the dial-out 9) is playing */
@@ -463,6 +471,14 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
     uint16_t mh = s_line[line].mic_hold, eh = s_line[line].ear_hold;
     s_line[line].mic_hold = mic > mh - mh / 8 ? mic : mh - mh / 8;
     s_line[line].ear_hold = ear > eh - eh / 8 ? ear : eh - eh / 8;
+    if (s_line[line].state == TEL_DIALTONE && s_line[line].kc_since_us) {
+        line_t *L = &s_line[line];
+        uint16_t other = audio_rx_level(line ^ 1);
+        if (!L->kc_n || mic < L->kc_min) L->kc_min = mic;
+        if (mic > L->kc_max) L->kc_max = mic;
+        if (other > L->kc_other) L->kc_other = other;
+        if (L->kc_sum < UINT32_MAX - UINT16_MAX) { L->kc_sum += mic; L->kc_n++; }
+    }
     char d = dtmf_detector_push(&s_line[line].det, mono, n);
     if (d) {
         /* Recorded for tonemon/bringup introspection regardless of key --
@@ -539,6 +555,35 @@ static void bt_call_cb(bt_call_state_t state, void *ctx)
 }
 
 /* ---- state helpers ---- */
+#define KEY_CHECK_MIN_US (2 * 1000000LL)   /* a shorter listen to the dial tone says nothing */
+
+static void key_check_reset(int line)
+{
+    line_t *L = &s_line[line];
+    L->kc_since_us = 0;
+    L->kc_n = L->kc_sum = 0;
+    L->kc_min = L->kc_max = L->kc_other = 0;
+    L->kc_keys = 0;
+    L->kc_dialed = false;
+}
+
+/* Hung up from dial tone with nothing dialed: note what the mic side heard (lowest/average/highest level),
+ * the codec's other channel, the keys recognized and the detector's gain. Short: PAYPHONE_MSG_LEN. */
+static void key_check_log(int line)
+{
+    line_t *L = &s_line[line];
+    int64_t us = L->kc_since_us ? esp_timer_get_time() - L->kc_since_us : 0;
+    if (us >= KEY_CHECK_MIN_US && !L->kc_dialed) {
+        char b[PAYPHONE_MSG_LEN];
+        snprintf(b, sizeof(b), "no dial %ds: mic %u/%u/%u ch2 %u keys %u agc %d", (int)(us / 1000000),
+                 L->kc_min, (unsigned)(L->kc_n ? L->kc_sum / L->kc_n : 0), L->kc_max, L->kc_other, L->kc_keys,
+                 (int)L->det.agc_gain_q8);
+        if (payphone_on_line(line)) payphone_logf(line, "%s", b);
+        else ESP_LOGI(TAG, "line %d: %s", line, b);
+    }
+    key_check_reset(line);
+}
+
 static void enter_idle(int line)
 {
     ESP_LOGD(TAG, "line %d: %s -> IDLE", line, telephony_state_name(s_line[line].state));
@@ -552,6 +597,8 @@ static void enter_idle(int line)
     s_line[line].seq = NULL;
     s_line[line].sig_meter = false;
     if (s_line[line].clk) { s_line[line].clk = false; timeclock_stop(line); }
+    s_line[line].wx_until_us = 0;
+    key_check_log(line);
     s_line[line].timer_n = 0;
     s_line[line].msg_active = false;
     s_line[line].timer_announce = false;
@@ -631,6 +678,7 @@ static void enter_dialtone(int line)
     s_line[line].msg_active = false;
     s_line[line].wrong_msg = 0;
     audio_tx_tone(line, TONE_DIAL);
+    if (!s_line[line].kc_since_us) s_line[line].kc_since_us = esp_timer_get_time();
     s_line[line].state = TEL_DIALTONE;
     s_line[line].peer = PEER_NONE;
     s_line[line].pt_call = false;
@@ -2360,6 +2408,19 @@ static void sig_meter_beep(int line)
     audio_tx_burst(line, hz, 0.0f, 0.5f, SIG_METER_BEEP_MS);
 }
 
+#define WEATHER_WAIT_US (5 * 1000000LL)   /* 1212 without a forecast: wait this long for one, then say there's none */
+
+static void weather_report(int line)
+{
+    if (weather_play(line, clip_done_cb, NULL) == ESP_OK) {
+        s_line[line].state = TEL_PLAYING;
+        activity_log("Line %d: weather report", line);
+    } else {
+        ESP_LOGW(TAG, "line %d: weather report: no voice pack", line);
+        play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+    }
+}
+
 static void handle_action(int line, const dialplan_action_t *a)
 {
     /* Every code, before it runs: Home Assistant automations key on the
@@ -2447,12 +2508,12 @@ static void handle_action(int line, const dialplan_action_t *a)
 
         case ACT_WEATHER:
             audio_tx_silence(line);
-            if (weather_play(line, clip_done_cb, NULL) == ESP_OK) {
+            if (weather_fetch_needed()) {
+                /* None yet (a restart in quiet hours): usually here well within a second. */
+                s_line[line].wx_until_us = esp_timer_get_time() + WEATHER_WAIT_US;
                 s_line[line].state = TEL_PLAYING;
-                activity_log("Line %d: weather report", line);
             } else {
-                ESP_LOGW(TAG, "line %d: weather report: no voice pack", line);
-                play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
+                weather_report(line);
             }
             break;
 
@@ -2983,6 +3044,7 @@ static bool sip_digit(int line, char ch)
 
 static void process_digit(int line, char ch)
 {
+    if (s_line[line].kc_keys < UINT8_MAX) s_line[line].kc_keys++;
     if (s_monitor_suppress) return; /* pulsemon/tonemon active: don't feed the dial plan */
 
     /* Pass-through: digits go to the server, not the dial plan or the in-call
@@ -3087,6 +3149,7 @@ static void process_digit(int line, char ch)
         audio_tx_silence(line); /* stop dial tone on first digit (or the dial-out tone on the next) */
         s_line[line].dialout_tone = false;
     }
+    s_line[line].kc_dialed = true;
     s_line[line].state = TEL_DIALING;
     s_line[line].dialing = true;
     s_line[line].last_digit_us = esp_timer_get_time();
@@ -3142,6 +3205,7 @@ static bool am_active(int line)
 /* ---- main event handlers ---- */
 static void on_offhook(int line)
 {
+    key_check_reset(line);
     s_line[line].ring_pickup = false;
     if (s_line[line].timer_end_us && esp_timer_get_time() >= s_line[line].timer_end_us) {
         /* Picked up the ringing timer: say so once the line is on dial tone. */
@@ -3706,6 +3770,15 @@ static void fsm_task(void *arg)
                            now - s_line[line].bt_music_seen_us > 5000000) {
                     activity_log("Line %d: the music stopped: dial tone", line);
                     enter_dialtone(line);
+                }
+            }
+            /* 1212: the forecast it waited for is in (or isn't coming). */
+            if (s_line[line].wx_until_us) {
+                if (s_line[line].state != TEL_PLAYING) {
+                    s_line[line].wx_until_us = 0;
+                } else if (now >= s_line[line].wx_until_us || !weather_fetching()) {
+                    s_line[line].wx_until_us = 0;
+                    weather_report(line);
                 }
             }
             /* 744: the next Wi-Fi signal beep. */
