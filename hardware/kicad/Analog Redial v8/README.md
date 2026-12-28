@@ -15,6 +15,7 @@ v8 is meant to be ordered fully assembled. It keeps v7's phone lines, codec, mic
 - **R22 and R23** hold the first line's F/R and RM low while the ESP32 starts or is being flashed, as R18 and R19 do for the second line.
 - **RJ12 jacks J8 and J9** are the R-RJ11R06P-A000 (LCSC C2902699). The pins are in the same places as the Amphenol jack's, with larger holes. It is about 2.5 mm longer, so place it that much further in for the same overhang.
 - **R17** is 10 kΩ.
+- **The DC jack is 5 V only**, not 5-6 V. U7 cuts off at about 5.4 V (5.3-5.6 V, measured after D1) with R20 = 18 kΩ and R21 = 5.1 kΩ, because U8 and the AG1171s are rated for 5.5 V.
 
 ## ESP32-S3 pins
 
@@ -39,10 +40,6 @@ Most of these can be swapped to make routing easier. Keep USB on 19 and 20, BOOT
 ## One line or two
 
 Both use the same PCB. For one line, leave out U3, J8, C14, C15, C16, C18, R12, R13, D2, D4, D5, D8 and D9.
-
-## Still to decide
-
-- **DC jack voltage:** U8 is rated for 5.5 V in normal use and 6.5 V at most, but U7 only cuts off at 5.7-6.1 V. For a 5 V-only jack, change R20 from 47 kΩ to 43 kΩ, which cuts off at about 5.5 V.
 
 ## Layout notes
 
