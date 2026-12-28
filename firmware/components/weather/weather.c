@@ -753,7 +753,7 @@ void weather_init(void)
 #define PLAN_MAX 48
 
 typedef struct {
-    char     name[PLAN_MAX][12];
+    char     name[PLAN_MAX][24];   /* as long as weather_pack_scan() reads: "c_freezing_drizzle" is 18 */
     uint16_t gap[PLAN_MAX];
     int      n;
 } plan_t;
