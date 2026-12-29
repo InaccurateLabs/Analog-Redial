@@ -9901,9 +9901,14 @@ static esp_err_t wifi_set_handler(httpd_req_t *req)
     char body[WIFI_FORM_MAX_BODY];
     READ_FORM_OR_RETURN(req, body);
 
-    char ssid[33] = {0}, pass[65] = {0};
+    /* Longer than Wi-Fi allows (32 and 64), so one that's too long is refused below, not cut short and saved. */
+    char ssid[40] = {0}, pass[72] = {0};
     form_field(body, "ssid", ssid, sizeof(ssid));
     form_field(body, "password", pass, sizeof(pass));
+    if (strlen(ssid) > 32 || strlen(pass) > 64) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "A network name is up to 32 characters and a password up to 64.");
+        return ESP_OK;
+    }
 
     /* The setup page also offers a language, so the rest of first-run setup
      * is in the owner's language. Absent on the normal settings form, where
@@ -15822,13 +15827,17 @@ static bool host_is_ours(httpd_req_t *req, char *host, size_t host_len)
     char *colon = strrchr(h, ':');
     if (colon) *colon = '\0';
     if (h[0] && strspn(h, "0123456789.") == strlen(h)) return true;   /* an address can't be rebound */
-    char mine[40];
-    board_hostname(mine, sizeof(mine));
-    size_t ml = strlen(mine);
-    if (!ml || strncasecmp(h, mine, ml) != 0) return false;
     static const char *const LOCAL[] = { "", ".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box" };
-    for (size_t i = 0; i < sizeof(LOCAL) / sizeof(LOCAL[0]); i++)
-        if (strcasecmp(h + ml, LOCAL[i]) == 0) return true;
+    /* The name it's set to, and the one it answers to: "phone1" while another board on the network is "phone". */
+    char mine[80];
+    for (int live = 0; live < 2; live++) {
+        if (live) wifi_live_hostname(mine, sizeof(mine));
+        else      board_hostname(mine, sizeof(mine));
+        size_t ml = strlen(mine);
+        if (!ml || strncasecmp(h, mine, ml) != 0) continue;
+        for (size_t i = 0; i < sizeof(LOCAL) / sizeof(LOCAL[0]); i++)
+            if (strcasecmp(h + ml, LOCAL[i]) == 0) return true;
+    }
     return false;
 }
 

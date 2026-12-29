@@ -342,8 +342,15 @@ def t_wrong(ctx):
         inject(ctx, "onhook")
         set_mode(ctx, False)
 
+def rec_names(ctx):
+    s, d = ctx.dev.get("/api/recordings")
+    if s != 200:
+        raise Fail("/api/recordings answered %s" % s)
+    return [r["name"] for r in json.loads(d) if r["name"].startswith("rec_")]
+
 @test("dial_record_211")
 def t_record(ctx):
+    before = rec_names(ctx)
     set_mode(ctx, True)
     try:
         inject(ctx, "offhook")
@@ -354,17 +361,20 @@ def t_record(ctx):
         if l["state"] != "RECORDING":
             raise Fail("dial 211 did not reach RECORDING (state=%s)" % l["state"])
         ctx.note("dial 211 -> RECORDING")
-        time.sleep(1.0)
+        time.sleep(4.0)         # under 2 s (REC_MIN_MS) is thrown away on purpose
         inject(ctx, "onhook")   # hang up -> finalize recording
         l = poll_state(ctx, want="IDLE", timeout=4)
-        # verify a rec_ file appeared
-        s, d = ctx.dev.get("/api/recordings")
-        recs = json.loads(d) if s == 200 else []
-        names = [r.get("name", "") for r in recs]
-        if not any(n.startswith("rec_") for n in names):
-            ctx.note("warning: no rec_* file listed after recording (may need >silence threshold)")
-        else:
-            ctx.note("recording finalized: %s" % [n for n in names if n.startswith("rec_")][-1:])
+        new = []
+        for _ in range(6):      # the file is listed once it has been closed
+            new = [n for n in rec_names(ctx) if n not in before]
+            if new:
+                break
+            time.sleep(1.0)
+        if not new:
+            raise Fail("no new rec_* file after recording")
+        ctx.note("recording saved: %s" % new)
+        for n in new:
+            ctx.dev.post_form("/media_delete/" + n, {})
     finally:
         inject(ctx, "onhook")
         set_mode(ctx, False)
