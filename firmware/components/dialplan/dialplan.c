@@ -965,7 +965,7 @@ dialplan_action_t dialplan_feed(dialplan_collector_t *c, int line, char digit)
  * full inter-digit wait. */
 uint32_t dialplan_wait_ms(const dialplan_collector_t *c)
 {
-    if (c->len == 0 || strncmp(c->buf, "555", 3) == 0 ||
+    if (c->len == 0 || sip_prefixed(c->buf) ||
         (s_bt_dialout && c->buf[0] == DIALPLAN_BT_PREFIX)) return dialplan_interdigit_ms();
     if (extra_match(c->buf, NULL) & 1 || exact_match(c->buf) || clip_exact_match(c->buf) ||
         pin_exact_match(c->buf) || (home_match(c->buf) & 1)) return board_number_pause_get() * 1000u;
@@ -1223,7 +1223,14 @@ const char *dialplan_code_problem(const char *code, int owner)
         if (clen < 2 || clen > DIALPLAN_CODE_MAX_DIGITS) return "Use 2 to 10 digits";
         for (size_t i = 0; i < clen; i++) if (code[i] < '0' || code[i] > '9') return "Digits only";
     }
-    if (strncmp(code, "555", clen < 3 ? clen : 3) == 0) return "Can't start with 555 (VoIP server calls use it)";
+    {   /* the prefix as it is set now, not the default 555 */
+        size_t pl = strlen(s_sip_prefix);
+        if (pl && strncmp(code, s_sip_prefix, clen < pl ? clen : pl) == 0) {
+            static char m[72];
+            snprintf(m, sizeof(m), "Can't start with %s (VoIP server calls use it)", s_sip_prefix);
+            return m;
+        }
+    }
     if (code[0] == DIALPLAN_BT_PREFIX) return "Can't start with 9 (kept for Bluetooth dial-out)";
     for (size_t i = 0; i < TABLE_N; i++) {
         if (hunt_zero && TABLE[i].kind == ACT_OPERATOR_HELP) continue;

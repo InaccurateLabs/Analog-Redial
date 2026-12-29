@@ -271,6 +271,7 @@ static void service_ring(int line, int64_t now)
 
     uint32_t on_ms     = ls->ring_on_ms ? ls->ring_on_ms : s_cfg.ring_on_ms;
     uint32_t period_ms = on_ms + (ls->ring_on_ms ? ls->ring_off_ms : s_cfg.ring_off_ms);
+    if (!period_ms) period_ms = 1;   /* a cadence of 0/0 must not divide by zero */
     int64_t  phase_ms  = ((now - ls->ring_phase_start_us) / 1000) % period_ms;
     bool     on        = phase_ms < on_ms;
     if (!ls->ring_on_ms && !ls->ring_intercom && s_pat_n) {

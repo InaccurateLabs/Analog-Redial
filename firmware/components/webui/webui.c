@@ -9998,6 +9998,10 @@ static esp_err_t wifi_set_handler(httpd_req_t *req)
     esp_err_t err = wifi_set_credentials(ssid, pass);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "wifi_set_credentials failed: %s", esp_err_to_name(err));
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            err == ESP_ERR_INVALID_ARG ? "A network name is up to 32 characters and a password up to 64."
+                                                       : "Couldn't save the network.");
+        return ESP_OK;
     }
 
     return redirect_to(req, "/settings");
@@ -15262,7 +15266,9 @@ static esp_err_t prompt_text_set_handler(httpd_req_t *req)
     esp_err_t err = prompts_set_text(name, text);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "prompt_text_set '%s' failed: %s", name, esp_err_to_name(err));
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, esp_err_to_name(err));
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            err == ESP_FAIL ? "Couldn't save the text: internal storage may be full."
+                                            : esp_err_to_name(err));
         return ESP_OK;
     }
 

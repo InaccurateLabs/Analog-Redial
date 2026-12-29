@@ -1365,6 +1365,7 @@ static int cmd_ring(int argc, char **argv)
 {
     int line = (argc > 1) ? atoi(argv[1]) : 0;
     int secs = (argc > 2) ? atoi(argv[2]) : 6;
+    if (secs < 1 || secs > 60) { printf("usage: ring [line] [seconds 1-60]\n"); return 1; }
     printf("line %d ring for %d s\n", line, secs);
     ag1170_ring_start(line);
     vTaskDelay(pdMS_TO_TICKS(secs * 1000));

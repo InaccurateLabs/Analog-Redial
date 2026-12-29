@@ -309,6 +309,14 @@ static inline int32_t antialias(voice_fx_state_t *s, int32_t v)
 static void pitch(voice_fx_state_t *s, int32_t ratio_q16, int16_t *x, size_t n)
 {
     int32_t step = 65536 - ratio_q16;            /* < 0: pitch up */
+    /* Pitch up: the outgoing read point keeps closing in on the newest sample all through the crossfade.
+     * Above about 150 % it used to pass it (dmin is 4 ms, the fade 8 ms) and read 64 ms old samples for
+     * the rest of the fade. Splice early enough that it never gets there. */
+    uint32_t dmin = s->dmin;
+    if (step < 0) {
+        uint32_t need = (uint32_t)(((int64_t)(-step) * s->xf_n) >> 16) + 2;
+        if (need > dmin) dmin = need;
+    }
     for (size_t k = 0; k < n; k++) {
         s->buf[s->w & s->mask] = step < 0 ? sat16(antialias(s, x[k])) : x[k];
         s->w++;
@@ -326,7 +334,7 @@ static void pitch(voice_fx_state_t *s, int32_t ratio_q16, int16_t *x, size_t n)
         s->d_q16 += step;
         if (!s->xf_left) {
             uint32_t d = (uint32_t)(s->d_q16 >> 16);
-            if (step < 0 && d <= s->dmin) {
+            if (step < 0 && d <= dmin) {
                 uint32_t j = best_jump(s, true);
                 s->d_old_q16 = s->d_q16;
                 s->d_q16 += (int32_t)(j << 16);

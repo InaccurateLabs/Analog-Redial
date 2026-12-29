@@ -249,6 +249,8 @@ static void cap_task(void *arg)
             wr_u32(sz, data_bytes);
             storage_patch(s.name, 40, sz, 4);
             saved = true;
+        } else {
+            storage_delete(s.name);         /* nothing but a header: don't leave it in the list */
         }
     }
     if (saved) {
@@ -348,12 +350,15 @@ static const char *start_locked(int line)
     s_dl_n = 0;
     s.t0_us = esp_timer_get_time();
     make_name(s.name, sizeof(s.name));
+    /* The taps go on before the task exists: a task that fails at once (the file won't open) takes them
+     * off and frees the chunks, and taps added after that would write into freed memory. */
+    audio_add_downlink_tap(line, dl_tap, NULL);   /* before the uplink tap, as each pass runs them */
+    audio_add_diag_tap(line, ul_tap, NULL);
     if (xTaskCreate(cap_task, "callcap", 4096, NULL, tskIDLE_PRIORITY + 3, NULL) != pdPASS) {
+        remove_taps(line);
         free_pool();
         return "couldn't start the capture task";
     }
-    audio_add_downlink_tap(line, dl_tap, NULL);   /* before the uplink tap, as each pass runs them */
-    audio_add_diag_tap(line, ul_tap, NULL);
     return NULL;
 }
 

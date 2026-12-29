@@ -320,7 +320,11 @@ static void idle_power_task(void *arg)
 
         int64_t phase = (now / 1000) % current_interval_ms();
         bool want_on = phase < SLIC_POLL_ON_MS;
-        for (int line = 0; line < num_lines; line++) set_line_power(line, want_on);
+        /* A line whose hook switch reads lifted stays powered past its window: the pick-up is only
+         * reported after it has read lifted for 80 ms, and a window that ended first started the count
+         * again at the next one. */
+        for (int line = 0; line < num_lines; line++)
+            set_line_power(line, want_on || (s_slic_on[line] && ag1170_raw_shk(line) == BOARD_SHK_OFFHOOK_LEVEL));
 
         /* WiFi power-save whenever the phones are idle, with or without a VoIP
          * server or board-to-board numbers. The only cost is that an incoming

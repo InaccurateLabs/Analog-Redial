@@ -389,12 +389,14 @@ static const char *install(const char *base)
             vTaskDelay(pdMS_TO_TICKS(200));
             resumes++;
         }
+        status = 0;                     /* not the last request's, if this one never connects */
         esp_http_client_handle_t c = open_url_from(url, total, &status);
         if (!c || (total ? status != 206 : status != 200)) {
             if (c) close_url(c);
             if (attempt == 0 || status == 200 || status == 416) {   /* the server won't do ranges, or said no */
                 static char e[64];
-                snprintf(e, sizeof(e), "couldn't download the pack (HTTP %d)", status);
+                if (status) snprintf(e, sizeof(e), "couldn't download the pack (HTTP %d)", status);
+                else        snprintf(e, sizeof(e), "couldn't connect to download the pack");
                 err = e;
             }
             continue;

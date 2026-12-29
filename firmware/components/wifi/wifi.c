@@ -153,6 +153,8 @@ int wifi_known_list(wifi_known_net_t *out, int max)
 esp_err_t wifi_known_add(const char *ssid, const char *pass)
 {
     if (!ssid || !ssid[0]) return ESP_ERR_INVALID_ARG;
+    /* Longer than Wi-Fi allows would save but never load again (the slot then reads as empty). */
+    if (strlen(ssid) > 32 || (pass && strlen(pass) > 64)) return ESP_ERR_INVALID_ARG;
     migrate_legacy_creds();
     int free_slot = -1;
     for (int i = 0; i < WIFI_MAX_NETWORKS; i++) {
@@ -163,7 +165,27 @@ esp_err_t wifi_known_add(const char *ssid, const char *pass)
             free_slot = i;
         }
     }
-    if (free_slot < 0) return ESP_ERR_NO_MEM; /* list full */
+    if (free_slot < 0) {
+        /* Full. The new network takes a slot anyway: otherwise a board carried somewhere new could be
+         * given the network on the setup page, restart, and never try it (only this list is tried).
+         * Out goes one whose password was refused, else the last slot that isn't the network last used. */
+        char last[33] = {0}, s0[33] = {0};
+        nvs_handle_t h;
+        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+            size_t n = sizeof(last);
+            if (nvs_get_str(h, "ssid", last, &n) != ESP_OK) last[0] = '\0';
+            nvs_close(h);
+        }
+        int victim = -1;
+        for (int i = 0; i < WIFI_MAX_NETWORKS && victim < 0; i++) if (s_bad_password[i]) victim = i;
+        for (int i = WIFI_MAX_NETWORKS - 1; i >= 0 && victim < 0; i--)
+            if (known_get(i, s0, sizeof(s0), NULL, 0) != ESP_OK || strcmp(s0, last) != 0) victim = i;
+        if (victim < 0) victim = WIFI_MAX_NETWORKS - 1;
+        s0[0] = '\0';
+        known_get(victim, s0, sizeof(s0), NULL, 0);
+        ESP_LOGW(TAG, "all %d saved networks are in use: '%s' replaces '%s'", WIFI_MAX_NETWORKS, ssid, s0);
+        return known_put(victim, ssid, pass);
+    }
     return known_put(free_slot, ssid, pass);
 }
 
@@ -796,9 +818,10 @@ esp_err_t wifi_request_setup_ap(void)
 
 esp_err_t wifi_save_credentials(const char *ssid, const char *password)
 {
-    wifi_known_add(ssid, password); /* remember it alongside any others */
+    esp_err_t err = wifi_known_add(ssid, password); /* remember it alongside any others */
+    if (err != ESP_OK) return err;                  /* not in the list = never tried: say so */
     nvs_handle_t h;
-    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    err = nvs_open(NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
     err = nvs_set_str(h, "ssid", ssid);
     if (err == ESP_OK) err = nvs_set_str(h, "pass", password);
@@ -985,9 +1008,10 @@ void wifi_live_hostname(char *out, size_t len)
 
 esp_err_t wifi_set_credentials(const char *ssid, const char *password)
 {
-    wifi_known_add(ssid, password); /* remember it alongside any others */
+    esp_err_t err = wifi_known_add(ssid, password); /* remember it alongside any others */
+    if (err != ESP_OK) return err;                  /* not in the list = never tried: say so */
     nvs_handle_t h;
-    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    err = nvs_open(NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
     err = nvs_set_str(h, "ssid", ssid);
     if (err == ESP_OK) err = nvs_set_str(h, "pass", password);
@@ -1142,7 +1166,7 @@ int wifi_scan(wifi_scan_result_t *out, int max)
     if (count == 0) return 0;
 
     wifi_ap_record_t *recs = calloc(count, sizeof(*recs));
-    if (!recs) return -1;
+    if (!recs) { esp_wifi_clear_ap_list(); return -1; }   /* or the driver keeps its copy of the list */
     err = esp_wifi_scan_get_ap_records(&count, recs);
     if (err != ESP_OK) {
         free(recs);

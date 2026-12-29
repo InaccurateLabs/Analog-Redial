@@ -67,6 +67,8 @@ static void load(void)
 
 static esp_err_t save_str(const char *k, const char *v, char *cache, size_t cache_len)
 {
+    /* One that doesn't fit the copy kept here would save, work until the next restart, and then not load. */
+    if (strlen(v) >= cache_len) return ESP_ERR_INVALID_SIZE;
     nvs_handle_t h;
     esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
@@ -122,6 +124,13 @@ esp_err_t voip_prov_set_url(const char *url)
     if (strcmp(clean, s_url) != 0) {
         save_str("token", "", s_token, sizeof(s_token));
         s_nmin = s_nmax = -1;
+        nvs_handle_t h;              /* the old server's number range must not come back at the next start */
+        if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+            nvs_erase_key(h, "nmin");
+            nvs_erase_key(h, "nmax");
+            nvs_commit(h);
+            nvs_close(h);
+        }
         s_offset_at_us = 0;          /* a different server: ask its clock again */
     }
     return save_str("url", clean, s_url, sizeof(s_url));
@@ -200,8 +209,8 @@ static int http_call(const char *method, const char *path, const char *body,
     int status = -1;
     resp[0] = '\0';
     if (esp_http_client_open(c, blen) == ESP_OK) {
-        if (blen == 0 || esp_http_client_write(c, body, blen) == blen) {
-            esp_http_client_fetch_headers(c);
+        if ((blen == 0 || esp_http_client_write(c, body, blen) == blen) &&
+            esp_http_client_fetch_headers(c) >= 0) {   /* no answer at all stays "can't reach", not "HTTP 0" */
             status = esp_http_client_get_status_code(c);
             int got = 0, n;
             while (got < (int)resp_len - 1 &&

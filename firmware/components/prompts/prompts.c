@@ -3,6 +3,8 @@
 #include "cJSON.h"
 #include "nvs_flash.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,6 +33,12 @@ typedef struct {
 
 static rec_t  *s_recs;
 static size_t  s_n, s_cap;
+
+/* The table is read by the web pages and changed by the speech job's task: without this a page could
+ * copy a text the other task had just freed. */
+static SemaphoreHandle_t s_mu;
+static void lock(void)   { if (s_mu) xSemaphoreTake(s_mu, portMAX_DELAY); }
+static void unlock(void) { if (s_mu) xSemaphoreGive(s_mu); }
 
 uint32_t prompts_hash(const char *text)
 {
@@ -176,6 +184,7 @@ static void migrate_nvs(void)
 
 void prompts_init(void)
 {
+    if (!s_mu) s_mu = xSemaphoreCreateMutex();
     for (size_t i = 0; i < s_n; i++) free(s_recs[i].text);
     s_n = 0;
     if (!load_file(FILE_MAIN) && load_file(FILE_BAK)) {
@@ -186,9 +195,8 @@ void prompts_init(void)
     ESP_LOGI(TAG, "%u prompts", (unsigned)s_n);
 }
 
-esp_err_t prompts_set_text(const char *name, const char *text)
+static esp_err_t set_text_locked(const char *name, const char *text)
 {
-    if (!name || !name[0]) return ESP_ERR_INVALID_ARG;
     int i = find(name);
 
     if (!text || !text[0]) {
@@ -198,8 +206,7 @@ esp_err_t prompts_set_text(const char *name, const char *text)
         free(s_recs[i].text);
         memmove(&s_recs[i], &s_recs[i + 1], (s_n - (size_t)i - 1) * sizeof(rec_t));
         s_n--;
-        save();
-        return ESP_OK;
+        return save() ? ESP_OK : ESP_FAIL;
     }
 
     if (i < 0) {
@@ -210,19 +217,30 @@ esp_err_t prompts_set_text(const char *name, const char *text)
         free(s_recs[i].text);
         s_recs[i].text = t;
     }
-    save();
     ESP_LOGI(TAG, "'%s' text set (%u chars)", name, (unsigned)strlen(text));
-    return ESP_OK;
+    return save() ? ESP_OK : ESP_FAIL;   /* not saved (storage full): it would be gone at the next start */
+}
+
+esp_err_t prompts_set_text(const char *name, const char *text)
+{
+    if (!name || !name[0]) return ESP_ERR_INVALID_ARG;
+    lock();
+    esp_err_t err = set_text_locked(name, text);
+    unlock();
+    return err;
 }
 
 void prompts_mark_generated(const char *name)
 {
+    lock();
     int i = find(name);
-    if (i < 0) return;
-    s_recs[i].generated = true;
-    s_recs[i].generated_hash = prompts_hash(s_recs[i].text);
-    save();
-    ESP_LOGI(TAG, "'%s' marked generated", name);
+    if (i >= 0) {
+        s_recs[i].generated = true;
+        s_recs[i].generated_hash = prompts_hash(s_recs[i].text);
+        save();
+        ESP_LOGI(TAG, "'%s' marked generated", name);
+    }
+    unlock();
 }
 
 static void copy_out(const rec_t *r, prompt_entry_t *out)
@@ -239,16 +257,19 @@ size_t prompts_count(void) { return s_n; }
 size_t prompts_list(prompt_entry_t *out, size_t max_entries)
 {
     size_t n = 0;
+    lock();
     for (size_t i = 0; i < s_n && n < max_entries; i++) copy_out(&s_recs[i], &out[n++]);
+    unlock();
     return n;
 }
 
 bool prompts_get(const char *name, prompt_entry_t *out)
 {
+    lock();
     int i = find(name);
-    if (i < 0) return false;
-    if (out) copy_out(&s_recs[i], out);
-    return true;
+    if (i >= 0 && out) copy_out(&s_recs[i], out);
+    unlock();
+    return i >= 0;
 }
 
 bool prompts_text_pending(const prompt_entry_t *e)
@@ -258,9 +279,11 @@ bool prompts_text_pending(const prompt_entry_t *e)
 
 void prompts_reset(void)
 {
+    lock();
     for (size_t i = 0; i < s_n; i++) free(s_recs[i].text);
     s_n = 0;
     storage_delete(FILE_MAIN);
     storage_delete(FILE_BAK);
+    unlock();
     ESP_LOGI(TAG, "prompt texts cleared");
 }
