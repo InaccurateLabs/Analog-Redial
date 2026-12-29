@@ -3228,6 +3228,114 @@ static int append_regen_card(char *buf, size_t cap, int off)
         "</form></div>", s_regen_running ? " disabled" : "");
 }
 
+/* ---- tone preview (Dial tone region card) ----
+ * Every tone the phone plays, with what it is for and a button that plays it in the browser (Web Audio,
+ * nothing on the phone line). The page carries each region's frequencies and timing, so the table follows
+ * the region picker before Save is pressed. Costs no memory on the board: it is page text only. */
+static int js_cadence(char *o, size_t n, const tone_cadence_t *c)
+{
+    int k = snprintf(o, n, "[");
+    for (int i = 0; i < c->n_phases && k < (int)n - 8; i++)
+        k += snprintf(o + k, n - (size_t)k, "%s%u", i ? "," : "", (unsigned)c->phase_ms[i]);
+    if (k < (int)n - 1) k += snprintf(o + k, n - (size_t)k, "]");
+    return k;
+}
+
+static void js_spec(char *o, size_t n, const tone_spec_t *t)
+{
+    int k = t->f2 > 0 ? snprintf(o, n, "[[%d,%d],", (int)t->f1, (int)t->f2) : snprintf(o, n, "[[%d],", (int)t->f1);
+    if (k < (int)n) k += js_cadence(o + k, n - (size_t)k, &t->cadence);
+    if (k < (int)n - 1) snprintf(o + k, n - (size_t)k, "]");
+}
+
+static const char TONE_PREVIEW_JS[] =
+    "var ac,ns=[],tm,cur,fm=document.getElementById('tonef');"
+    "function R(){return T[fm.enabled.checked?F:fm.region.value]||T.us}"
+    "function cd(c){var p=[],i;for(i=0;i<c.length;i++)p.push(c[i]/1000+' s '+(i%2?'off':'on'));return p.join(', ')}"
+    "function ds(s){return s[0].join(' + ')+' Hz, '+(s[1].length?cd(s[1]):'continuous')}"
+    "function up(){var r=R(),k,e;for(k in {d:1,r:1,b:1,o:1}){e=document.getElementById('tn_'+k);if(e)e.textContent=ds(r[k])}"
+    "e=document.getElementById('tn_x');if(e)e.textContent=r.d[0].join(' + ')+' Hz, three short pulses, then continuous';"
+    "e=document.getElementById('tn_g');if(e)e.textContent=cd(r.g);"
+    "e=document.getElementById('tr_w');if(e)e.style.display=r.i?'':'none';stop()}"
+    "function stop(){ns.forEach(function(n){try{n.stop()}catch(e){}});ns=[];clearTimeout(tm);"
+    "if(cur)cur.textContent='\\u25B6 Play';cur=null}"
+    "function tn(fr,t,d,g,to){fr.forEach(function(f){var o=ac.createOscillator(),a=ac.createGain(),v=g/fr.length;"
+    "o.frequency.setValueAtTime(f,t);if(to)o.frequency.linearRampToValueAtTime(to,t+d);"
+    "a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(v,t+.004);a.gain.setValueAtTime(v,t+d-.004);"
+    "a.gain.linearRampToValueAtTime(0,t+d);o.connect(a);a.connect(ac.destination);o.start(t);o.stop(t+d);ns.push(o)})}"
+    "function play(k,b){var was=cur;stop();if(was===b)return;"
+    "ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();"
+    "var t=ac.currentTime+.05,r=R(),e=t,i,s,c,x;"
+    "if(k=='x'){for(i=0;i<3;i++)tn(r.d[0],t+i*.2,.1,.25);tn(r.d[0],t+.6,2,.25);e=t+2.6}"
+    "else if(k=='c'){for(i=0;i<3;i++)tn([350,440],t+i*.2,.1,.2);e=t+.6}"
+    "else if(k=='a'){tn([1000],t,.6,.15);e=t+.6}"
+    "else if(k=='w'){tn([955],t,.33,.2);tn([1405],t+.33,.33,.2);tn([1798],t+.66,.36,.2);e=t+1.02}"
+    "else if(k=='h'){for(i=0;i<15;i++)tn([1400,2060,2450,2600],t+i*.2,.1,.3);e=t+3}"
+    "else if(k=='p'){tn([880],t,1.2,.2,220);tn([880],t+1.45,1.2,.2,220);e=t+2.65}"
+    "else{s=r[k];c=s[1];x=t;if(!c.length){tn(s[0],t,3,.25);e=t+3}"
+    "else while(x-t<4)for(i=0;i<c.length;i++){if(i%2==0){tn(s[0],x,c[i]/1000,.25);e=x+c[i]/1000}x+=c[i]/1000}}"
+    "cur=b;b.textContent='\\u25A0 Stop';tm=setTimeout(stop,(e-t)*1000+150)}"
+    "fm.addEventListener('change',up);up();";
+
+static __attribute__((noinline)) int append_tone_preview(char *buf, size_t cap, int off, const char *effective)
+{
+    static const struct { char key; const char *id_key, *name, *use; bool by_region; } ROWS[] = {
+        { 'd', "tones.pv.dial",     "Dial tone",           "Handset lifted: ready for a number", true },
+        { 'x', "tones.pv.dialout",  "Second dial tone",    "After 9, for a call through the paired mobile phone", true },
+        { 'r', "tones.pv.ringback", "Ringback",            "The phone you called is ringing", true },
+        { 'b', "tones.pv.busy",     "Busy",                "The phone you called is in use", true },
+        { 'o', "tones.pv.reorder",  "Reorder (fast busy)", "The call can't go through: hang up and try again", true },
+        { 'w', "tones.pv.intercept","Wrong number tone",   "Before the \"number you dialed\" message (North America only)", false },
+        { 'c', "tones.pv.confirm",  "Confirmation",        "A dialed setting was accepted", false },
+        { 'a', "tones.pv.beep",     "Record beep",         "Start speaking: a message is being recorded", false },
+        { 'h', "tones.pv.offhook",  "Off-hook alert",      "The handset was left off the hook (much louder on the phone)", false },
+        { 'p', "tones.pv.power",    "Power warning",       "First pickup after a power problem", false },
+    };
+    static const char *const FIXED[] = { "955, 1405, 1798 Hz, one after another", "350 + 440 Hz, three short beeps",
+                                         "1000 Hz, 0.6 s", "1400 + 2060 + 2450 + 2600 Hz, 0.1 s on, 0.1 s off",
+                                         "880 Hz sliding down to 220 Hz, twice" };
+    off = appendf(buf, cap, off,
+        "<h3>%s</h3><table class=\"mini\" id=\"tonet\"><tr><th>%s</th><th>%s</th><th>%s</th><th></th></tr>",
+        i18n_str("tones.pv.title", "The tones, and a preview"),
+        i18n_str("tones.pv.col_tone", "Tone"), i18n_str("tones.pv.col_use", "When you hear it"),
+        i18n_str("tones.pv.col_sound", "Sound"));
+    int fixed = 0;
+    for (size_t i = 0; i < sizeof(ROWS) / sizeof(ROWS[0]); i++) {
+        char name_key[32], use_key[32];
+        snprintf(name_key, sizeof(name_key), "%s", ROWS[i].id_key);
+        snprintf(use_key, sizeof(use_key), "%s.use", ROWS[i].id_key);
+        off = appendf(buf, cap, off,
+            "<tr id=\"tr_%c\"><td>%s</td><td>%s</td><td id=\"tn_%c\">%s</td>"
+            "<td><button type=\"button\" onclick=\"play('%c',this)\">&#9654; Play</button></td></tr>",
+            ROWS[i].key, i18n_str(name_key, ROWS[i].name), i18n_str(use_key, ROWS[i].use), ROWS[i].key,
+            ROWS[i].by_region ? "" : FIXED[fixed], ROWS[i].key);
+        if (!ROWS[i].by_region) fixed++;
+    }
+    off = appendf(buf, cap, off,
+        "</table><p class=\"hint\">%s <span id=\"tn_g\"></span>. %s</p><script>(function(){var F='%s',T={",
+        i18n_str("tones.pv.bell", "The bell rings:"),
+        i18n_str("tones.pv.hint", "The preview plays through this computer or phone, not the telephone, and "
+                                  "follows the region picked above before you save it."),
+        effective);
+    for (size_t i = 0; i < TONE_REGIONS_N; i++) {
+        const tone_region_t *r = &TONE_REGIONS[i];
+        const tone_region_extra_t *x = &TONE_REGION_EXTRA_FALLBACK;
+        for (size_t k = 0; k < TONE_REGION_EXTRAS_N; k++)
+            if (strcmp(TONE_REGION_EXTRAS[k].code, r->code) == 0) x = &TONE_REGION_EXTRAS[k];
+        char d[48], rb[48], b[48], o[48], g[40];
+        js_spec(d, sizeof(d), &r->dial);
+        js_spec(rb, sizeof(rb), &r->ringback);
+        js_spec(b, sizeof(b), &r->busy);
+        js_spec(o, sizeof(o), &x->reorder);
+        js_cadence(g, sizeof(g), &x->ring);
+        off = appendf(buf, cap, off, "%s:{d:%s,r:%s,b:%s,o:%s,g:%s,i:%d},", r->code, d, rb, b, o, g,
+                      strcmp(r->code, "us") == 0);
+    }
+    off = appendf(buf, cap, off, "};");
+    off = appendf(buf, cap, off, "%s", TONE_PREVIEW_JS);
+    return appendf(buf, cap, off, "window.play=play})();</script>");
+}
+
 static int append_phone_settings_tab(char *buf, size_t cap, int off)
 {
     int num_lines = board_hw_config_get().num_lines;
@@ -3432,8 +3540,8 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
     }
 
     off = appendf(buf, cap, off,
-        "<div class=\"card\"><h2>%s</h2>"
-        "<form method=\"POST\" action=\"/tone_lang_set\" class=\"settings-form\">"
+        "<div class=\"card wide\" id=\"tones\"><h2>%s</h2>"
+        "<form method=\"POST\" action=\"/tone_lang_set\" class=\"settings-form\" id=\"tonef\">"
         "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s "
         "onchange=\"this.form.region.style.opacity=this.checked?'.45':'1';\"> %s</label>"
         "<label>%s</label>"
@@ -3444,7 +3552,7 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         "<details><summary>%s</summary>"
         "<table class=\"mini\"><tr><th>%s</th><th>%s</th></tr>%s</table>"
         "<p class=\"hint\">%s</p></details>"
-        "</form></div>",
+        "</form>",
         i18n_str("tones.region.title", "Dial tone region"),
         tone_follow_lang ? " checked" : "",
         i18n_str("tones.region.follow_label", "Follow my UI language"),
@@ -3465,6 +3573,8 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
                  "&mdash; English especially, which could mean the US, the UK, Australia or "
                  "India &mdash; falls back to North America, so untick the box and pick a region "
                  "if that's not what you want."));
+    off = append_tone_preview(buf, cap, off, effective);
+    off = appendf(buf, cap, off, "</div>");
 
     board_offhook_alert_t roh = board_offhook_alert_get();
     char roh_status[48];
