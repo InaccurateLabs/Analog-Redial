@@ -82,7 +82,7 @@ An accessory on J11 must avoid 0x10 and 0x38. Keep the bus at 100 kHz: J11 can c
 
 ## 4. microSD and line 1 together
 
-GPIO18-21 go to the microSD socket only, so there's nothing to choose: fit U3, J8 and C17 for a second line, put a card in for microSD, or both. Settings → General → Board hardware still says how many lines are fitted.
+GPIO18-21 go to the microSD socket only, so there's nothing to choose: fit U3, J8 and C17 for a second line, put a card in for microSD, or both. Settings → Hardware → Board hardware still says how many lines are fitted.
 
 ## 5. SLICs, codec, power, J2
 
@@ -120,7 +120,7 @@ A BM64 carrier needs its audio settings written to the module's EEPROM once. The
 | Pin 1 (P2_0, programming mode) | **J10 pin 2 (P4)** | expander pin 100 |
 | Pin 2 (RST_N, reset) | **J10 pin 3 (P5)** | expander pin 101 |
 
-1. Wire the two leads (pin 1 to P4, pin 2 to P5) with the carrier plugged into J2 as usual, and choose **BM64** under Settings → General → Board hardware.
+1. Wire the two leads (pin 1 to P4, pin 2 to P5) with the carrier plugged into J2 as usual, and choose **BM64** under Settings → Hardware → Board hardware.
 2. Start the check: Settings → Bluetooth → **Check and repair module configuration**. Bluetooth drops for about 15 s. It lists six EEPROM bytes and writes only the ones that are wrong, so it is safe to run again and a module that is already set up reports "all 6 bytes correct".
 3. If the leads are on each other's pins, the firmware tries them the other way round once and remembers a swap that works.
 4. **Take both wires off afterwards.** They sit on J10's P4 and P5, and those pins drive the module's reset and mode inputs if anything switches them: a dial code, Home Assistant or the J10 test buttons would reset the module.

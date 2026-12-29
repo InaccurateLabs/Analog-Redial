@@ -329,6 +329,8 @@ static int appendf(char *buf, size_t cap, int off, const char *fmt, ...)
     return off + (n > 0 ? n : 0);
 }
 
+static void fmt_duration(uint32_t secs, char *out, size_t len);
+
 /* httpd_req_recv() returns whatever has arrived so far, which can be only part
  * of a body that came in more than one packet; taking that as the whole form
  * silently dropped the fields at its end. Reads until `len` bytes or the end
@@ -1010,6 +1012,13 @@ static void html_escape(const char *in, char *out, size_t outsz)
     out[o] = '\0';
 }
 
+/* The same fold for a hint that is already inside <p class="hint">...</p>
+ * (most are, as one %s): write "Lead." HINT_FOLD "The rest." HINT_FOLD_END.
+ * It closes that paragraph after the lead, puts the rest in the folded part,
+ * and leaves an empty hidden paragraph for the caller's own </p> to close. */
+#define HINT_FOLD     "</p><details class=\"hint-detail\"><summary></summary><p class=\"hint\">"
+#define HINT_FOLD_END "</p></details><p class=\"hint\" hidden>"
+
 /* A card's explanatory text as a short always-visible lead line plus a
  * collapsed <details> for the rest, instead of one long <p class="hint">
  * paragraph -- the fine print was hard to read and cluttered the page
@@ -1485,7 +1494,7 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         snprintf(msg, sizeof(msg),
             i18n_str("hazard.brownout",
                      "&#128267; This board restarted because its power supply dipped too low "
-                     "(a brownout) -- %u time(s) so far. Calls and clips can cut out before that "
+                     "(a brownout) — %u time(s) so far. Calls and clips can cut out before that "
                      "happens. Use a 5 V supply rated 2 A or more; some battery packs and weak "
                      "USB ports can't keep up. Details in <a href=\"/settings?tab=hardware\">"
                      "Settings &rarr; Hardware</a>."),
@@ -1520,10 +1529,10 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
             "<div class=\"hazard-banner\">%s</div>",
             i18n_str("hazard.sd_line1_conflict",
                      "&#9888; microSD card detected, but this board is configured for 2 lines "
-                     "-- microSD and line 1 share the same wiring and can't both be active. "
-                     "Line 1 has been disabled until this is fixed: remove the card, or "
-                     "reconfigure this board in <a href=\"/settings?tab=general#hwconfig\">Settings "
-                     "&rarr; General &rarr; Board hardware</a> if it's actually meant to be single-line + microSD."));
+                     "— microSD and line 2 share the same wiring and can't both be active. "
+                     "Line 2 has been disabled until this is fixed: remove the card, or "
+                     "reconfigure this board in <a href=\"/settings?tab=hardware#hwconfig\">Settings "
+                     "&rarr; Hardware &rarr; Board hardware</a> if it's actually meant to be single-line + microSD."));
     }
     if (board_type_mismatch()) {
         char recorded[16];
@@ -1532,8 +1541,8 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         snprintf(mismatch_hint, sizeof(mismatch_hint),
             i18n_str("hazard.board_type_mismatch",
                      "&#9888; This firmware is built for <b>%s</b>, but this board last "
-                     "confirmed booting as <b>%s</b> -- GPIO pin routing differs between board "
-                     "types, so things like microSD or line 1 may silently misbehave. Reflash "
+                     "confirmed booting as <b>%s</b> — GPIO pin routing differs between board "
+                     "types, so things like microSD or line 2 may silently misbehave. Reflash "
                      "the correct firmware, or if this board genuinely changed, confirm it in "
                      "<a href=\"/settings?tab=hardware\">Settings &rarr; Hardware</a> (Board type mismatch)."),
             board_pcb_variant_name(), recorded[0] ? recorded : "(unknown)");
@@ -1657,7 +1666,7 @@ static const char *wifi_signal_label(int rssi)
     if (rssi >= -55) return "excellent";
     if (rssi >= -65) return "good";
     if (rssi >= -72) return "fair";
-    return "weak -- move the board or the router closer";
+    return "weak — move the board or the router closer";
 }
 
 /* Setup page served on the SoftAP: an SSID picker (scanned live) + password
@@ -1835,7 +1844,7 @@ static int append_first_boot_banner(char *buf, size_t cap, int off)
         "<div class=\"card wide firstboot\"><h2>%s</h2>"
         "<p class=\"hint\">%s</p>",
         i18n_str("firstboot.title", "First-time setup"),
-        i18n_str("firstboot.intro", "Quick one-time check -- confirm these and this won't show again."));
+        i18n_str("firstboot.intro", "Quick one-time check — confirm these and this won't show again."));
 
     if (!name_done) {
         off = appendf(buf, cap, off,
@@ -1864,12 +1873,12 @@ static int append_first_boot_banner(char *buf, size_t cap, int off)
             "%s</button></div>"
             "</form>"
             "<p class=\"hint\">%s</p>",
-            i18n_str("firstboot.hw.label_v6", "Hardware type -- is the second phone line's AG1171 fitted?"),
+            i18n_str("firstboot.hw.label_v6", "Hardware type — is the second phone line's AG1171 fitted?"),
             cfg.num_lines > 1 ? " selected" : "",
             cfg.num_lines == 1 ? " selected" : "",
             i18n_str("firstboot.hw.button", "Confirm hardware type"),
             i18n_str("firstboot.hw.hint", "Pre-selected from onboard signals so it should already "
-                     "be right and working -- just double-check it matches what you actually "
+                     "be right and working — just double-check it matches what you actually "
                      "built before confirming."));
 #else
         off = appendf(buf, cap, off,
@@ -1884,14 +1893,14 @@ static int append_first_boot_banner(char *buf, size_t cap, int off)
             "%s</button></div>"
             "</form>"
             "<p class=\"hint\">%s</p>",
-            i18n_str("firstboot.hw.label", "Hardware type -- this board carries either a second "
+            i18n_str("firstboot.hw.label", "Hardware type — this board carries either a second "
                      "phone line or a microSD card, never both"),
             cfg.num_lines > 1 ? " selected" : "",
             (cfg.num_lines == 1 && cfg.has_microsd) ? " selected" : "",
             (cfg.num_lines == 1 && !cfg.has_microsd) ? " selected" : "",
             i18n_str("firstboot.hw.button", "Confirm hardware type"),
             i18n_str("firstboot.hw.hint", "Pre-selected from onboard signals so it should already "
-                     "be right and working -- just double-check it matches what you actually "
+                     "be right and working — just double-check it matches what you actually "
                      "built before confirming."));
 #endif
     }
@@ -1941,6 +1950,8 @@ static esp_err_t index_handler(httpd_req_t *req)
     char ip[16];
     wifi_get_ip_str(ip, sizeof(ip));
     int64_t uptime_s = esp_timer_get_time() / 1000000;
+    char up_txt[24];
+    fmt_duration((uint32_t)uptime_s, up_txt, sizeof(up_txt));
     char hb[16], su[16], sc[16];
 
     /* This page now also carries the merged Dial Guide cards (formerly
@@ -1985,7 +1996,6 @@ static esp_err_t index_handler(httpd_req_t *req)
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s%s%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s, %d dBm (%s)</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
-        "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%lld s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s / %s%s</span></div>"
         "</div>",
@@ -1997,8 +2007,7 @@ static esp_err_t index_handler(httpd_req_t *req)
         i18n_str("status.system.wifi", "WiFi"),
         wifi_get_ssid()[0] ? ssid_esc : i18n_str("status.system.not_configured", "(not configured)"),
         wifi_rssi(), wifi_signal_label(wifi_rssi()),
-        i18n_str("status.system.ip", "IP"), ip,
-        i18n_str("status.system.uptime", "Uptime"), (long long)uptime_s,
+        i18n_str("status.system.uptime", "Uptime"), up_txt,
         i18n_str("status.system.free_heap", "Free heap"),
         fmt_bytes(esp_get_free_heap_size(), hb, sizeof(hb)),
         i18n_str("status.system.storage_used", "Storage used"),
@@ -2020,7 +2029,7 @@ static esp_err_t index_handler(httpd_req_t *req)
         else                          snprintf(caller, sizeof(caller), "%s", "&mdash;");
 
         char line_title[32];
-        snprintf(line_title, sizeof(line_title), i18n_str("status.line.title", "Line %d"), l);
+        snprintf(line_title, sizeof(line_title), i18n_str("status.line.title", "Line %d"), l + 1);
         off = appendf(buf, cap, off,
             "<div class=\"card\"><h2>%s</h2>"
             "<div class=\"statusrow\"><span class=\"label\">%s</span>"
@@ -2548,7 +2557,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
                 "<button type=\"submit\">%s</button></form></td></tr>",
                 esc, active ? " \xe2\x97\x8f" : "",
                 known[i].bad_password
-                    ? " <span class=\"pill off\">password refused -- pick it above and enter it again</span>"
+                    ? " <span class=\"pill off\">password refused — pick it above and enter it again</span>"
                     : "",
                 known[i].has_password ? "\xf0\x9f\x94\x92" : "\xe2\x80\x94",
                 esc, i18n_str("general.wifi.forget", "Forget"));
@@ -2595,12 +2604,10 @@ static int append_general_tab(char *buf, size_t cap, int off)
         i18n_str("general.wifi.saved_title", "Saved networks"),
         i18n_str("general.wifi.saved_col", "Network"), saved_rows,
         i18n_str("general.wifi.saved_hint",
-                 "Saving a network adds it here rather than replacing the others. On boot the "
-                 "board scans and joins whichever saved network has the strongest signal, so "
-                 "carrying it somewhere else works as soon as that network is saved once. "
-                 "&#9679; marks the one currently in use; up to 5 are kept."),
+                 "Up to 5 are kept, and the board joins the strongest one it can hear. "
+                 "&#9679; marks the one in use."),
         i18n_str("general.wifi.hint",
-                 "Saved to flash (NVS); the device reconnects immediately, no reboot needed."),
+                 "The board reconnects straight away; no restart needed."),
         WIFI_SCAN_JS);
 
     /* Stay on one access point (wifi.h). */
@@ -2628,20 +2635,17 @@ static int append_general_tab(char *buf, size_t cap, int off)
             "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s%s> Stay on the access point "
             "in use now</label>"
             "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
-            "<p class=\"hint\">For homes with more than one access point under one network name: a mesh, or a "
-            "router plus an extender. A board that hears two of them about equally well can keep switching "
-            "between them, and each switch drops a call and the web page for a few seconds. Tick this while "
-            "the board is on the access point you want (the closest, usually) and it stays there. If that "
-            "access point stops answering, the board joins another one with the same name after two tries, "
-            "and goes back to the chosen one the next time it reconnects. Untick it before moving the board "
-            "to another room.</p></div>",
+            "<p class=\"hint\">For a mesh, or a router with an extender: stops the board switching between "
+            "access points, which drops a call for a few seconds each time." HINT_FOLD
+            "Tick this while the board is on the access point you want (the closest, usually). If that "
+            "one stops answering, the board joins another with the same name after two tries, and goes "
+            "back to the chosen one the next time it reconnects. Untick it before moving the board to "
+            "another room." HINT_FOLD_END "</p></div>",
             now_s,
             locked ? "<div class=\"statusrow\"><span class=\"label\">Staying on</span><span>" : "",
             lock_s, locked ? "</span></div>" : "",
             locked ? " checked" : "", on_ap || locked ? "" : " disabled");
     }
-
-    off = append_hw_config_tab(buf, cap, off);
 
     /* Timezone folded into this card as a curated dropdown (UI_TIMEZONES)
      * instead of its own separate card with a freeform POSIX TZ string --
@@ -2706,11 +2710,10 @@ static int append_general_tab(char *buf, size_t cap, int off)
             i18n_str("general.button.save", "Save"),
             chosen ? "" : "No zone has been chosen yet, so times show in UTC. ",
             i18n_str("general.timezone.hint",
-                     "Used for every time shown in the web UI (recordings, the activity log) "
-                     "and for the quiet-hours window. Recording <i>file names</i> stay in UTC "
-                     "so they sort correctly and don't shift if you move. The board gets only "
-                     "UTC from the network; it can't learn your zone from Wi-Fi, so it asks "
-                     "your browser."));
+                     "Used for the times shown on these pages and for quiet hours." HINT_FOLD
+                     "Recording <i>file names</i> stay in UTC, so they sort correctly and don't "
+                     "shift if you move. The network gives the board only UTC, so it asks your "
+                     "browser for the zone." HINT_FOLD_END));
         off = appendf(buf, cap, off,
             "<script>(function(){try{"
             "var want=Intl.DateTimeFormat().resolvedOptions().timeZone;"
@@ -2743,12 +2746,12 @@ static int append_general_tab(char *buf, size_t cap, int off)
         i18n_str("general.button.save", "Save"));
     off = append_hint(buf, cap, off,
         i18n_str("general.quiethours.hint_lead",
-                 "While enabled, nothing rings during this window: incoming calls go to the "
-                 "answering machine if it's on (otherwise the caller hears ringing and nobody "
-                 "answers), and timers and alarms stay silent (lift the handset to hear them; the "
-                 "Alarm card can let alarms ring anyway). "
-                 "Bluetooth calls ring only on your mobile."),
+                 "Nothing rings during this window."),
         i18n_str("general.quiethours.hint_detail",
+                 "Incoming calls go to the answering machine if it's on (otherwise the caller "
+                 "hears ringing and nobody answers). Timers and alarms stay silent: lift the "
+                 "handset to hear them, or let alarms ring anyway on the Alarm card. Bluetooth "
+                 "calls ring only on your mobile. "
                  "Old mechanical ringers are loud, and not everyone wants one going off at "
                  "2 a.m. This window uses the Time zone set in the card above. "
                  "Start later than end (e.g. 21:00-07:00) means "
@@ -3244,7 +3247,7 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
             i18n_str("am.inactive_hint",
                      "Nothing can ring in to trigger this yet: VOIP is off (Settings -> VOIP) "
                      "and this board only has one line, so there's no way for a call to reach "
-                     "it. Settings below are saved either way -- they'll take effect as soon as "
+                     "it. Settings below are saved either way — they'll take effect as soon as "
                      "VOIP is enabled or a second line is configured."));
     }
     off = appendf(buf, cap, off, "<div class=\"amcols\">");
@@ -3257,8 +3260,8 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         bool have_greeting = (storage_read(greeting, &probe, sizeof(probe), &got) == ESP_OK);
 
         char line_h3[32], save_line[48];
-        snprintf(line_h3, sizeof(line_h3), i18n_str("status.line.title", "Line %d"), l);
-        snprintf(save_line, sizeof(save_line), i18n_str("speaker.save_line", "Save line %d"), l);
+        snprintf(line_h3, sizeof(line_h3), i18n_str("status.line.title", "Line %d"), l + 1);
+        snprintf(save_line, sizeof(save_line), i18n_str("speaker.save_line", "Save line %d"), l + 1);
         off = appendf(buf, cap, off,
             "<div class=\"amcol\"><h3>%s</h3>"
             "<form method=\"POST\" action=\"/answering_machine\" class=\"settings-form\">"
@@ -3326,9 +3329,9 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
                  "The default is built in (\"Leave a message after the beep\") until you "
                  "generate your own wording with text-to-speech above. To record a line's "
                  "own greeting: pick up that line's phone, dial 8-9-9, speak after the beep, "
-                 "and hang up (or pause ~8s) to save -- it replaces the previous one. After "
+                 "and hang up (or pause ~8s) to save — it replaces the previous one. After "
                  "the configured rings, the line auto-answers, plays the greeting then a "
-                 "beep, then records the caller -- capped at the length above or ~8s of "
+                 "beep, then records the caller — capped at the length above or ~8s of "
                  "silence, whichever comes first. Picking up the handset at any point takes "
                  "the call live instead."));
     off = appendf(buf, cap, off,
@@ -3346,9 +3349,9 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
          * other. The bar under the slider is green up to the highest level the
          * Diagnostics audio-level check found clean on THIS board, amber above. */
         char line_label[32];
-        snprintf(line_label, sizeof(line_label), i18n_str("status.line.title", "Line %d"), l);
+        snprintf(line_label, sizeof(line_label), i18n_str("status.line.title", "Line %d"), l + 1);
         char save_line[48];
-        snprintf(save_line, sizeof(save_line), i18n_str("speaker.save_line", "Save line %d"), l);
+        snprintf(save_line, sizeof(save_line), i18n_str("speaker.save_line", "Save line %d"), l + 1);
         unsigned clean = board_speaker_clean_max_get(l);
         int shown = vol < SPK_MIN ? SPK_MIN : vol > SPK_MAX ? SPK_MAX : vol;
         char clean_note[160], bar[96] = "";
@@ -3377,12 +3380,9 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
     off = appendf(buf, cap, off,
         "<p class=\"hint\">%s</p></div>",
         i18n_str("speaker.hint",
-                 "Drag while on a call to hear the change live (applied immediately, not saved "
-                 "yet) -- click Save once you land on a level you like. Each step is 1.5 dB and "
-                 "30 is the codec's 0 dB point. Set it too high and the phone line's audio "
-                 "input distorts, which you hear as a harsh dial tone; the default is 30 (0 dB). "
-                 "Same scale as the bring-up <code>spkamp</code> console command, and "
-                 "<code>tonetest</code> measures the distortion at a given level."));
+                 "Drag during a call to hear the change, then press Save. 30 is the default." HINT_FOLD
+                 "Each step is 1.5 dB, and 30 is 0 dB. Set too high, the phone line's input "
+                 "distorts, which sounds like a harsh dial tone." HINT_FOLD_END));
     bool tone_follow_lang = board_tone_follow_language_get();
     char cur_lang[8], cur_region[8];
     board_language_get(cur_lang, sizeof(cur_lang));
@@ -3499,7 +3499,7 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
                  "switches use (1400+2060+2450+2600&nbsp;Hz, 100&nbsp;ms on/off, per Telcordia "
                  "GR-506-CORE) once dial tone has gone untouched this long. Hanging up stops "
                  "it. The clock restarts on every return to dial tone, so only a genuinely "
-                 "forgotten handset ever reaches it. Takes effect on the next dial tone -- no "
+                 "forgotten handset ever reaches it. Takes effect on the next dial tone — no "
                  "reboot."));
     off = appendf(buf, cap, off, "</div>");
 
@@ -3550,10 +3550,10 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         "<form method=\"POST\" action=\"/number_pause\" class=\"settings-form\">"
         "<label>Seconds <input type=\"number\" name=\"seconds\" min=\"%d\" max=\"%d\" value=\"%u\"></label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
-        "<p class=\"hint\">When the digits dialled so far already make a complete number but a longer one starts "
-        "the same way (a scavenger hunt's 12 and the weather's 1212), the phone waits this long for more digits "
-        "before it takes the shorter one. %d seconds by default. Too short, and a slow rotary dialler pausing "
-        "mid-number gets the shorter one. On a touch-tone phone, # after the number skips the wait.</p></div>",
+        "<p class=\"hint\">How long the phone waits for more digits when a shorter number is already complete "
+        "(12, when 1212 also exists). %d seconds by default." HINT_FOLD
+        "Too short, and a slow rotary dialler pausing mid-number gets the shorter one. On a touch-tone "
+        "phone, # after the number skips the wait." HINT_FOLD_END "</p></div>",
         BOARD_NUM_PAUSE_MIN_S, BOARD_NUM_PAUSE_MAX_S, (unsigned)board_number_pause_get(), BOARD_NUM_PAUSE_DEFAULT_S);
 
     dialplan_modes_t *m = dialplan_modes();
@@ -3563,11 +3563,8 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         i18n_str("general.button.turn_off", "Turn off"), "821",
         i18n_str("general.button.turn_on", "Turn on"), "822", -1,
         i18n_str("general.readback.hint",
-                 "Echoes each digit back as you dial it. Useful well beyond debugging: a "
-                 "preschool phone where children hear the number they just dialled, or a "
-                 "visually impaired user confirming a digit without a display. Each "
-                 "digit is spoken from the board's number recordings (a short touch-tone "
-                 "burst stands in if they're missing). Persists to flash."));
+                 "Speaks each digit back as you dial it: for children, or for dialling "
+                 "without looking."));
 
     off = appendf(buf, cap, off,
         "<div class=\"card\"><h2>%s</h2>", i18n_str("aec.title", "Echo cancellation"));
@@ -3575,10 +3572,10 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         uint32_t ms = board_aec_delay_get(l, AEC_DEFAULT_DELAY_MS);
         bool aec_on = aec_is_enabled(l);
         char line_label[32], delay_label[32];
-        snprintf(line_label, sizeof(line_label), i18n_str("status.line.title", "Line %d"), l);
-        snprintf(delay_label, sizeof(delay_label), i18n_str("aec.line_delay", "Line %d delay"), l);
+        snprintf(line_label, sizeof(line_label), i18n_str("status.line.title", "Line %d"), l + 1);
+        snprintf(delay_label, sizeof(delay_label), i18n_str("aec.line_delay", "Line %d delay"), l + 1);
         char measure_line[48];
-        snprintf(measure_line, sizeof(measure_line), i18n_str("aec.measure_line", "Measure line %d"), l);
+        snprintf(measure_line, sizeof(measure_line), i18n_str("aec.measure_line", "Measure line %d"), l + 1);
         off = appendf(buf, cap, off,
             "<div class=\"statusrow\"><span class=\"label\">%s</span>"
             "<span class=\"pill %s\">%s</span></div>"
@@ -3614,7 +3611,7 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         i18n_str("aec.hint_detail",
                  "An uncalibrated or wrongly-delayed canceller can make echo worse, not "
                  "better. To calibrate: pick up the handset (off-hook), make sure it's not "
-                 "in a call, then click Measure -- it plays a short burst out the earpiece "
+                 "in a call, then click Measure — it plays a short burst out the earpiece "
                  "and listens on the same line's own mic to find its local echo delay, the "
                  "number the canceller needs to align against. Each of the 3 measurements "
                  "first listens to the background for 1.5 s and only counts if it stayed "
@@ -3658,7 +3655,7 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
         "</script>",
         i18n_str("aec.js.measuring", "Measuring..."),
         i18n_str("aec.js.no_echo", "No echo detected in"),
-        i18n_str("aec.js.tries", "tries -- off-hook and not in a call?"),
+        i18n_str("aec.js.tries", "tries — off-hook and not in a call?"),
         i18n_str("aec.js.delay_fmt", "Delay %1ms, tail %2ms, span ~%3ms (%4 taps),"),
         i18n_str("aec.js.consistent", "consistent."),
         i18n_str("aec.js.apply", "Use %1 ms"),
@@ -3823,7 +3820,7 @@ static int append_prompt_field_rows(char *buf, size_t cap, int off, const char *
            : pending ? "Pending: text changed since last generate."
                      : "Up to date with the generated audio.")
         : (text[0] ? ""   /* the built-in text, shown as it is: nothing to flag */
-                   : "No text set -- this clip stays silent/skipped until generated.");
+                   : "No text set — this clip stays silent/skipped until generated.");
 
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/prompt_text_set\" class=\"settings-form\">"
@@ -3879,7 +3876,7 @@ static int append_prompt_field_rows(char *buf, size_t cap, int off, const char *
         off = appendf(buf, cap, off,
             "<p class=\"hint\">Generate + upload with "
             "<code>firmware/bringup/gen_prompt.py --sync HOST --secret ...</code> "
-            "(local text-to-speech, no server dependency) -- set a setup password "
+            "(local text-to-speech, no server dependency) — set a setup password "
             "under Settings &rarr; General to get an exact, ready-to-paste command here.</p>");
     }
     return off;
@@ -3900,7 +3897,7 @@ static int append_setup_password_card(char *buf, size_t cap, int off)
         "gets its own random one; change it only if you want to.",
         "Not needed to make or receive calls. It lets "
         "<code>firmware/bringup/gen_prompt.py --sync HOST --secret ...</code> fetch this "
-        "board's prompt text and push back the generated audio -- every prompt-text field "
+        "board's prompt text and push back the generated audio — every prompt-text field "
         "shows a ready-to-paste copy of that command with this password filled in. It is "
         "also the credential for <code>GET /api/prompt_requests?secret=...</code>, enforced "
         "only for callers off this board's own LAN (e.g. over a VPN); anyone on the LAN can "
@@ -4816,7 +4813,7 @@ static int append_operator_tab(char *buf, size_t cap, int off,
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">%s</button></div>"
         "</form></div>",
         i18n_str("operator.upload_hint",
-                 "Or upload audio directly below (converted automatically to 8kHz mono) -- "
+                 "Or upload audio directly below (converted automatically to 8kHz mono) — "
                  "either way replaces what plays."),
         i18n_str("operator.audio_label", "Replacement audio (any audio file)"),
         i18n_str("operator.upload_button", "Upload"));
@@ -5012,7 +5009,7 @@ static int append_voip_prov_section(char *buf, size_t cap, int off)
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button>"
         "<button type=\"submit\" formaction=\"/voip_prov_find\">Find on network</button></div>"
         "</form>",
-        url_esc, voip_prov_has_key() ? "saved -- leave blank to keep" : "name.secret");
+        url_esc, voip_prov_has_key() ? "saved — leave blank to keep" : "name.secret");
     if (s_prov_cfg_msg[0]) {
         off = append_prov_result(buf, cap, off, "provcfg", s_prov_cfg_ok, s_prov_cfg_msg);
     } else if (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled())) {
@@ -5162,21 +5159,15 @@ static int append_home_calls_card(char *buf, size_t cap, int off)
     off = appendf(buf, cap, off,
         "<div class=\"card wide\"><h2>Board-to-board calls (local VoIP)</h2>"
         "<div class=\"twocols\"><div>"
-        "<p class=\"hint\">Analog Redial boards on the same Wi-Fi network can call each other "
-        "directly, with no server and no internet. Each line gets a free 4-digit number the "
-        "first time the board is on your network (change it below if you like); any other board "
-        "on your network dials it. The same 4 digits are the line's default extension if you "
-        "later use a VoIP server, where other boards dial their SIP prefix first (555 + the 4 digits "
-        "unless changed).</p>"
-        "<p class=\"hint\">When to use it: the simplest way to connect two phones is to plug "
-        "both into <b>one board</b> (a two-line board), and they call each other by dialling "
-        "3-2-1. When that's hard to wire, for example the phones are in different rooms, use "
-        "<b>one board for each phone</b> and number them here, so each phone dials the "
-        "other's number.</p>"
-        "<p class=\"hint\">How it differs from the <b>VoIP server</b> section below: board-to-board "
-        "calls only reach other Analog Redial boards on this same network and need nothing "
-        "else. A VoIP server (your own Asterisk) reaches any phone registered with it, at "
-        "home or away, but you have to run one.</p>");
+        "<p class=\"hint\">Analog Redial boards on the same Wi-Fi network call each other "
+        "directly, with no server and no internet: dial the other line's number." HINT_FOLD
+        "Each line picks a free 4-digit number the first time the board joins your network; change "
+        "it below if you like. On a VoIP server the same 4 digits are the line's default extension, "
+        "dialled after the SIP prefix (555 unless changed).<br><br>"
+        "Two phones in one room are simplest on <b>one two-line board</b>, where they call each "
+        "other with 3-2-1. Phones in different rooms get <b>one board each</b>, numbered here.<br><br>"
+        "A <b>VoIP server</b> (below) is different: it reaches any phone registered with it, at home "
+        "or away, but you have to run one." HINT_FOLD_END "</p>");
     for (int l = 0; l < lines; l++) {
         const char *num = homecall_number(l);
         off = appendf(buf, cap, off,
@@ -5238,17 +5229,16 @@ static int append_local_targets_card(char *buf, size_t cap, int off)
 {
     off = appendf(buf, cap, off,
         "<div class=\"card wide\"><h2 id=\"localcall\">Dial codes for a SIP server on your network</h2>"
-        "<p class=\"hint\">Each row ties a <b>dial code</b> to one <b>extension on a SIP server</b> in your own house "
-        "(an Asterisk server, an AI voice assistant, or any SIP phone). Pick up the phone, dial the code, and the "
-        "board calls that extension directly: no VoIP account, nothing leaves your network. Example: a home "
-        "server at 192.168.1.20 answers extension 4000 with an AI assistant; give it the dial code 275 and dialing "
-        "275 talks to it. The rotary dial or keypad keeps working during the call. Setup steps for the "
-        "assistant are in <a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/ai-phone.md\" "
-        "target=\"_blank\" rel=\"noopener\">the AI phone guide</a>.</p>"
-        "<p class=\"hint\">Name: just a label. SIP server address: the server's IP address (192.168.1.20) or name "
-        "(server.local). Port: leave empty for 5060. SIP extension: the number the server should connect you to. "
-        "Dial code: digits you dial here, not starting with 9 or 555. The line needs a board-to-board number "
-        "above (boards pick one themselves).</p>"
+        "<p class=\"hint\">Each row gives a <b>dial code</b> to one <b>extension on a SIP server</b> in your own "
+        "house, such as an AI voice assistant: dial the code and the board calls it directly. See "
+        "<a href=\"https://github.com/InaccurateLabs/Analog-Redial/blob/main/docs/ai-phone.md\" "
+        "target=\"_blank\" rel=\"noopener\">the AI phone guide</a>." HINT_FOLD
+        "No VoIP account is needed and nothing leaves your network. Example: a server at 192.168.1.20 "
+        "answers extension 4000 with an assistant; give it the dial code 275, and dialing 275 talks to it. "
+        "The dial or keypad keeps working during the call.<br><br>"
+        "Address: the server's IP address or name (server.local). Port: empty means 5060. Dial code: must "
+        "not start with 9 or 555. The line needs a board-to-board number above (boards pick one themselves)."
+        HINT_FOLD_END "</p>"
         "<form method=\"POST\" action=\"/localcall_set\" class=\"settings-form\">"
         "<table><tr><th>Name</th><th>SIP server address</th><th>Port</th><th>SIP extension</th><th>Dial code</th></tr>");
     for (int i = 0; i < LOCALCALL_MAX; i++) {
@@ -5343,14 +5333,15 @@ static int append_dialing_mode_card(char *buf, size_t cap, int off)
         if (payphone_on_line(l))
             off = appendf(buf, cap, off,
                 "<p class=\"warn-text\">Line %d is a payphone, so it uses phone codes first: "
-                "the server can't see the coins.</p>", l);
-    off = appendf(buf, cap, off, "<form method=\"POST\" action=\"/voip_pt\" class=\"settings-form\">");
+                "the server can't see the coins.</p>", l + 1);
+    off = appendf(buf, cap, off, "<form method=\"POST\" action=\"/voip_pt\" class=\"settings-form\">%s",
+                  nl > 1 ? "<div class=\"twocols\">" : "");
     for (int l = 0; l < nl; l++) {
         voip_pt_cfg_t c = voip_pt_get(l);
         char st[200];
         html_escape(telephony_pt_status(l), st, sizeof(st));
         off = appendf(buf, cap, off,
-            "<p><b>Line %d</b></p>"
+            "<div><p><b>Line %d</b></p>"
             "<label title=\"Needs VoIP on and a number for this line, except phone codes first.\">"
             "Dialing <select name=\"mode%d\">"
             "<option value=\"local\"%s>Phone codes first</option>"
@@ -5366,12 +5357,13 @@ static int append_dialing_mode_card(char *buf, size_t cap, int off)
             "Letters, digits, - and _, up to 31.\">Dial tone extension "
             "<input name=\"hot%d\" value=\"%s\" maxlength=\"31\" pattern=\"[A-Za-z0-9_\\-]{1,31}\"></label>"
             "<div class=\"statusrow\"><span class=\"label\">Last server result</span>"
-            "<span>%s</span></div>",
+            "<span>%s</span></div></div>",
             l + 1, l,
             c.mode == VOIP_DIAL_LOCAL ? " selected" : "", c.mode == VOIP_DIAL_SERVER ? " selected" : "",
             c.mode == VOIP_DIAL_DISA ? " selected" : "",
             l, c.escape, l, c.hotline, st[0] ? st : "&mdash;");
     }
+    off = appendf(buf, cap, off, "%s", nl > 1 ? "</div>" : "");
     off = appendf(buf, cap, off,
         "<p><b>All lines</b></p>"
         "<label title=\"Phone codes first: a number starting with this goes to the server. 1 to 7 "
@@ -5494,7 +5486,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
             line + 1, line, u,
             strlen(homecall_number(line)) == 4 ? homecall_number(line) : "e.g. 1005",
             (u[0] && !all_digits(u))
-                ? "<p class=\"hint\">Not a number other phones can dial -- use digits only.</p>" : "",
+                ? "<p class=\"hint\">Not a number other phones can dial — use digits only.</p>" : "",
             line + 1, line);
     }
     off = appendf(buf, cap, off,
@@ -5528,27 +5520,26 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
     off = appendf(buf, cap, off,
         "</ol>"
         "<p class=\"hint\">Prefer to add the line by hand instead of the downloadable script? "
-        "Pick whichever matches your server -- both end up at the same config, just a different "
+        "Pick whichever matches your server — both end up at the same config, just a different "
         "path to it.</p>"
-        "<details><summary>Asterisk (plain -- edit config files directly)</summary><ol>"
-        "<li>Pick a free extension -- \"Check a number\" below, or see "
-        "<code>archive/VOIP_SETUP.md</code> for this project's shared numbering registry.</li>"
+        "<details><summary>Asterisk (plain — edit config files directly)</summary><ol>"
+        "<li>Pick a free extension: use \"Check a number\" below.</li>"
         "<li>SSH into the Asterisk server.</li>"
         "<li>Add an AOR + auth + endpoint trio to <code>/etc/asterisk/pjsip.conf</code> for this "
-        "extension number -- or just download the setup script above and read it, it's a plain "
+        "extension number — or just download the setup script above and read it, it's a plain "
         "bash script that writes exactly this. %s Includes a <code>callerid</code> line so "
         "<code>pjsip show endpoints</code>/<code>show contacts</code> shows which board this is, "
         "rather than a bare interchangeable number (the extension itself stays plain digits "
-        "either way -- that's the part a rotary/DTMF phone actually has to dial), and "
+        "either way — that's the part a rotary/DTMF phone actually has to dial), and "
         "<code>rewrite_contact</code>/<code>rtp_symmetric</code> so this still works if the board "
         "ends up at a different site than the server (see \"Setting this up remotely?\" below):</li>"
         "</ol>",
         using_placeholders
             ? "No extension saved yet on this board, so this is a placeholder example (extension "
-              "1234/1235) -- set and Save a real one in the fields above first, then reload this "
+              "1234/1235) — set and Save a real one in the fields above first, then reload this "
               "page for a paste-ready block using it, no substitution needed."
             : "Using this board's own currently-saved settings, so there's nothing left to "
-              "substitute -- if you just changed the fields above, Save first and reload this "
+              "substitute — if you just changed the fields above, Save first and reload this "
               "page so this block picks up the new values.");
 
     /* Copy-paste example for the manual path, built from this board's
@@ -5591,7 +5582,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
             "identify_by=username\n"
             "rewrite_contact=yes\n"
             "rtp_symmetric=yes\n"
-            "callerid=\"%s Line 0\" &lt;%s&gt;\n",
+            "callerid=\"%s Line 1\" &lt;%s&gt;\n",
             euser0, euser0, euser0, epass0, euser0, euser0, euser0, ename, euser0);
         if (have_line1) {
             const char *ext1 = voip_user(1)[0] ? voip_user(1) : "1235";
@@ -5622,7 +5613,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
                 "identify_by=username\n"
                 "rewrite_contact=yes\n"
                 "rtp_symmetric=yes\n"
-                "callerid=\"%s Line 1\" &lt;%s&gt;\n",
+                "callerid=\"%s Line 2\" &lt;%s&gt;\n",
                 euser1, euser1, euser1, epass1, euser1, euser1, euser1, ename, euser1);
         }
         off = appendf(buf, cap, off, "</code></pre>");
@@ -5632,7 +5623,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
         "<ol start=\"4\">"
         "<li>Add a matching <code>exten =&gt; &lt;number&gt;,1,Dial(PJSIP/&lt;number&gt;,20)</code> "
         "/ <code>same =&gt; n,Hangup()</code> entry to a <code>[rotary]</code> context in "
-        "<code>extensions.conf</code> (create the context if it doesn't exist yet) -- again, "
+        "<code>extensions.conf</code> (create the context if it doesn't exist yet) — again, "
         "using this board's actual extension(s):</li>"
         "</ol>");
     {
@@ -5667,22 +5658,22 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
         "<details><summary>FreePBX (GUI)</summary>"
         "<p class=\"hint\">FreePBX manages its own copy of <code>pjsip.conf</code>/"
         "<code>extensions.conf</code> from its database and can overwrite hand edits on "
-        "\"Apply Config\" -- use its GUI for this instead of the Asterisk steps above, don't mix "
+        "\"Apply Config\" — use its GUI for this instead of the Asterisk steps above, don't mix "
         "the two for the same extension. Menu names/tabs shift a little between versions; look "
         "for these fields if something's not exactly where described.</p><ol>"
         "<li><b>Applications &rarr; Extensions &rarr; + Add Extension &rarr; Add New PJSIP "
         "Extension</b>.</li>"
         "<li><b>User Extension</b>: the plain-digit extension number (same one you'd put in the "
-        "Line fields above -- \"Check a number\" below first).</li>"
-        "<li><b>Display Name</b>: something that identifies this board, e.g. \"%s Line 0\" -- "
+        "Line fields above — \"Check a number\" below first).</li>"
+        "<li><b>Display Name</b>: something that identifies this board, e.g. \"%s Line 1\" — "
         "same purpose as the <code>callerid</code> line in the Asterisk path: so this extension "
         "doesn't look like an anonymous number if you're running more than one of these boards.</li>"
         "<li><b>Secret</b> (General tab): the line's password.</li>"
         "<li>If this board is at a different site than the FreePBX server: on the extension's "
-        "<b>Advanced</b> tab, look for a NAT-related setting (varies by version -- \"NAT Mode\", "
+        "<b>Advanced</b> tab, look for a NAT-related setting (varies by version — \"NAT Mode\", "
         "sometimes just implied by <code>rewrite_contact</code>/<code>rtp_symmetric</code> "
         "already being on by default) and confirm it's enabled. Same reasoning as the Asterisk "
-        "path's note on this -- see \"Setting this up remotely?\" below.</li>"
+        "path's note on this — see \"Setting this up remotely?\" below.</li>"
         "<li>Repeat for line 2 if this is a 2-line board.</li>"
         "<li>Click <b>Submit</b>, then the orange <b>Apply Config</b> bar at the top.</li>"
         "<li>Back here: same server/extension/password into the Line fields above, Save, reboot "
@@ -5695,27 +5686,27 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
         "and/or audio will fail even though everything above is correct:</p>"
         "<ul>"
         "<li><b>This board's side:</b> forward UDP <code>5060</code> (SIP) and UDP "
-        "<code>4000-4002</code> (RTP -- line 1 uses 4000, line 2 uses 4002) from your router's "
+        "<code>4000-4002</code> (RTP — line 1 uses 4000, line 2 uses 4002) from your router's "
         "WAN interface to this board's LAN IP.</li>"
         "<li><b>The server's side</b> (only if the Asterisk/FreePBX box is <em>also</em> behind a "
         "home-style router, not a cloud/VPS box with its own public IP): forward UDP "
-        "<code>5060</code> plus its configured RTP range -- Asterisk's default is UDP "
+        "<code>5060</code> plus its configured RTP range — Asterisk's default is UDP "
         "<code>10000-20000</code> (<code>rtp.conf</code>; FreePBX: Settings &rarr; Asterisk SIP "
         "Settings &rarr; RTP tab), though many installs narrow that range down.</li>"
         "</ul>"
         "<p class=\"hint\">Port forwarding alone isn't quite enough, though: this board has no "
-        "STUN/ICE, so it advertises its own <em>private</em> LAN IP in its SIP/SDP messages -- "
+        "STUN/ICE, so it advertises its own <em>private</em> LAN IP in its SIP/SDP messages — "
         "useless to a server on another network for sending audio back. "
         "<code>rewrite_contact=yes</code>/<code>rtp_symmetric=yes</code> (Asterisk) or the "
         "equivalent NAT setting (FreePBX) tells the server to ignore that and learn this board's "
-        "real address from where its packets actually arrive from instead -- already included in "
+        "real address from where its packets actually arrive from instead — already included in "
         "the setup script and the copy-paste blocks above, just something to also set if "
         "configuring by GUI. This is the standard way any NAT'd device without STUN registers "
         "with a remote PBX, and works fine through an ordinary home router; a particularly strict "
         "\"symmetric NAT\" or carrier-grade NAT on either end can still defeat it, in which case a "
         "VPN (e.g. WireGuard/Tailscale) between the two sites is the more reliable fix.</p>"
         "<p class=\"hint\">Also worth knowing: this project's SIP/RTP has no TLS/SRTP, so a call "
-        "placed over the open internet this way isn't encrypted end to end -- fine on a trusted "
+        "placed over the open internet this way isn't encrypted end to end — fine on a trusted "
         "network, worth keeping in mind on one you don't fully trust.</p>"
         "</details>"
         "</div>",
@@ -5738,9 +5729,8 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
      * problems. voip_check_handler() still falls back to the saved
      * voip_server() if this arrives empty (no-JS). */
     off = appendf(buf, cap, off,
-        "<div class=\"card wide\"><h2>2. Check a number</h2>"
-        "<p class=\"hint\">See <code>archive/VOIP_SETUP.md</code> for this project's shared numbering "
-        "registry, then confirm a candidate is actually free here before you commit to it.</p>"
+        "<div class=\"card wide\"><h2>Check a number</h2>"
+        "<p class=\"hint\">Asks the server whether a number is free before you use it.</p>"
         "<form method=\"POST\" action=\"/voip_check\" class=\"settings-form\">"
         "<input type=\"hidden\" name=\"server\" id=\"voip_check_server\" value=\"%s\">"
         "<label>Number to check <input name=\"number\" placeholder=\"e.g. 1101\" "
@@ -5750,7 +5740,7 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
         voip_server());
     if (checked && checked[0]) {
         const char *cls = strcmp(result, "free") == 0 ? "on" : "off";
-        const char *label = strcmp(result, "free") == 0 ? "nothing answered -- looks free" :
+        const char *label = strcmp(result, "free") == 0 ? "nothing answered: looks free" :
                 strcmp(result, "taken") == 0 ? "in use, or not confirmable" :
                 "couldn't tell (server unreachable)";
         off = appendf(buf, cap, off,
@@ -5758,16 +5748,12 @@ static int append_voip_tab(char *buf, size_t cap, int off, const char *checked, 
             "<span class=\"pill %s\">%s</span></div>", checked, cls, label);
     }
     off = appendf(buf, cap, off,
-        "<p class=\"hint\">Sends a SIP OPTIONS to that number on "
-        "<span id=\"voip_check_server_label\">%s</span> (whatever's in the SIP server field "
-        "above right now -- no need to Save first). Only a clean "
-        "404 Not Found counts as \"free\"; that's the one answer this can trust. On stock "
-        "Asterisk/PJSIP (<code>identify_by=username</code>), an unrecognized number usually gets "
-        "challenged for auth (401) exactly like a real endpoint with the wrong password would -- "
-        "so \"in use, or not confirmable\" often just means Asterisk couldn't be bothered to say "
-        "no, not that the number is actually taken. Treat a non-free result as inconclusive, and "
-        "confirm on the server itself: "
-        "<code>asterisk -rx \"pjsip show endpoint &lt;number&gt;\"</code>.</p>"
+        "<p class=\"hint\">Checks <span id=\"voip_check_server_label\">%s</span>, the server in the field "
+        "above (no need to save it first). Only \"looks free\" can be trusted." HINT_FOLD
+        "It sends a SIP OPTIONS, and only a clean 404 Not Found counts as free. Asterisk often asks "
+        "an unknown number for a password (401) just as it would a real one, so \"in use, or not "
+        "confirmable\" may not mean the number is taken. To be sure, ask the server itself: "
+        "<code>asterisk -rx \"pjsip show endpoint &lt;number&gt;\"</code>." HINT_FOLD_END "</p>"
         "<script>"
         "function voipSyncCheckServer(){"
         "var v=document.getElementById('voip_server_input').value;"
@@ -5821,7 +5807,7 @@ static int append_bt_config_card(char *buf, size_t cap, int off,
         pill_cls, pill_text,
         i18n_str("bt.cfg_hint",
                  "A factory BM64 sends audio out over I2S to an external DAC, which this board "
-                 "doesn't use -- it taps the module's analog output instead, so audio stays "
+                 "doesn't use — it taps the module's analog output instead, so audio stays "
                  "silent until a few EEPROM bytes are corrected. This checks them and fixes any "
                  "that are wrong. Bluetooth drops for about 15 seconds and a paired phone will "
                  "need to reconnect."));
@@ -5888,7 +5874,7 @@ static int append_bluetooth_tab(char *buf, size_t cap, int off)
     board_bt_module_t bt_mod = bt_companion_module();
 
     /* Which module the board booted with, and what it can't do. The choice
-     * itself is the Board hardware card on General, since it needs a reboot. */
+     * itself is the Board hardware card on Hardware, since it needs a reboot. */
     const char *mod_text;
     if (bt_mod == BOARD_BT_BM64) {
         mod_text = i18n_str("bt.module_bm64",
@@ -5942,11 +5928,11 @@ static int append_bluetooth_tab(char *buf, size_t cap, int off)
         board_bt_module_t want = board_hw_config_get().bt_module;
         const char *note;
         if (want != bt_mod) {
-            note = "The module choice changed in <a href=\"/settings?tab=general#hwconfig\">General "
+            note = "The module choice changed in <a href=\"/settings?tab=hardware#hwconfig\">Hardware "
                    "&rarr; Board hardware</a>: reboot to apply it.";
         } else if (bt_mod == BOARD_BT_NONE) {
             note = "Needs a Bluetooth module on the board. Choose the one you fitted in "
-                   "<a href=\"/settings?tab=general#hwconfig\">General &rarr; Board hardware</a> and "
+                   "<a href=\"/settings?tab=hardware#hwconfig\">Hardware &rarr; Board hardware</a> and "
                    "reboot: that turns Bluetooth on.";
         } else if (bt_mod == BOARD_BT_BT401) {
             static char bt401_note[1600];
@@ -5983,7 +5969,7 @@ static int append_bluetooth_tab(char *buf, size_t cap, int off)
         } else if (!bt_on) {
             note = "Paused from the console (<code>bt_enable 0</code>); a reboot turns it back on.";
         } else {
-            note = "On because a module is chosen in <a href=\"/settings?tab=general#hwconfig\">General "
+            note = "On because a module is chosen in <a href=\"/settings?tab=hardware#hwconfig\">Hardware "
                    "&rarr; Board hardware</a>. Choose None there to turn it off.";
         }
         off = append_feature_bar(buf, cap, off, "Bluetooth", bt_on && bt_mod != BOARD_BT_NONE,
@@ -6157,11 +6143,11 @@ static int append_bluetooth_tab(char *buf, size_t cap, int off)
         (st.link_up || st.asleep) ? "" : " disabled",
         i18n_str("bt.pair_button", "Start pairing"),
         st.link_up
-            ? i18n_str("bt.pair_hint", "Puts the companion board into pairing mode -- on your "
+            ? i18n_str("bt.pair_hint", "Puts the companion board into pairing mode — on your "
                                         "phone/laptop, look for it in the Bluetooth device list "
                                         "the same way you'd pair any headset.")
             : i18n_str("bt.pair_hint_down",
-                       "Greyed out because the companion board isn't responding yet -- check the "
+                       "Greyed out because the companion board isn't responding yet — check the "
                        "UART wiring (GPIO16/17, crossed TX/RX) once it's connected."),
         js_link_up, js_link_down, js_link_asleep, js_connected, js_not_connected, js_none_paired,
         js_pair_btn, js_pairing, js_paired);
@@ -6539,7 +6525,7 @@ static int append_record_tab(char *buf, size_t cap, int off,
         i18n_str("record.hint_detail",
                  "If the prompt below is generated, it plays first, then a beep, then "
                  "recording starts. Speak, then hang up (or pause ~8 s / hit the max length "
-                 "below, at which point recording just stops silently -- no warning beeps). "
+                 "below, at which point recording just stops silently — no warning beeps). "
                  "Mention the time limit in the prompt text below if callers should know it up "
                  "front. The message is saved in "
                  "<a href=\"/recordings\">Recordings</a> / <a href=\"/settings?tab=storage\">"
@@ -6631,7 +6617,7 @@ static int append_autoupdate_form(char *buf, size_t cap, int off)
         char esc[512];   /* status is plain text; quotes are the only thing escaped */
         html_escape(autoupdate_status(), esc, sizeof(esc));
         off = appendf(buf, cap, off,
-            "<div class=\"statusrow\"><span class=\"label\">Last automatic check</span><span>%s</span></div>", esc);
+            "<p class=\"hint\"><strong>Last automatic check:</strong> %s</p>", esc);
     }
     return append_hint(buf, cap, off,
         "Installs new releases overnight, at the hour you pick.",
@@ -6729,7 +6715,7 @@ static int append_firmware_card(char *buf, size_t cap, int off)
         layout_ok ? FW_CARD_JS : "",
         i18n_str("firmware.confirm",
                  "Upload this firmware image and reboot into it? Make sure it's a build of "
-                 "this same board type -- there's no way to check that before writing it."),
+                 "this same board type — there's no way to check that before writing it."),
         i18n_str("firmware.file_label", "Firmware file (.bin, from idf.py build)"),
         i18n_str("firmware.button", "Upload and reboot"));
     /* The note about uploading by hand sits right under that form, then the revert button. */
@@ -6766,8 +6752,10 @@ static void fmt_duration(uint32_t secs, char *out, size_t len)
 {
     if (secs < 60)        snprintf(out, len, "%lu s", (unsigned long)secs);
     else if (secs < 3600) snprintf(out, len, "%lu min", (unsigned long)(secs / 60));
-    else                  snprintf(out, len, "%lu h %02lu min", (unsigned long)(secs / 3600),
+    else if (secs < 2 * 86400) snprintf(out, len, "%lu h %02lu min", (unsigned long)(secs / 3600),
                                    (unsigned long)((secs / 60) % 60));
+    else                  snprintf(out, len, "%lu d %lu h", (unsigned long)(secs / 86400),
+                                   (unsigned long)((secs / 3600) % 24));
 }
 
 static int append_restarts_card(char *buf, size_t cap, int off)
@@ -6887,7 +6875,7 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
                 "<div class=\"statusrow\"><span class=\"label\">%s</span>"
                 "<span class=\"pill off\">%s</span></div>",
                 i18n_str("hardware.microsd", "microSD"),
-                i18n_str("hardware.microsd.absent", "not detected -- inserted &amp; FAT-formatted?"));
+                i18n_str("hardware.microsd.absent", "not detected — inserted &amp; FAT-formatted?"));
         }
     }
 
@@ -6898,7 +6886,7 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
         snprintf(confirm_msg, sizeof(confirm_msg),
             i18n_str("hardware.board_type_confirm",
                      "Confirm this board is really %s now (was %s)? Only do this if the "
-                     "hardware itself genuinely changed -- if you flashed the wrong firmware "
+                     "hardware itself genuinely changed — if you flashed the wrong firmware "
                      "by mistake, reflash the correct build instead."),
             board_pcb_variant_name(), recorded[0] ? recorded : "(unknown)");
         off = appendf(buf, cap, off,
@@ -6911,7 +6899,7 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
             i18n_str("hardware.board_type_mismatch_title", "Board type mismatch"),
             i18n_str("hardware.board_type_mismatch_hint",
                      "This is only safe to confirm if this physical board genuinely is the type "
-                     "this firmware was built for -- e.g. old hardware retired and replaced with "
+                     "this firmware was built for — e.g. old hardware retired and replaced with "
                      "a different variant. If this firmware just got flashed onto the wrong "
                      "board by mistake, reflash the correct build instead of confirming."),
             confirm_msg,
@@ -6949,15 +6937,16 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
         i18n_str("hardware.hint_detail",
                  "Type is fixed at build time (<code>CONFIG_BOARD_TYPE_*</code>) since GPIO "
                  "routing is per-PCB; the detected codec is probed live on the I2C bus and warns "
-                 "in the log if it disagrees. Serial is the factory MAC -- unique per chip, "
+                 "in the log if it disagrees. Serial is the factory MAC — unique per chip, "
                  "survives reflash. Flash is the whole chip; Storage is whichever backend is "
-                 "primary (the microSD card above, if present, otherwise internal flash) -- see "
+                 "primary (the microSD card above, if present, otherwise internal flash) — see "
                  "<a href=\"/settings?tab=storage\">Settings &rarr; Storage</a> for both listed "
                  "separately. RAM is live internal heap. Uptime/WiFi are on the <a href=\"/\">"
                  "Status</a> page."));
     off = appendf(buf, cap, off, "</div>");
 
     off = append_firmware_card(buf, cap, off);
+    off = append_hw_config_tab(buf, cap, off);   /* Board hardware: what's fitted (was on General) */
 
     idle_power_cfg_t ip = idle_power_get();
     char ip_status[64];
@@ -6992,16 +6981,16 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
             if (ips.woken_by_web && ips.sleep_count > 0) {
                 fmt_duration(ips.last_sleep_s, d1, sizeof(d1));
                 snprintf(ip_now, sizeof(ip_now),
-                         i18n_str("idlepower.now_woken", "Awake -- loading this page woke it from %s "
+                         i18n_str("idlepower.now_woken", "Awake — loading this page woke it from %s "
                                                           "in low-power; sleeps again in %s"), d1, d2);
             } else {
                 snprintf(ip_now, sizeof(ip_now),
-                         i18n_str("idlepower.now_counting", "Awake, idle -- low-power in %s"), d2);
+                         i18n_str("idlepower.now_counting", "Awake, idle — low-power in %s"), d2);
             }
             break;
         case IDLE_POWER_IN_USE:
             snprintf(ip_now, sizeof(ip_now), "%s",
-                     i18n_str("idlepower.now_in_use", "Awake -- a line is in use"));
+                     i18n_str("idlepower.now_in_use", "Awake — a line is in use"));
             break;
         default:
             snprintf(ip_now, sizeof(ip_now), "%s",
@@ -7109,10 +7098,8 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
                  "changes, so it's safe to switch and compare without waiting out the idle timer "
                  "again."),
         (unsigned)ip.minutes);
-    off = appendf(buf, cap, off,
-        "<p class=\"hint\">%s</p>"
-        "<details class=\"hint-detail\"><summary>%s</summary><p class=\"hint\">%s</p></details></div>",
-        idlepower_hint, i18n_str("idlepower.details", "Details"), idlepower_more);
+    off = append_hint(buf, cap, off, idlepower_hint, idlepower_more);
+    off = appendf(buf, cap, off, "</div>");
 
     /* Ring frequency, per line */
     {
@@ -7126,7 +7113,7 @@ static int append_hardware_tab(char *buf, size_t cap, int off)
                 "<form method=\"POST\" action=\"/ring_freq\" class=\"settings-form\">"
                 "<input type=\"hidden\" name=\"line\" value=\"%d\">"
                 "<label>%s %d</label><div class=\"toolbar sub\"><select name=\"hz\">",
-                l, i18n_str("diag.test.line", "Line"), l);
+                l, i18n_str("diag.test.line", "Line"), l + 1);
             for (int i = 0; i < rf_n; i++)
                 off = appendf(buf, cap, off, "<option value=\"%d\"%s>%d Hz</option>",
                               rf_hz[i], rf_hz[i] == cur ? " selected" : "", rf_hz[i]);
@@ -7194,12 +7181,11 @@ static int append_reset_card(char *buf, size_t cap, int off)
                  "recordings are NOT deleted. This cannot be undone."),
         i18n_str("reset.factory.button", "Reset to factory settings"),
         i18n_str("reset.factory.hint",
-                 "Erases every saved setting (WiFi, board name, dial codes, VoIP, idle-power, "
-                 "log level, hardware settings) and reboots to a genuinely out-of-box state. To "
-                 "hand a checked board to someone, use Reset WiFi above instead -- it "
-                 "keeps what you set up. Uploaded audio and recordings are files, not settings, "
-                 "and are <strong>not</strong> deleted -- clear those individually from Settings "
-                 "\xe2\x86\x92 Storage first if you want a truly clean board."));
+                 "Erases every saved setting and restarts as a new board. Uploaded audio and "
+                 "recordings are <strong>not</strong> deleted." HINT_FOLD
+                 "To hand a set-up board to someone, use Reset WiFi above instead: it keeps what "
+                 "you set up. For a truly clean board, delete the files under Settings "
+                 "\xe2\x86\x92 Storage first." HINT_FOLD_END));
 
     return off;
 }
@@ -7391,15 +7377,9 @@ static int append_memory_map_card(char *buf, size_t cap, int off)
     snprintf(fit8mb_hint, sizeof(fit8mb_hint),
         (allocated <= 8u * 1024 * 1024)
             ? i18n_str("memmap.fits_8mb",
-                       "This board ships with a 16 MB flash chip; only %s of it is actually "
-                       "spoken for by the partition table above -- an 8 MB chip would fit this "
-                       "exact layout comfortably.")
+                       "%s of the flash is allocated, so this layout would also fit an 8 MB chip.")
             : i18n_str("memmap.no_fit_8mb",
-                       "This board ships with a 16 MB flash chip; %s of it is actually spoken "
-                       "for by the partition table above -- an 8 MB chip would NOT fit this "
-                       "exact layout as flashed today. The Storage and/or Bundled assets "
-                       "partitions would need to shrink first (see their rows above for how "
-                       "full they actually are right now)."),
+                       "%s of the flash is allocated, so this layout needs the 16 MB chip."),
         fmt_bytes(allocated, fs, sizeof(fs)));
     off = appendf(buf, cap, off,
         "<div class=\"statusrow indent\"><span class=\"label\">%s</span>"
@@ -7432,7 +7412,7 @@ static int append_hw_config_tab(char *buf, size_t cap, int off)
                            : (cfg.has_microsd ? i18n_str("hwconfig.1line_sd", "one phone line + microSD card")
                                                : i18n_str("hwconfig.1line_nosd", "one phone line + pin outputs")),
         confirmed ? "" : i18n_str("hwconfig.unconfirmed",
-                                  " -- <strong>unconfirmed default, please check below</strong>"));
+                                  " — <strong>unconfirmed default, please check below</strong>"));
 
     if (!confirmed) {
         board_hw_evidence_t ev = board_hw_detect_evidence();
@@ -7528,19 +7508,19 @@ static int append_hw_config_tab(char *buf, size_t cap, int off)
         i18n_str("hwconfig.button_reboot", "Save and reboot"),
         variant_hint,
         confirmed
-            ? i18n_str("hwconfig.hint_confirmed", "-- please double-check before changing it")
+            ? i18n_str("hwconfig.hint_confirmed", "— please double-check before changing it")
             : i18n_str("hwconfig.hint_unconfirmed",
-                       "-- the setting above was pre-filled from onboard evidence and should "
+                       "— the setting above was pre-filled from onboard evidence and should "
                        "already work, but please confirm it matches what you actually built"));
     off = append_hint(buf, cap, off,
         i18n_str("hwconfig.bt_hint_lead",
                  "Choose the Bluetooth module that's fitted; that turns Bluetooth on (its "
                  "settings are on the Bluetooth tab)."),
         i18n_str("hwconfig.bt_hint_detail",
-                 "The companion's audio is always line 0 and its UART is always GPIO16/17, so "
+                 "The companion's audio is always line 1 and its UART is always GPIO16/17, so "
                  "it works alongside either choice above. On SMD4 its control pins share line "
                  "1's (GPIO18-20), so on a 2-line board pull J5's four shunts, wire the module "
-                 "to J5, and choose \"Pin outputs\" above -- line 1 stays stuffed but disconnected."));
+                 "to J5, and choose \"Pin outputs\" above — line 2 stays stuffed but disconnected."));
     off = appendf(buf, cap, off, "</div>");
 
     return off;
@@ -7567,7 +7547,7 @@ static int append_level_report(char *buf, size_t cap, int off, int line)
             "<input type=\"hidden\" name=\"line\" value=\"%d\">"
             "<input type=\"hidden\" name=\"vol\" value=\"%u\">"
             "<button type=\"submit\">Set line %d to level %u</button></form>",
-            line, r->recommended, line, r->recommended);
+            line, r->recommended, line + 1, r->recommended);
     off = appendf(buf, cap, off,
         "<details class=\"hint-detail\"><summary></summary>"
         "<table class=\"mini\"><thead><tr><th>Level</th><th>dB</th><th>Tone</th><th>Peak</th>"
@@ -7618,11 +7598,8 @@ static int append_selftest_card(char *buf, size_t cap, int off)
         i18n_str("diag.selftest.title", "Hardware bring-up check"),
         i18n_str("diag.selftest.board_id", "Board ID"), board_id,
         i18n_str("diag.selftest.hint",
-                 "Checks a freshly-built board one subsystem at a time. Hook detection and "
-                 "audio are tested separately on each line, because they fail independently -- "
-                 "a line can detect the handset perfectly and still pass no audio, or pass "
-                 "audio while never seeing the hook. Results are stored on this board, so a "
-                 "later failure can be compared against a run that passed."),
+                 "Checks a newly built board one part at a time, and keeps the results so a "
+                 "later failure can be compared with a run that passed."),
         i18n_str("diag.selftest.start", "Run automatic checks"));
 
     if (selftest_busy()) {
@@ -7630,7 +7607,7 @@ static int append_selftest_card(char *buf, size_t cap, int off)
             "<p class=\"hint-lead\">%s</p>"
             "<script>setTimeout(function(){location.reload();},1500);</script>",
             i18n_str("diag.selftest.busy",
-                     "Step in progress -- this page refreshes on its own until it finishes."));
+                     "Step in progress — this page refreshes on its own until it finishes."));
     }
 
     if (rep->n > 0) {
@@ -7837,7 +7814,7 @@ static int append_fx_diag_card(char *buf, size_t cap, int off)
             "<option value=\"2\">2 chipmunk</option><option value=\"5\">5 robot</option>"
             "<option value=\"6\">6 tremolo</option>"
             "</select></span></div>"
-            "<pre class=\"cmd\" id=\"fxout%d\">waiting for audio...</pre>", l, l, l, l);
+            "<pre class=\"cmd\" id=\"fxout%d\">waiting for audio...</pre>", l + 1, l, l, l);
     }
     off = appendf(buf, cap, off,
         "<script>"
@@ -7873,10 +7850,10 @@ static int append_callcap_card(char *buf, size_t cap, int off)
             else if (local_secs < 20)
                 snprintf(status, sizeof(status),
                          "off (internal flash is full: free some space under Storage, or fit a "
-                         "<a href=\"/settings?tab=general#hwconfig\">microSD card</a>)");
+                         "<a href=\"/settings?tab=hardware#hwconfig\">microSD card</a>)");
             else snprintf(status, sizeof(status),
                           "off (records to internal flash: room for about %u:%02u; a "
-                          "<a href=\"/settings?tab=general#hwconfig\">microSD card</a> holds 20 minutes)",
+                          "<a href=\"/settings?tab=hardware#hwconfig\">microSD card</a> holds 20 minutes)",
                           local_secs / 60, local_secs % 60);
     }
     if (callcap_last_name()[0]) {
@@ -7938,11 +7915,11 @@ static int append_livestream_card(char *buf, size_t cap, int off)
     {
         char lost[48] = "";
         if (st.dropped_ms) snprintf(lost, sizeof(lost), ", %lu ms of audio lost", (unsigned long)st.dropped_ms);
-        snprintf(status, sizeof(status), "streaming line %d (%s) to %s for %lu:%02lu%s", st.line,
+        snprintf(status, sizeof(status), "streaming line %d (%s) to %s for %lu:%02lu%s", st.line + 1,
                  st.stereo ? "stereo" : "mono", st.client, (unsigned long)(st.secs / 60),
                  (unsigned long)(st.secs % 60), lost);
     }
-    else if (board_hw_config_get().num_lines > 1) snprintf(status, sizeof(status), "on for line %d, waiting for a listener", livestream_line());
+    else if (board_hw_config_get().num_lines > 1) snprintf(status, sizeof(status), "on for line %d, waiting for a listener", livestream_line() + 1);
     else snprintf(status, sizeof(status), "on, waiting for a listener");
     off = appendf(buf, cap, off,
         "<div class=\"card\" id=\"livestream\"><h2>Live call audio</h2>"
@@ -7968,20 +7945,19 @@ static int append_livestream_card(char *buf, size_t cap, int off)
             "<button type=\"submit\" name=\"action\" value=\"newkey\">New link</button>");
     } else if (multi) {
         off = appendf(buf, cap, off,
-            "<button type=\"submit\" name=\"action\" value=\"on0\" class=\"primary\">Turn on for line 0</button>"
-            "<button type=\"submit\" name=\"action\" value=\"on1\" class=\"primary\">Turn on for line 1</button>");
+            "<button type=\"submit\" name=\"action\" value=\"on0\" class=\"primary\">Turn on for line 1</button>"
+            "<button type=\"submit\" name=\"action\" value=\"on1\" class=\"primary\">Turn on for line 2</button>");
     } else {
         off = appendf(buf, cap, off,
             "<button type=\"submit\" name=\"action\" value=\"on\" class=\"primary\">Turn on</button>");
     }
     off = appendf(buf, cap, off, "</div></form>");
     off = append_hint(buf, cap, off,
-        "Sends a line's audio, live, to OBS or another player on your network: your voice and the "
-        "other person's, mixed, whoever is at the other end (the other line, VoIP, another board). In "
-        "OBS, add a Media Source, untick \"Local File\", paste the link into Input, and tick \"Restart "
+        "Sends a line's audio, live, to OBS or another player on your network: both sides of the call, mixed.",
+        "In OBS, add a Media Source, untick \"Local File\", paste the link into Input, and tick \"Restart "
         "playback when source becomes active\". The board sends it about 0.1 s behind; to keep OBS "
         "from adding more, set the source's Network Buffering to 0 MB, then line up what's left with "
-        "the Sync Offset in OBS's Advanced Audio Properties.",
+        "the Sync Offset in OBS's Advanced Audio Properties. "
         "16 kHz, 16-bit mono WAV, silence between calls. Add <code>&amp;stereo=1</code> for the two "
         "sides on separate channels (left: what the phone sends; right: what the earpiece hears), as "
         "in a call recording. One listener at a time, and one line at a time (choose it above; the board's "
@@ -8022,7 +7998,7 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
     for (int l = 0; l < n; l++) {
         rtp_stats_t t;
         rtp_stats_get(l, &t);
-        off = appendf(buf, cap, off, "<h3>Line %d%s</h3>", l, t.active ? " (call in progress)" : "");
+        off = appendf(buf, cap, off, "<h3>Line %d%s</h3>", l + 1, t.active ? " (call in progress)" : "");
         if (t.rx_pkts == 0 && t.tx_pkts == 0) {
             off = appendf(buf, cap, off, "<p class=\"hint\">No network call since this board started.</p>");
             continue;
@@ -8092,12 +8068,10 @@ static int append_call_quality_card(char *buf, size_t cap, int off)
         "Use a jitter buffer on network calls</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
         "</form>"
-        "<p class=\"hint\">On by default. Incoming audio is held briefly and played at an even "
-        "pace, packets that arrive out of order are put back in place, and a missing one is "
-        "filled in instead of going silent. It adds 40 to 150 ms of delay, depending on how "
-        "uneven the network is, and uses about 3 KB of memory per call. It only affects calls "
-        "over the network (VoIP and board-to-board), not calls between this board's two lines. "
-        "Turning it off plays each packet the moment it arrives. Applies from the next call.</p>",
+        "<p class=\"hint\">On by default: evens out network calls, for 40 to 150 ms of extra delay." HINT_FOLD
+        "Incoming audio is held briefly and played at an even pace; packets out of order are put "
+        "back in place and a missing one is filled in. It uses about 3 KB of memory per call, and "
+        "only affects VoIP and board-to-board calls. Applies from the next call." HINT_FOLD_END "</p>",
         rtp_jitter_buffer_get() ? " checked" : "");
     {
         /* Board-wide: both lines share one audio engine. */
@@ -8134,7 +8108,7 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         int o = 0;
         for (int l = 0; l < diag_num_lines; l++) {
             o = appendf(diag_line_opts, sizeof(diag_line_opts), o,
-                        "<option value=\"%d\">Line %d</option>", l, l);
+                        "<option value=\"%d\">Line %d</option>", l, l + 1);
         }
     }
 
@@ -8147,16 +8121,18 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         for (int l = 0; l < tl_n && o < (int)sizeof(tl_opts) - 48; l++)
             o += snprintf(tl_opts + o, sizeof(tl_opts) - o,
                           "<option value=\"%d\">%s %d</option>", l,
-                          i18n_str("diag.test.line", "Line"), l);
+                          i18n_str("diag.test.line", "Line"), l + 1);
     }
 
     /* Four sections, each card under its title (DIAG_FOLD_JS, above): the hardware
      * checks first, then the phone's features, then the audio checks, then firmware and logs.
      * The log level is a small card kept at the very top, where it is wanted while testing. */
     off = appendf(buf, cap, off,
-        "<nav class=\"diag-nav\"><a href=\"#d-hw\">1 &middot; Hardware</a> <a href=\"#d-phone\">2 &middot; Phone features</a> "
+        "<nav class=\"diag-nav\"><a href=\"#d-net\">Network &amp; calls</a> <a href=\"#d-hw\">1 &middot; Hardware</a> <a href=\"#d-phone\">2 &middot; Phone features</a> "
         "<a href=\"#d-audio\">3 &middot; Audio</a> <a href=\"#d-fw\">4 &middot; Firmware &amp; logs</a></nav>");
     off = appendf(buf, cap, off,
+        "<h2 class=\"diag-sec\" id=\"d-net\">Network and calls</h2><p class=\"hint diag-sec-hint\">The log level, "
+        "the Wi-Fi link, and how the last call came through.</p>"
         "<div class=\"diagrow\"><div class=\"card\"><h2>%s</h2>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span>"
         "<span class=\"pill on\">%s</span></div>"
@@ -8177,11 +8153,8 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         "<p class=\"hint\">%s</p></div>",
         i18n_str("diag.logging.set_level", "Set level"),
         i18n_str("diag.logging.hint",
-                 "Applies immediately and persists across reboots (NVS). <code>debug</code> "
-                 "logs rotary pulse timing, hook-switch make/break with durations, dialed-digit "
-                 "collection, and telephony state changes -- watch it live in the log below, or "
-                 "over the serial console (<code>log_level debug</code>). WiFi/PHY noise stays "
-                 "at warn so it doesn't bury the app's own debug output."));
+                 "Applies straight away and is kept after a restart. <code>debug</code> adds "
+                 "dial pulse timing, hook changes and each step of a call to the log below."));
 
     /* Network speed: five pings to the router, from the board. */
     off = appendf(buf, cap, off,
@@ -8194,9 +8167,8 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         "<div id=\"sg-bar\" style=\"height:100%%;width:0;background:var(--olive,#6b7a3a);transition:width .4s\"></div></div>"
         "<div class=\"statusrow\"><span class=\"label\">Best / worst seen</span><span id=\"sg-mm\">-</span>"
         " <button type=\"button\" id=\"sg-rs\">Reset</button></div>"
-        "<p class=\"hint\">Updates every second, so you can turn the board and watch it. Give it a few seconds "
-        "after each move; the radio averages its readings. Closer to 0 is stronger: above -60 dBm is strong, "
-        "-70 is fair, below -75 is weak.</p>"
+        "<p class=\"hint\">Above -60 dBm is strong, -70 is fair, below -75 is weak. Give it a few seconds "
+        "after moving the board.</p>"
         "<script>(function(){var n=document.getElementById('sg-now'),b=document.getElementById('sg-bar'),"
         "m=document.getElementById('sg-mm'),rs=document.getElementById('sg-rs'),hi=null,lo=null;"
         "if(!n)return;rs.onclick=function(){hi=lo=null;m.textContent='-';};"
@@ -8324,7 +8296,7 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         o = 0;
         for (int l = 0; l < tl_n && o < (int)sizeof(rt_saved) - 48; l++)
             o += snprintf(rt_saved + o, sizeof(rt_saved) - o, "%s%s %d: <b id=\"rts%d\">%u</b> Hz",
-                          l ? ", " : "", i18n_str("diag.test.line", "Line"), l, l,
+                          l ? ", " : "", i18n_str("diag.test.line", "Line"), l + 1, l,
                           (unsigned)board_ring_hz_get(l));
         off = appendf(buf, cap, off,
             "<div class=\"card\"><h2>%s</h2><div class=\"settings-form\">"
@@ -8442,14 +8414,13 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         "<div class=\"toolbar sub\"><button type=\"button\" id=\"dtstd\" hidden onclick=\"dtStd()\">%s</button></div></div></div>",
         i18n_str("diag.test.dtmf_label", "Touch-tone test"),
         i18n_str("diag.test.dtmf_hint",
-                 "For a touch-tone phone that dials wrong numbers or doesn't dial at all. Lift the "
-                 "handset on the line you choose and press Start. The dial tone stops and this page "
-                 "shows each key in turn: press and hold it until the next one appears, about a "
-                 "second, and keep quiet in between. Nothing gets dialed. Afterwards it shows how "
-                 "well each key was heard and, if it helps, offers settings for this line to save. "
-                 "It also makes a log you can send in, to help make more phones work without tuning: "
+                 "For a touch-tone phone that dials wrong numbers or none. Lift the handset, press "
+                 "Start, and hold each key shown until the next appears." HINT_FOLD
+                 "About a second per key; keep quiet in between. Nothing gets dialed. Afterwards it "
+                 "shows how well each key was heard and, if it helps, offers settings for this line. "
+                 "It also makes a log you can send in to help more phones work without tuning: "
                  "firmware and board details, tone measurements and about 50 ms of audio per key, "
-                 "with no Wi-Fi details or serial number."),
+                 "with no Wi-Fi details or serial number." HINT_FOLD_END),
         tl_opts,
         i18n_str("diag.test.dtmf_start", "Start"),
         i18n_str("diag.test.dtmf_skip", "Skip this key"),
@@ -8519,10 +8490,7 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         i18n_str("diag.tone.ms_label", "Duration (ms, max 5000)"),
         i18n_str("diag.tone.button", "Play"),
         i18n_str("diag.tone.hint",
-                 "Plays a single-frequency tone out the selected line's earpiece, straight "
-                 "through the real DAC/amp path (not the digital loopback test below) -- pick up "
-                 "that line's handset first to hear it. Same underlying call as the bring-up "
-                 "console's <code>tone</code> command."));
+                 "Plays one tone in that line's earpiece. Pick up the handset first to hear it."));
 
     /* Mic record test: captures raw uplink PCM (audio_rx_read(), the exact
      * path AEC/VoIP uplink also reads from) straight to a WAV via the same
@@ -8546,7 +8514,7 @@ static int append_diag_tab(char *buf, size_t cap, int off)
                 i18n_str("diag.mic.last", "Last recording"), fname);
         }
         char line_h3[24];
-        snprintf(line_h3, sizeof(line_h3), i18n_str("status.line.title", "Line %d"), l);
+        snprintf(line_h3, sizeof(line_h3), i18n_str("status.line.title", "Line %d"), l + 1);
         off = appendf(buf, cap, off,
             "%s<h3>%s</h3>"
             "<form method=\"POST\" action=\"/test/mic_record\" class=\"settings-form\">"
@@ -8563,15 +8531,15 @@ static int append_diag_tab(char *buf, size_t cap, int off)
     if (diag_num_lines > 0) {
         off = append_hint(buf, cap, off,
             i18n_str("diag.mic.hint_lead",
-                     "Pick up that line's handset (off-hook) BEFORE submitting -- otherwise "
+                     "Pick up that line's handset (off-hook) BEFORE submitting — otherwise "
                      "it silently records digital silence, not an error."),
             i18n_str("diag.mic.hint_detail",
                      "The mic path isn't routed on-hook, same requirement as the Echo "
-                     "Cancellation Measure button above -- an on-hook run produces a flat, "
+                     "Cancellation Measure button above — an on-hook run produces a flat, "
                      "all-zero file with no crash or error, easy to mistake for the test not "
                      "working. Records straight from that line's mic (through the AEC/uplink "
                      "audio path, same source VoIP would encode) to a WAV, blocking the page "
-                     "for the duration -- speak into the handset while it's running. Play it "
+                     "for the duration — speak into the handset while it's running. Play it "
                      "back above to check it sounds right (level, clarity, no clipping). Each "
                      "run overwrites that line's previous test recording."));
         off = appendf(buf, cap, off, "</div>");
@@ -9112,7 +9080,7 @@ static int append_sdcard_info_card(char *buf, size_t cap, int off)
         selftest_row,
         i18n_str("storage.sd_selftest_button", "Run self-test"),
         i18n_str("storage.sd_format_confirm",
-                 "Format the microSD card? This permanently erases EVERYTHING on it -- "
+                 "Format the microSD card? This permanently erases EVERYTHING on it — "
                  "recordings, uploads, all of it. This cannot be undone."),
         i18n_str("storage.sd_format_button", "Format card"));
     off = append_hint(buf, cap, off,
@@ -9120,12 +9088,12 @@ static int append_sdcard_info_card(char *buf, size_t cap, int off)
                  "Card identity comes from its CID register; self-test checks read/write "
                  "health and speed."),
         i18n_str("storage.sd_info_hint_detail",
-                 "Product name and manufacturer come from the card's own CID register -- not a "
+                 "Product name and manufacturer come from the card's own CID register — not a "
                  "marketing name, just whatever the manufacturer programmed there. Type (SDSC/"
                  "SDHC/SDXC) is capacity-based per the SD Association's own tiers. Bus is always "
-                 "1-bit here (SPI mode, not native SD 4-bit) -- expect a few MB/s even on a fast "
+                 "1-bit here (SPI mode, not native SD 4-bit) — expect a few MB/s even on a fast "
                  "card. Self-test writes, reads back, and verifies a 128KB file, timing both "
-                 "directions -- SD cards have no portable SMART-style health check, so a card "
+                 "directions — SD cards have no portable SMART-style health check, so a card "
                  "that's failing or unusually slow tends to show up here as a mismatch or a low "
                  "throughput number instead."));
     off = appendf(buf, cap, off, "</div>");
@@ -9213,22 +9181,22 @@ static int append_storage_section(char *buf, size_t cap, int off)
                  "Upload with <code>curl -X POST --data-binary @file.wav "
                  "http://%s/media/&lt;name&gt;</code> or <code>firmware/bringup/gen_prompt.py"
                  "</code>. <code>operator.wav</code> and <code>clip_*.wav</code> are never "
-                 "auto-deleted to make room for recordings -- only explicit deletes (below) "
+                 "auto-deleted to make room for recordings — only explicit deletes (below) "
                  "remove them. Prompt/clip uploads always go to internal flash (so pulling the "
-                 "card mid-use can't take dial tone or the operator message with it) -- only "
+                 "card mid-use can't take dial tone or the operator message with it) — only "
                  "211 recordings prefer the card."),
         ip);
     if (sd && (size_t)hd_off < sizeof(storage_hint_detail)) {
         snprintf(storage_hint_detail + hd_off, sizeof(storage_hint_detail) - hd_off, "%s",
             i18n_str("storage.sd_present_hint",
-                     " A microSD card is present and takes priority for new recordings -- "
+                     " A microSD card is present and takes priority for new recordings — "
                      "internal flash is never evicted to make room on the card, and stays "
                      "listed below in its own section so anything saved before the card was "
                      "inserted is still reachable."));
     }
     off = appendf(buf, cap, off,
-        "<div id=\"storage\" class=\"card wide\" style=\"margin-top:16px\"><h2>%s</h2>",
-        i18n_str("storage.title", "Storage"));
+        /* An introduction to the file lists below, not a card of its own. */
+        "<div id=\"storage\" style=\"grid-column:1/-1;margin-top:8px\">");
     off = append_hint(buf, cap, off,
         i18n_str("storage.hint_lead",
                  "Recordings, uploaded prompt/clip WAVs, anything else."),
@@ -9263,7 +9231,7 @@ static int append_storage_section(char *buf, size_t cap, int off)
                 i18n_str("storage.sd_info_title", "microSD card"),
                 i18n_str("storage.sd_wrong_fs_hint",
                          "Card detected and responding fine, but it isn't formatted as a plain "
-                         "FAT32 filesystem this board can use -- exFAT, a multi-partition card "
+                         "FAT32 filesystem this board can use — exFAT, a multi-partition card "
                          "(e.g. a Raspberry Pi OS image), or something similar. This isn't a "
                          "wiring problem; reformatting is the fix."),
                 i18n_str("storage.sd_force_format_confirm",
@@ -9282,8 +9250,8 @@ static int append_storage_section(char *buf, size_t cap, int off)
                 i18n_str("storage.sd_not_mounted_hint",
                          "Configured for a microSD card, but none is currently mounted. If a "
                          "card is inserted, this usually means the last mount attempt failed "
-                         "(wiring, or a failing card -- check the activity/boot log for the "
-                         "exact error), or it was just inserted and hasn't been picked up yet -- "
+                         "(wiring, or a failing card — check the activity/boot log for the "
+                         "exact error), or it was just inserted and hasn't been picked up yet — "
                          "rechecked automatically every couple of seconds. Reload this page in a "
                          "moment, or force an immediate retry below."),
                 i18n_str("storage.sd_retry_button", "Retry mount"));
@@ -9320,8 +9288,8 @@ static int append_storage_section(char *buf, size_t cap, int off)
         fmt_bytes(storage_cap_bytes_internal(), isc, sizeof(isc)),
         i18n_str("storage.used", "used"),
         sd ? "" : i18n_str("storage.capped_hint",
-                 " Capped at this size -- oldest recording evicted first once it's hit "
-                 "(uploaded clips/operator.wav are never auto-evicted)."));
+                 " When it's full, the oldest recording is removed to make room; uploaded "
+                 "clips never are."));
     off = append_storage_table(buf, cap, off, in_entries, in_n, NULL, false, "/settings?tab=storage");
     free(in_entries);
     off = appendf(buf, cap, off, "</div>");
@@ -10733,12 +10701,12 @@ static esp_err_t board_hw_set_handler(httpd_req_t *req)
             return send_reboot_page(req, "Saved, not rebooted",
                 "<p>A phone line is in use, so the board didn't reboot. The settings are saved and "
                 "take effect at the next reboot: hang up, then press <b>Save and reboot</b> again.</p>"
-                "<p><a href=\"/settings?tab=general#hwconfig\">Back to Board hardware</a></p>", false);
+                "<p><a href=\"/settings?tab=hardware#hwconfig\">Back to Board hardware</a></p>", false);
         }
         activity_log("Rebooting to apply the board hardware settings");
         return send_restart_page(req, "Saved \xe2\x80\x94 restarting",
             "<p>The board is restarting with the new hardware settings. This page goes back to "
-            "Board hardware when it's up again.</p>", "/settings?tab=general#hwconfig", 25, true);
+            "Board hardware when it's up again.</p>", "/settings?tab=hardware#hwconfig", 25, true);
     }
 
     /* Also appears on the Status page's first-boot banner -- see
@@ -11910,7 +11878,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
             "<form method=\"POST\" action=\"/payphone_set\" class=\"settings-form\">"
             "<input type=\"hidden\" name=\"section\" value=\"line\">"
             "<label>Payphone <select name=\"lines\">"
-            "<option value=\"1\"%s>Line 0</option><option value=\"2\"%s>Line 1</option>"
+            "<option value=\"1\"%s>Line 1</option><option value=\"2\"%s>Line 2</option>"
             "<option value=\"3\"%s>Both lines</option></select></label>"
             "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div></form>"
             "<p class=\"hint\">The other line is an ordinary phone: no coins asked for, and none listened "
@@ -12191,7 +12159,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "<div class=\"card wide\"><h2>Coins</h2>" LIVE_BOX("coins", "Update automatically")
         "<p id=\"ppcredit\">Credit now: ");
     for (int l = 0; l < nlines; l++)
-        off = appendf(buf, cap, off, "%sline %d: <b>%d c</b>", l ? ", " : "", l, telephony_credit(l));
+        off = appendf(buf, cap, off, "%sline %d: <b>%d c</b>", l ? ", " : "", l + 1, telephony_credit(l));
     off = appendf(buf, cap, off,
         "</p><table class=\"mini\"><tr><th>Coin box</th><th>5 c</th><th>10 c</th><th>25 c</th>"
         "<th>Total</th></tr><tr><td>since the last reset</td><td>%lu</td><td>%lu</td><td>%lu</td>"
@@ -12207,7 +12175,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         off = appendf(buf, cap, off,
             "<form method=\"POST\" action=\"/payphone_coin\" class=\"settings-form\">"
             "<input type=\"hidden\" name=\"line\" value=\"%d\">"
-            "<div class=\"toolbar sub\">Simulate a coin on line %d (handset up): ", l, l);
+            "<div class=\"toolbar sub\">Simulate a coin on line %d (handset up): ", l, l + 1);
         for (int i = 0; i < PAYPHONE_COINS; i++)
             off = appendf(buf, cap, off,
                 "<button type=\"submit\" name=\"cents\" value=\"%d\">%d c</button>",
@@ -12246,7 +12214,7 @@ static int append_payphone_tab(char *buf, size_t cap, int off, const char *sub)
         "var h='<tr><th>Time</th><th>Line</th><th>Event</th></tr>';"
         "j.log.forEach(function(e){h+='<tr><td>'+esc(e.time)+'</td><td>'+(e.line<0?'-':e.line)+'</td><td>'+esc(e.msg)+'</td></tr>';});"
         "if(!j.log.length)h+='<tr><td colspan=\"3\">No coins yet.</td></tr>';t.innerHTML=h;"
-        "c.innerHTML='Credit now: '+j.credit.map(function(v,i){return 'line '+i+': <b>'+v+' c</b>';}).join(', ');"
+        "c.innerHTML='Credit now: '+j.credit.map(function(v,i){return 'line '+(i+1)+': <b>'+v+' c</b>';}).join(', ');"
         "}).catch(function(){}).then(function(){tick.b=0;});}var lgOn=arLiveBox('coins',tick);setInterval(function(){tick();},2000);})();</script>",
         PAYPHONE_LOG_N);
     }   /* pane 1 */
@@ -12343,7 +12311,7 @@ static esp_err_t payphone_set_handler(httpd_req_t *req)
             return ESP_OK;
         }
         c.line_mask = m == 3 ? PAYPHONE_LINES_ALL : (uint8_t)m;
-        activity_log("Payphone: %s", m == 3 ? "both lines" : m == 1 ? "line 0" : "line 1");
+        activity_log("Payphone: %s", m == 3 ? "both lines" : m == 1 ? "line 1" : "line 2");
     }
 #undef PP_BOX
     payphone_cfg_set(&c);
@@ -12902,7 +12870,7 @@ static esp_err_t test_mic_record_handler(httpd_req_t *req)
     wr_u32le(sz, 36 + actual_samples * 2); storage_patch(fname, 4, sz, 4);
     wr_u32le(sz, actual_samples * 2);      storage_patch(fname, 40, sz, 4);
 
-    activity_log("Line %d: mic test recording (%lds)", line, secs);
+    activity_log("Line %d: mic test recording (%lds)", line + 1, secs);
     return redirect_to(req, "/settings?tab=diag");
 }
 
@@ -13401,7 +13369,7 @@ static esp_err_t voip_server_script_handler(httpd_req_t *req)
         if (!all_digits(user) || !pass_ok) {
             off = appendf(buf, 4096, off,
                 "\n# line %d skipped: its number must be digits only and its password "
-                "can't contain control characters -- fix it in Settings -> VOIP\n", line);
+                "can't contain control characters -- fix it in Settings -> VOIP\n", line + 1);
             continue;
         }
         off = appendf(buf, 4096, off,
@@ -14224,10 +14192,7 @@ static int append_dialguide_cards(char *buf, size_t cap, int off,
 
     if (off > 0 && (size_t)off < cap) {
         off = appendf(buf, cap, off,
-            "</div>" /* .cards, opened by the caller (index_handler) */
-            "<p class=\"hint\">Source of truth: <code>components/dialplan/dialplan.c</code> -- "
-            "this list is generated from the same table the phone actually matches against, "
-            "so it can't drift out of sync with real behavior.</p>");
+            "</div>" /* .cards, opened by the caller (index_handler) */);
     }
     return off;
 }
@@ -15773,7 +15738,7 @@ static esp_err_t send_stream_notice(httpd_req_t *req)
         "the audio, so it can't serve other pages without dropouts or a restart.</p>"
         "<p>To stream the other line: stop this stream, then turn it on for the other line.</p>"
         "<form method=\"POST\" action=\"/livestream\"><button name=\"action\" value=\"off\">Stop streaming</button></form>",
-        st.line, st.client);
+        st.line + 1, st.client);
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");

@@ -285,7 +285,7 @@ def render_pjsip(cfg, state):
         n = state["numbers"][number]
         board = state["boards"].get(n["board_id"], {})
         label = re.sub(r"[^A-Za-z0-9 _-]", "", board.get("name", "")) or n["board_id"]
-        label = f"{label} Line {n['line']}"
+        label = f"{label} Line {n['line'] + 1}"   # people count lines from 1; the protocol from 0
         if n.get("label"):                    # the line's own name, set on the board
             label = re.sub(r"[^A-Za-z0-9 '&.,()_-]", "", n["label"])
         # qualify_frequency: an OPTIONS every 25 s keeps the board's home NAT

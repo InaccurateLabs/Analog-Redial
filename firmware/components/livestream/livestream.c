@@ -480,7 +480,7 @@ static void task(void *arg)
                 set_status(true, cip, cline, stereo);
                 ESP_LOGI(TAG, "streaming line %d (%s, %lu Hz) to %s", cline, stereo ? "stereo" : "mono",
                          (unsigned long)s_rate, cip);
-                activity_log("Live call audio: streaming line %d to %s", cline, cip);
+                activity_log("Live call audio: streaming line %d to %s", cline + 1, cip);
             }
         }
         if (cfd < 0) continue;

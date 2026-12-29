@@ -1011,7 +1011,7 @@ static void on_coin(int line, int cents, payphone_src_t src)
     }
     payphone_coin_seen(line, cents, src, s_line[line].credit_cents);
     webhook_eventf("coin", line, "%d", cents);
-    activity_log("Line %d: %d c coin (%s)", line, cents, payphone_src_name(src));
+    activity_log("Line %d: %d c coin (%s)", line + 1, cents, payphone_src_name(src));
     /* A coin with the handset down buys nothing: give it back. */
     if (!up) {
         if (src == PAYPHONE_SRC_BOARD) payphone_relay(line, PAYPHONE_RETURN, cents, "handset down");
@@ -1275,7 +1275,7 @@ static void set_call_voice_fx(int line, voice_fx_t fx)
         return;
     }
     if (peer >= 0 && peer < NLINES) audio_set_voice_fx(peer, fx);
-    activity_log("Line %d: voice effect %s", line, voice_fx_name(fx));
+    activity_log("Line %d: voice effect %s", line + 1, voice_fx_name(fx));
 }
 
 static voice_fx_t voice_fx_for(voice_effect_t e)
@@ -1399,11 +1399,11 @@ static void end_call(int line)
 
     /* Capture before anything below tears down state/peer. */
     if (peer >= 0 && peer < NLINES) {
-        activity_log("Line %d: call with line %d ended", line, peer);
+        activity_log("Line %d: call with line %d ended", line + 1, peer + 1);
     } else if (peer == PEER_VOIP) {
-        activity_log("Line %d: VoIP call ended", line);
+        activity_log("Line %d: VoIP call ended", line + 1);
     } else {
-        activity_log("Line %d: call ended", line);
+        activity_log("Line %d: call ended", line + 1);
     }
 
     audio_tx_bridge(line, peer, false);
@@ -1518,7 +1518,7 @@ static void auto_answer(int line)
         return;
     }
 
-    activity_log("Line %d: answering machine picked up (%s)", line,
+    activity_log("Line %d: answering machine picked up (%s)", line + 1,
                  peer == PEER_VOIP ? "VoIP" : "other line");
     webhook_event("answering_machine", line, peer == PEER_VOIP ? "VoIP" : "other line");
     s_line[rec_line].rec_purpose = REC_VOICEMAIL;
@@ -1695,7 +1695,7 @@ static void timer_start(int line)
     s_line[line].timer_end_us = esp_timer_get_time() + (int64_t)minutes * 60 * 1000000;
     s_line[line].timer_rounds = 0;
     s_line[line].timer_ringing = false;
-    activity_log("Line %d: timer set for %d minute%s", line, minutes, minutes == 1 ? "" : "s");
+    activity_log("Line %d: timer set for %d minute%s", line + 1, minutes, minutes == 1 ? "" : "s");
 }
 
 /* The timer is set: back to dial tone, no confirmation tones. */
@@ -1722,7 +1722,7 @@ static void timer_hung_up(int line)
             s_line[line].timer_end_us = 0;
             s_line[line].timer_rounds = 0;
             s_line[line].timer_ringing = false;
-            activity_log("Line %d: timer cancelled", line);
+            activity_log("Line %d: timer cancelled", line + 1);
             return;
         }
     }
@@ -1776,7 +1776,7 @@ static void msg_play_cur(int line)
     for (int tries = 0; tries < 96; tries++) {
         if (player_play(line, s_line[line].msg_cur, clip_done_cb, NULL) == ESP_OK) {
             s_line[line].state = TEL_PLAYING;
-            activity_log("Line %d: playing message %s", line, s_line[line].msg_cur);
+            activity_log("Line %d: playing message %s", line + 1, s_line[line].msg_cur);
             return;
         }
         ESP_LOGW(TAG, "line %d: can't play message %s", line, s_line[line].msg_cur);
@@ -1817,7 +1817,7 @@ static void msg_start(int line)
     s_line[line].msg_active = true;
     s_line[line].msg_cur[0] = '\0';
     telephony_messages_seen();
-    activity_log("Line %d: answering machine messages", line);
+    activity_log("Line %d: answering machine messages", line + 1);
     msg_next(line, false);
 }
 
@@ -1850,7 +1850,7 @@ static void msg_key(int line, char ch)
     } else {
         if (ch == '3') {
             storage_delete(s_line[line].msg_cur);
-            activity_log("Line %d: deleted message %s", line, s_line[line].msg_cur);
+            activity_log("Line %d: deleted message %s", line + 1, s_line[line].msg_cur);
         }
         msg_next(line, true);
     }
@@ -1915,7 +1915,7 @@ static void alarm_accept(int line)
         s_line[line].alarm_ringing = false;
         s_line[line].alarm_rounds = 0;
         alarm_save(line);
-        activity_log("Line %d: alarm set for %02d:%02d %s", line, hh, mm, tomorrow ? "tomorrow" : "today");
+        activity_log("Line %d: alarm set for %02d:%02d %s", line + 1, hh, mm, tomorrow ? "tomorrow" : "today");
     }
     /* Like the timer: dial tone returns 1 s after the last digit (timer_tick()). */
     s_line[line].timer_accepted = true;
@@ -1955,7 +1955,7 @@ static void alarm_tick(int line, int64_t now)
     time_t wall = time(NULL);
     if (wall < s_line[line].alarm_at) return;
     if (!s_line[line].alarm_ringing && wall - s_line[line].alarm_at > ALARM_LATE_S) {
-        activity_log("Line %d: the alarm time passed while the board was off", line);
+        activity_log("Line %d: the alarm time passed while the board was off", line + 1);
         s_line[line].alarm_at = 0;
         alarm_save(line);
         return;
@@ -1966,7 +1966,7 @@ static void alarm_tick(int line, int64_t now)
             s_line[line].alarm_ringing = true;
             s_line[line].alarm_rounds = ALARM_RING_ROUNDS;
             s_line[line].alarm_next_us = now;
-            activity_log("Line %d: alarm%s", line,
+            activity_log("Line %d: alarm%s", line + 1,
                          board_quiet_hours_active() && !board_alarm_quiet_override_get() ? " (quiet hours: not ringing)" : "");
             webhook_eventf("alarm", line, "ring");
         }
@@ -1991,7 +1991,7 @@ static void alarm_tick(int line, int64_t now)
         s_line[line].alarm_rounds = 0;
         alarm_save(line);
         if (!was_ringing) {
-            activity_log("Line %d: alarm", line);
+            activity_log("Line %d: alarm", line + 1);
             webhook_eventf("alarm", line, "ring");
         }
         s_line[line].alarm_announce = true;
@@ -2047,7 +2047,7 @@ static void timer_tick(int line, int64_t now)
             if (s_line[line].timer_wait_until_us && now >= s_line[line].timer_wait_until_us) {
                 s_line[line].timer_wait_until_us = 0;
                 s_line[line].timer_n = 0;
-                activity_log("Line %d: alarm: no time entered", line);
+                activity_log("Line %d: alarm: no time entered", line + 1);
                 play_transient(line, TONE_REORDER, 1500, TEL_REORDER, TEL_DIALTONE);
             }
         } else if (s_line[line].timer_n == 1 && !ag1170_is_counting_digit(line) &&
@@ -2058,7 +2058,7 @@ static void timer_tick(int line, int64_t now)
         } else if (s_line[line].timer_n == 0 && s_line[line].timer_wait_until_us &&
                    now >= s_line[line].timer_wait_until_us) {
             s_line[line].timer_wait_until_us = 0;
-            activity_log("Line %d: timer: no minutes entered", line);
+            activity_log("Line %d: timer: no minutes entered", line + 1);
             play_transient(line, TONE_REORDER, 1500, TEL_REORDER, TEL_DIALTONE);
         }
         return;
@@ -2073,7 +2073,7 @@ static void timer_tick(int line, int64_t now)
             s_line[line].timer_ringing = true;
             s_line[line].timer_rounds = TIMER_RING_ROUNDS;
             s_line[line].timer_next_us = now;
-            activity_log("Line %d: timer is up%s", line, board_quiet_hours_active() ? " (quiet hours: not ringing)" : "");
+            activity_log("Line %d: timer is up%s", line + 1, board_quiet_hours_active() ? " (quiet hours: not ringing)" : "");
             webhook_eventf("timer", line, "done");
         }
         if (now >= s_line[line].timer_next_us) {
@@ -2094,7 +2094,7 @@ static void timer_tick(int line, int64_t now)
         s_line[line].timer_rounds = 0;
         s_line[line].timer_ringing = false;
         if (!was_ringing) {
-            activity_log("Line %d: timer is up", line);
+            activity_log("Line %d: timer is up", line + 1);
             webhook_eventf("timer", line, "done");
         }
         s_line[line].timer_announce = true;   /* spoken message (or a beep if there isn't one) */
@@ -2340,7 +2340,7 @@ static void cbk_tick(int line, int64_t now)
         audio_tx_silence(line);
         if (play_clip_any_ext(line, L->cbk_clip) == ESP_OK) {
             L->state = TEL_PLAYING;
-            activity_log("Line %d: answered the ring: played %s", line, L->cbk_clip);
+            activity_log("Line %d: answered the ring: played %s", line + 1, L->cbk_clip);
             int step = (int)L->cbk_step - 1;
             L->cbk_step = 0;
             hunt_play_t hp = { .question = -1, .next = -1 };
@@ -2360,13 +2360,13 @@ static void cbk_tick(int line, int64_t now)
             L->cbk_ringing = true;
             L->cbk_rounds = L->cbk_max_rounds;
             L->cbk_next_us = now;
-            activity_log("Line %d: ringing back", line);
+            activity_log("Line %d: ringing back", line + 1);
         }
         if (now >= L->cbk_next_us) {
             if (L->cbk_rounds == 0) {
                 L->cbk_due_us = 0;
                 L->cbk_ringing = false;
-                activity_log("Line %d: ring-back not answered", line);
+                activity_log("Line %d: ring-back not answered", line + 1);
             } else {
                 board_ring_pattern_t p = board_ring_pattern_get(BOARD_RING_TIMER);
                 telephony_bell_pattern(line, p, false);
@@ -2387,7 +2387,7 @@ static void cbk_tick(int line, int64_t now)
 static void wifi_setup_go(int line)
 {
     s_line[line].wifi_setup = false;
-    activity_log("Line %d: dialled Wi-Fi setup: restarting as the setup network", line);
+    activity_log("Line %d: dialled Wi-Fi setup: restarting as the setup network", line + 1);
     wifi_request_setup_ap();
     vTaskDelay(pdMS_TO_TICKS(300));   /* let NVS and the log flush */
     esp_restart();
@@ -2423,7 +2423,7 @@ static void weather_report(int line)
 {
     if (weather_play(line, clip_done_cb, NULL) == ESP_OK) {
         s_line[line].state = TEL_PLAYING;
-        activity_log("Line %d: weather report", line);
+        activity_log("Line %d: weather report", line + 1);
     } else {
         ESP_LOGW(TAG, "line %d: weather report: no voice pack", line);
         play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
@@ -2477,7 +2477,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             s_line[line].seq_playing = false;
             s_line[line].seq_next_us = esp_timer_get_time() + 1000000;   /* a moment of quiet first */
             s_line[line].state = TEL_PLAYING;
-            activity_log("Line %d: reading pi aloud", line);
+            activity_log("Line %d: reading pi aloud", line + 1);
             break;
 
         case ACT_ALARM:
@@ -2540,7 +2540,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             if (pe != ESP_OK && op[8] == '_') { op = "operator.wav"; pe = player_play(line, op, clip_done_cb, NULL); }
             if (pe == ESP_OK) {
                 s_line[line].state = TEL_PLAYING;
-                activity_log("Line %d: played %s", line, op);
+                activity_log("Line %d: played %s", line + 1, op);
             } else {
                 ESP_LOGI(TAG, "line %d: operator help (no operator.wav in storage yet)", line);
                 play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
@@ -2551,7 +2551,7 @@ static void handle_action(int line, const dialplan_action_t *a)
         case ACT_PLAY_CLIP: /* dial-code entry (Settings -> Dial Codes), a->filename set directly */
             if (play_clip_any_ext(line, a->filename) == ESP_OK) {
                 s_line[line].state = TEL_PLAYING;
-                activity_log("Line %d: played %s", line, a->filename);
+                activity_log("Line %d: played %s", line + 1, a->filename);
             } else {
                 ESP_LOGI(TAG, "line %d: play '%s' (not in storage?)", line, a->filename);
                 play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
@@ -2564,7 +2564,7 @@ static void handle_action(int line, const dialplan_action_t *a)
              * it's a Home Assistant code: the "dial" event sent above is the
              * whole job, so just confirm. */
             if (a->arg == DIALPLAN_PIN_NONE) {
-                activity_log("Line %d: dial code %s for Home Assistant", line, s_line[line].coll.buf);
+                activity_log("Line %d: dial code %s for Home Assistant", line + 1, s_line[line].coll.buf);
                 play_transient(line, TONE_CONFIRM, 400, TEL_DIALTONE, TEL_DIALTONE);
                 break;
             }
@@ -2572,7 +2572,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             char pl[16];
             auxpins_label(a->arg, pl, sizeof(pl));
             if (pr == ESP_OK) {
-                activity_log("Line %d: dial code -> %s %s", line, pl,
+                activity_log("Line %d: dial code -> %s %s", line + 1, pl,
                              a->arg2 ? "high" : "toggled");
                 play_transient(line, TONE_CONFIRM, 400, TEL_DIALTONE, TEL_DIALTONE);
             } else {
@@ -2613,7 +2613,7 @@ static void handle_action(int line, const dialplan_action_t *a)
                 voip_progress_start(line);
                 s_line[line].state = TEL_RINGBACK;
                 s_line[line].peer = PEER_VOIP;
-                activity_log("Line %d: dialing %s", line, a->number);
+                activity_log("Line %d: dialing %s", line + 1, a->number);
             } else {
                 ESP_LOGW(TAG, "line %d: VoIP dial %s -> %s (reorder)",
                          line, a->number, esp_err_to_name(r));
@@ -2633,7 +2633,7 @@ static void handle_action(int line, const dialplan_action_t *a)
                 voip_progress_start(line);
                 s_line[line].state = TEL_RINGBACK;
                 s_line[line].peer = PEER_VOIP;
-                activity_log("Line %d: calling %s (%s), board to board", line, a->number, name);
+                activity_log("Line %d: calling %s (%s), board to board", line + 1, a->number, name);
             } else {
                 ESP_LOGW(TAG, "line %d: home call %s -> %s (reorder)", line, a->number, esp_err_to_name(r));
                 activity_log(r == ESP_ERR_NOT_FOUND
@@ -2658,7 +2658,7 @@ static void handle_action(int line, const dialplan_action_t *a)
                 voip_progress_start(line);
                 s_line[line].state = TEL_RINGBACK;
                 s_line[line].peer = PEER_VOIP;
-                activity_log("Line %d: calling %s (%s:%u), local call target", line, t.name[0] ? t.name : t.user, ip,
+                activity_log("Line %d: calling %s (%s:%u), local call target", line + 1, t.name[0] ? t.name : t.user, ip,
                              (unsigned)t.port);
             } else {
                 ESP_LOGW(TAG, "line %d: local call target %d -> %s (reorder)", line, a->arg, esp_err_to_name(r));
@@ -2680,13 +2680,13 @@ static void handle_action(int line, const dialplan_action_t *a)
             esp_err_t r = bt_companion_get_status().bt_connected
                               ? bt_companion_make_call(a->number) : ESP_ERR_INVALID_STATE;
             if (r == ESP_OK) {
-                activity_log("Line %d: dialing %s via Bluetooth", line, a->number);
+                activity_log("Line %d: dialing %s via Bluetooth", line + 1, a->number);
                 enter_bt_passthrough(line);
             } else {
                 ESP_LOGW(TAG, "line %d: Bluetooth dial %s -> %s (reorder)",
                          line, a->number, esp_err_to_name(r));
                 activity_log("Line %d: can't dial %s -- no phone connected over Bluetooth",
-                             line, a->number);
+                             line + 1, a->number);
                 play_persistent(line, TONE_REORDER, TEL_REORDER);
             }
             break;
@@ -2694,7 +2694,7 @@ static void handle_action(int line, const dialplan_action_t *a)
 
         case ACT_CALLBACK:
             cbk_schedule(line, "", 2, 4);
-            activity_log("Line %d: ring back: hang up and the phone rings", line);
+            activity_log("Line %d: ring back: hang up and the phone rings", line + 1);
             play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
             break;
 
@@ -2702,7 +2702,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             /* Restarting cuts every line: not while the other one is in use. */
             int other = 1 - line;
             if (other < NLINES_ACTIVE && s_line[other].state != TEL_IDLE) {
-                activity_log("Line %d: Wi-Fi setup refused: the other line is in use", line);
+                activity_log("Line %d: Wi-Fi setup refused: the other line is in use", line + 1);
                 play_persistent(line, TONE_REORDER, TEL_REORDER);
                 break;
             }
@@ -2722,7 +2722,7 @@ static void handle_action(int line, const dialplan_action_t *a)
             s_line[line].sig_next_us = esp_timer_get_time() + 500000;   /* a moment of quiet first */
             s_line[line].sig_end_us = esp_timer_get_time() + SIG_METER_MAX_US;
             s_line[line].state = TEL_PLAYING;
-            activity_log("Line %d: Wi-Fi signal meter (%d dBm)", line, wifi_rssi());
+            activity_log("Line %d: Wi-Fi signal meter (%d dBm)", line + 1, wifi_rssi());
             break;
 
         case ACT_CLOCK: {
@@ -2732,7 +2732,7 @@ static void handle_action(int line, const dialplan_action_t *a)
                 s_line[line].clk = true;
                 s_line[line].clk_end_us = esp_timer_get_time() + CLOCK_MAX_US;
                 s_line[line].state = TEL_PLAYING;
-                activity_log("Line %d: speaking clock (%s)", line, a->arg ? "telephone style" : "WWV style");
+                activity_log("Line %d: speaking clock (%s)", line + 1, a->arg ? "telephone style" : "WWV style");
             } else {
                 ESP_LOGW(TAG, "line %d: speaking clock: %s (the board's clock isn't set yet?)", line, esp_err_to_name(err));
                 play_persistent(line, TONE_REORDER, TEL_REORDER);
@@ -2744,9 +2744,9 @@ static void handle_action(int line, const dialplan_action_t *a)
             char clip[STORAGE_MAX_NAME];
             if (phrases_next(a->arg, clip, sizeof(clip)) && play_clip_any_ext(line, clip) == ESP_OK) {
                 s_line[line].state = TEL_PLAYING;
-                activity_log("Line %d: phrase list %d: %s", line, a->arg + 1, clip);
+                activity_log("Line %d: phrase list %d: %s", line + 1, a->arg + 1, clip);
             } else {
-                activity_log("Line %d: phrase list %d has no phrases with audio yet", line, a->arg + 1);
+                activity_log("Line %d: phrase list %d has no phrases with audio yet", line + 1, a->arg + 1);
                 play_transient(line, TONE_CONFIRM, 700, TEL_DIALTONE, TEL_DIALTONE);
             }
             break;
@@ -2769,7 +2769,7 @@ static void handle_action(int line, const dialplan_action_t *a)
 
         case ACT_WRONG_NUMBER: {
             ESP_LOGI(TAG, "line %d: wrong number '%s'", line, s_line[line].coll.buf);
-            activity_log("Line %d: wrong number '%s'", line, s_line[line].coll.buf);
+            activity_log("Line %d: wrong number '%s'", line + 1, s_line[line].coll.buf);
             char wclip[STORAGE_MAX_NAME];
             if (hunt_wrong_clip(wclip, sizeof(wclip)) && play_clip_any_ext(line, wclip) == ESP_OK) {
                 s_line[line].state = TEL_PLAYING;   /* the scavenger hunt's "try again" */
@@ -2840,7 +2840,7 @@ static void voip_call_failed(int line)
     int cause = voip_last_cause(line);
     bool busy = r == 486 || r == 600 || r == 603 || cause == 17 || cause == 21;
     char rb[40];
-    activity_log("Line %d: call didn't go through (%s)", line, pt_result_text(r, rb, sizeof(rb)));
+    activity_log("Line %d: call didn't go through (%s)", line + 1, pt_result_text(r, rb, sizeof(rb)));
     s_line[line].peer = PEER_NONE;
     if (busy) play_persistent(line, TONE_BUSY, TEL_BUSY);
     else pt_play_reorder(line);
@@ -2864,7 +2864,7 @@ static void pt_fail(int line, const char *why)
     bool fb = voip_pt_fallback();
     snprintf(L->pt_status, sizeof(L->pt_status), "%s%s", why, fb ? " (used local dialing)" : "");
     ESP_LOGW(TAG, "line %d: no server dial tone: %s -- %s", line, why, fb ? "local dial tone" : "reorder");
-    activity_log("Line %d: no server dial tone (%s)%s", line, why, fb ? ", using this phone's dial tone" : "");
+    activity_log("Line %d: no server dial tone (%s)%s", line + 1, why, fb ? ", using this phone's dial tone" : "");
     L->pt_call = false;
     L->peer = PEER_NONE;
     L->pt_n = 0;
@@ -2928,7 +2928,7 @@ static void pt_forward(int line, char ch)
 static void pt_to_local(int line)
 {
     ESP_LOGI(TAG, "line %d: local codes prefix -- this phone's dial codes", line);
-    activity_log("Line %d: local codes prefix dialed", line);
+    activity_log("Line %d: local codes prefix dialed", line + 1);
     voip_hangup(line);   /* BYE, or CANCEL if the server hasn't answered yet */
     s_line[line].pt_call = false;
     s_line[line].peer = PEER_NONE;
@@ -2961,7 +2961,7 @@ static void pt_answered(int line)
     audio_tx_external(line, true);
     L->state = TEL_INCALL;
     strlcpy(L->pt_status, "Server dial tone OK", sizeof(L->pt_status));
-    activity_log("Line %d: server dial tone", line);
+    activity_log("Line %d: server dial tone", line + 1);
     for (uint8_t i = 0; i < L->pt_n; i++) {
         esp_err_t r = voip_send_dtmf(line, L->pt_buf[i]);
         if (r != ESP_OK) ESP_LOGW(TAG, "line %d: held digit '%c' not sent: %s", line, L->pt_buf[i], esp_err_to_name(r));
@@ -3009,7 +3009,7 @@ static bool sip_digit(int line, char ch)
             /* Nowhere to send a number: this phone's codes, no prefix needed. */
             L->sip_local = true;
             snprintf(L->pt_status, sizeof(L->pt_status), "the line isn't registered (used local dialing)");
-            activity_log("Line %d: not registered, using this phone's dial codes", line);
+            activity_log("Line %d: not registered, using this phone's dial codes", line + 1);
             return false;
         }
         pt_escape_init(&L->pt_esc, voip_pt_get(line).escape);
@@ -3029,7 +3029,7 @@ static bool sip_digit(int line, char ch)
     switch (pt_escape_feed(&L->pt_esc, ch, out, &n)) {
     case PT_ESC_LOCAL:
         ESP_LOGI(TAG, "line %d: local codes prefix -- this phone's dial codes", line);
-        activity_log("Line %d: local codes prefix dialed", line);
+        activity_log("Line %d: local codes prefix dialed", line + 1);
         enter_dialtone(line);       /* resets sip_local: set it after */
         L->sip_local = true;
         break;
@@ -3118,7 +3118,7 @@ static void process_digit(int line, char ch)
             audio_tx_silence(line);
             if (play_clip_any_ext(line, s_line[line].rep_clip) == ESP_OK) {
                 s_line[line].rep_stage = 1;
-                activity_log("Line %d: hunt clue again", line);
+                activity_log("Line %d: hunt clue again", line + 1);
                 return;
             }
         }
@@ -3255,7 +3255,7 @@ static void on_offhook(int line)
          * Bluetooth headset would. ag1170 has already silenced the bell (its
          * ring-trip path stops ringing on off-hook). */
         bt_companion_accept_call();
-        activity_log("Line %d: answered Bluetooth call%s%s", line,
+        activity_log("Line %d: answered Bluetooth call%s%s", line + 1,
                      s_line[line].caller_number[0] ? " from " : "", s_line[line].caller_number);
         enter_bt_passthrough(line);
         return;
@@ -3312,7 +3312,7 @@ static void on_offhook(int line)
         s_line[line].rec_purpose = REC_NONE;
         audio_set_uplink_inject(line, false); /* real mic reaches the far end again, not this line's own TX */
         s_line[line].state = TEL_INCALL;
-        activity_log("Line %d: picked up during answering machine -- live", line);
+        activity_log("Line %d: picked up during answering machine -- live", line + 1);
         return;
     }
     /* normal pickup -- after an unacknowledged brownout restart, the first
@@ -3385,7 +3385,7 @@ static void on_voip_incoming(int line)
     ESP_LOGI(TAG, "line %d: ringing -- caller %s <%s>", line,
              s_line[line].caller_name[0] ? s_line[line].caller_name : "(no name)",
              s_line[line].caller_number);
-    activity_log("Line %d: ringing -- caller %s <%s>", line,
+    activity_log("Line %d: ringing -- caller %s <%s>", line + 1,
                   s_line[line].caller_name[0] ? s_line[line].caller_name : "(no name)",
                   s_line[line].caller_number);
     webhook_eventf("ring", line, "%s <%s>", s_line[line].caller_name, s_line[line].caller_number);
@@ -3420,7 +3420,7 @@ static void on_bt_call(int line, bt_call_state_t cs)
         s_line[line].caller_name[0] = '\0';
         strlcpy(s_line[line].caller_number, cid, sizeof(s_line[line].caller_number));
         ESP_LOGI(TAG, "line %d: ringing -- Bluetooth call%s%s", line, cid[0] ? " from " : "", cid);
-        activity_log("Line %d: ringing -- Bluetooth call%s%s", line, cid[0] ? " from " : "", cid);
+        activity_log("Line %d: ringing -- Bluetooth call%s%s", line + 1, cid[0] ? " from " : "", cid);
         webhook_eventf("ring", line, "Bluetooth %s", cid);
         s_line[line].state = TEL_RINGING;
         s_line[line].peer = PEER_BT;
@@ -3438,9 +3438,9 @@ static void on_bt_call(int line, bt_call_state_t cs)
             /* Answered on the phone itself. The call stays there; lifting the
              * handset afterwards still picks it up, since a live connection
              * routes pickup into passthrough. */
-            activity_log("Line %d: Bluetooth call answered on the phone", line);
+            activity_log("Line %d: Bluetooth call answered on the phone", line + 1);
         } else {
-            activity_log("Line %d: missed Bluetooth call%s%s", line,
+            activity_log("Line %d: missed Bluetooth call%s%s", line + 1,
                          s_line[line].caller_number[0] ? " from " : "", s_line[line].caller_number);
         }
         enter_idle(line);
@@ -3450,14 +3450,14 @@ static void on_bt_call(int line, bt_call_state_t cs)
         /* Far end hung up, the dial-out failed, or the call was moved back
          * to the phone. Like the phone network: reorder until hang-up. SCO
          * is down by now, so the codec has the Vin node to itself again. */
-        activity_log("Line %d: Bluetooth call ended", line);
+        activity_log("Line %d: Bluetooth call ended", line + 1);
         play_persistent(line, TONE_REORDER, TEL_REORDER);
         return;
     }
     if (bt_companion_call_live() && (st == TEL_DIALTONE || st == TEL_DIALING)) {
         /* A call started from the phone itself while this handset was up
          * (dialing on the phone with the audio routed here). */
-        activity_log("Line %d: picked up the paired phone's call", line);
+        activity_log("Line %d: picked up the paired phone's call", line + 1);
         enter_bt_passthrough(line);
     }
 }
@@ -3540,7 +3540,7 @@ static void fsm_task(void *arg)
                          * like it was still the server's. */
                         s_line[e.line].pt_call = false;
                         s_line[e.line].peer = PEER_NONE;
-                        activity_log("Line %d: server call ended", e.line);
+                        activity_log("Line %d: server call ended", e.line + 1);
                         if (line_offhook(e.line)) pt_play_reorder(e.line);
                         else enter_idle(e.line);
                     } else if (s_line[e.line].peer == PEER_VOIP && s_line[e.line].state == TEL_RINGBACK &&
@@ -3554,7 +3554,7 @@ static void fsm_task(void *arg)
                          * placed or took: reorder until hang-up, as on a DISA
                          * line, rather than this phone's dial tone. */
                         s_line[e.line].peer = PEER_NONE;
-                        activity_log("Line %d: VoIP call ended", e.line);
+                        activity_log("Line %d: VoIP call ended", e.line + 1);
                         pt_play_reorder(e.line);
                     } else if (s_line[e.line].peer == PEER_VOIP) {
                         /* If we were still ringing (incoming call closed --
@@ -3693,7 +3693,7 @@ static void fsm_task(void *arg)
                         size_t sz = 0;
                         if (storage_where(s_line[l].rec_name, &sz) != STORAGE_WHERE_NONE && sz < 44 + REC_MIN_MS * REC_BYTES_PER_MS) {
                             storage_delete(s_line[l].rec_name);
-                            activity_log("Line %d: message under %d s discarded", l, REC_MIN_MS / 1000);
+                            activity_log("Line %d: message under %d s discarded", l + 1, REC_MIN_MS / 1000);
                             e.digit = 0;
                         }
                     }
@@ -3775,13 +3775,13 @@ static void fsm_task(void *arg)
                 bool music = bt_companion_music_playing();
                 if (music) s_line[line].bt_music_seen_us = now;
                 if (music && s_line[line].state == TEL_DIALTONE && s_line[line].coll.len == 0) {
-                    activity_log("Line %d: the paired phone is playing audio: handset joins it", line);
+                    activity_log("Line %d: the paired phone is playing audio: handset joins it", line + 1);
                     enter_bt_passthrough(line);
                     s_line[line].bt_music_pass = true;
                 } else if (s_line[line].state == TEL_BT_PASSTHROUGH && s_line[line].bt_music_pass &&
                            !music && !bt_companion_call_live() &&
                            now - s_line[line].bt_music_seen_us > 5000000) {
-                    activity_log("Line %d: the music stopped: dial tone", line);
+                    activity_log("Line %d: the music stopped: dial tone", line + 1);
                     enter_dialtone(line);
                 }
             }

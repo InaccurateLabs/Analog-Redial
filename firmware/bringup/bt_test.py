@@ -12,7 +12,7 @@ Pairs the Mac with the board's BT401, then checks audio both ways:
 Before running:
   - The board on USB, its firmware new enough to have `tonelevel`,
     `toneout` and `bt401_dac` (bring-up console), Bluetooth set to BT401
-    and on (Settings -> General -> Board hardware, and Settings -> Bluetooth).
+    and on (Settings -> Hardware -> Board hardware, and Settings -> Bluetooth).
   - A phone on line 0 with the handset lifted (or a ~600 ohm load across tip
     and ring), so the line carries audio. Better: the bench's test fixture on
     line 0 through the line-test adapter (--fixture-port): it plays the far-end

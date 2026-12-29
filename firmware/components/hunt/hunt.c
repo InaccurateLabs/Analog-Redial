@@ -1106,7 +1106,7 @@ esp_err_t hunt_accept_ring(const char *src_ip, const char *token, const char *nu
         free(f);
         return ESP_ERR_NO_MEM;
     }
-    activity_log("Scavenger hunt: %s asked line %d to ring", src_ip, line);
+    activity_log("Scavenger hunt: %s asked line %d to ring", src_ip, line + 1);
     return ESP_OK;
 }
 

@@ -119,8 +119,8 @@ One PCB, two stuffing options, selected by which SLIC/jack/socket parts are popu
 
 | Build | Populate | Leave unpopulated | J5 jumpers | Firmware |
 |-------|----------|--------------------|------------|----------|
-| **A — Dual line** | **U4**/**J9** (line 0, always), **U3**/**J8** (line 1) | **Card1** (microSD) | **Bridged** (1-2, 3-4, 5-6, 7-8) — routes GPIO18–21 to line 1's SLIC | Settings → General → Board hardware: **A second phone line** |
-| **B — Single line + microSD** | **U4**/**J9** (line 0 only), **Card1** | **U3**, **J8** (line 1) | **Open** (no jumper block) — routes GPIO18–21 to the microSD socket | Settings → General → Board hardware: **A microSD card (one phone line)** |
+| **A — Dual line** | **U4**/**J9** (line 0, always), **U3**/**J8** (line 1) | **Card1** (microSD) | **Bridged** (1-2, 3-4, 5-6, 7-8) — routes GPIO18–21 to line 1's SLIC | Settings → Hardware → Board hardware: **A second phone line** |
+| **B — Single line + microSD** | **U4**/**J9** (line 0 only), **Card1** | **U3**, **J8** (line 1) | **Open** (no jumper block) — routes GPIO18–21 to the microSD socket | Settings → Hardware → Board hardware: **A microSD card (one phone line)** |
 
 Line 0 (**U4**/**J9**) is wired to its own fixed GPIOs and is present on every build. Line 1 and microSD are mutually exclusive: whichever one you want, populate its parts and set **J5** to match. Card-detect (microSD pin 9 → GPIO3) means firmware checks for a card before touching the SPI bus, so a missing card is reported cleanly instead of a failed mount attempt.
 

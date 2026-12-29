@@ -193,7 +193,7 @@ idf.py -B build.smd4_8mb -D SDKCONFIG="build.smd4_8mb/sdkconfig" \
 idf.py -B build.smd4_8mb -D SDKCONFIG="build.smd4_8mb/sdkconfig" -p <PORT> flash
 ```
 
-The number of phone lines and microSD aren't build options: set them after flashing in Settings → General → Board hardware (or with `first_setup.py --lines`).
+The number of phone lines and microSD aren't build options: set them after flashing in Settings → Hardware → Board hardware (or with `first_setup.py --lines`).
 
 </details>
 

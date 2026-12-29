@@ -368,7 +368,7 @@ void callcap_hook(int line, bool offhook)
             activity_log("Call recording skipped: %s", why);
         } else {
             s.st = CALLCAP_RECORDING;
-            activity_log("Call recording started on line %d (%s)", line,
+            activity_log("Call recording started on line %d (%s)", line + 1,
                          s.local ? "internal flash" : "microSD card");
         }
     } else if (!offhook && s.st == CALLCAP_RECORDING && s.line == line) {

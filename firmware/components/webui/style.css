@@ -135,6 +135,9 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
 /* A card with real form fields (server names, passwords, ...) shouldn't get
  * squeezed into one of several narrow auto-fit columns on a wide screen --
  * span the full row regardless of how many sibling cards there are. */
+/* Each card keeps its own height: a short card beside a long one no longer
+   stretches into a mostly empty box. */
+.cards { align-items: start; }
 .card.wide { grid-column: 1 / -1; }
 /* Diagnostics: related cards side by side (touch-tone test, call recording, live audio). */
 .diagrow { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
@@ -160,6 +163,7 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
  * separate .cards sections) -- grid-column only has an effect on a grid
  * item. */
 .logpanel { grid-column: 1 / -1; }
+.logpanel + .cards { margin-top: 16px; }
 
 .card {
   background: var(--panel);
@@ -175,7 +179,11 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
 .card.firstboot { border-color: var(--accent); background: var(--accent-bg); }
 
 .statusrow { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; }
-.statusrow .label { color: var(--muted); }
+.statusrow .label { color: var(--muted); flex-shrink: 0; max-width: 70%; }
+/* A long value wraps beside its label, not into it. */
+.statusrow { gap: 12px; }
+.statusrow > :last-child { text-align: right; min-width: 0; }
+.statusrow > .label:last-child { text-align: left; }
 /* Memory map card: partition rows nested a bit under the RAM/Flash-total
  * rows above them, so the "these are inside that" relationship reads
  * visually, not just from the text. */
@@ -329,6 +337,22 @@ button.danger:hover { border-color: var(--red); }
   font: inherit;
 }
 .settings-form textarea { resize: vertical; min-height: 60px; }
+/* Number and time fields look like the other fields, but stay short and on
+   their label's line. */
+.settings-form input[type="number"],
+.settings-form input[type="time"] {
+  width: 6.5em;
+  margin-left: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+}
+/* Help text straight after a form or its buttons gets some air. */
+.settings-form + .hint-lead, .settings-form + .hint,
+.toolbar + .hint-lead, .toolbar + .hint { margin-top: 12px; }
 .fieldhint { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: normal; }
 
 /* Show/hide toggle overlaid on a password field -- wraps just the

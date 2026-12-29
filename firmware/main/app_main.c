@@ -103,12 +103,12 @@ static void sd_line1_conflict_task(void *arg)
         if (active && !was_active) {
             ESP_LOGE(TAG, "microSD card present on a 2-line board -- disabling line 1 "
                           "until this is resolved (see Settings -> Hardware)");
-            activity_log("Config mismatch: microSD card present on a 2-line board -- line 1 disabled");
+            activity_log("Config mismatch: microSD card present on a 2-line board: line 2 disabled");
             board_led_set_state(BOARD_LED_ERROR);
             ag1170_set_power(1, false);
         } else if (!active && was_active) {
             ESP_LOGW(TAG, "microSD/line-1 conflict cleared -- restoring line 1");
-            activity_log("Config mismatch cleared -- line 1 re-enabled");
+            activity_log("Config mismatch cleared: line 2 re-enabled");
             board_led_set_state(BOARD_LED_OK);
             if (board_hw_config_get().num_lines == 2) ag1170_set_power(1, true);
         }

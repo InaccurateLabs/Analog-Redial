@@ -2691,7 +2691,7 @@ void bringup_console_start(void)
     register_cmd("bt_pair", "Start Bluetooth pairing (discoverable mode): bt_pair -- Bluetooth must be on and the module up", cmd_bt_pair);
     register_cmd("gpiotest", "Is something driving this pin? gpiotest <gpio> (reads with pull-down, then pull-up)", cmd_gpiotest);
     register_cmd("pinshort", "Are two pins joined? pinshort <gpio a> <gpio b> (drives a, watches b)", cmd_pinshort);
-    register_cmd("hwcfg", "Hardware config (like Settings -> General -> Board hardware): hwcfg [bt none|auto|bm64|bt401] [lines 1|2] [sd 0|1], then reboot", cmd_hwcfg);
+    register_cmd("hwcfg", "Hardware config (like Settings -> Hardware -> Board hardware): hwcfg [bt none|auto|bm64|bt401] [lines 1|2] [sd 0|1], then reboot", cmd_hwcfg);
 
     /* esp_console_new_repl_*() above probes the terminal with a "device
      * status request" escape sequence (ESC[5n) and waits up to 500ms for the

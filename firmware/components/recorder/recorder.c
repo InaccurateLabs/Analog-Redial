@@ -338,7 +338,7 @@ static void rec_task(void *arg)
     if (file_ready)
         ESP_LOGI(TAG, "line %d: file ready %d ms after the recorder task started", line,
                  (int)((esp_timer_get_time() - t_task) / 1000));
-    activity_log("Line %d: recording started", line);
+    activity_log("Line %d: recording started", line + 1);
 
     uint32_t data_bytes = 0;
     int32_t  acc = 0;      /* decimation accumulator, carried across reads */
@@ -466,7 +466,7 @@ static void rec_task(void *arg)
             }
             if (werr == ESP_ERR_NO_MEM && data_bytes) {   /* storage is full: keep what we have */
                 ESP_LOGW(TAG, "line %d: storage is full, recording ends here", line);
-                activity_log("Line %d: storage is full, the recording was cut short", line);
+                activity_log("Line %d: storage is full, the recording was cut short", line + 1);
                 break;
             }
             if (werr != ESP_OK) goto out;
@@ -523,7 +523,7 @@ static void rec_task(void *arg)
         ESP_LOGI(TAG, "line %d: gain trace (x, every ~0.5 s): %s", line, tr);
     }
     activity_log("Line %d: recording saved (%.1fs)",
-                  line, (double)data_bytes / (double)out_rate);
+                  line + 1, (double)data_bytes / (double)out_rate);
 
 out:
     if (downlink_tap_added) {

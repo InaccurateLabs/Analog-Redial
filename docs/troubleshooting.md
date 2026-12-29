@@ -42,7 +42,7 @@ The setting belongs to the line, not the phone. A normal phone plugged into that
 
 ## No dial tone
 
-1. **Check the line is set up.** A two-line board set to one line never uses its second line. See Settings → General → Board hardware.
+1. **Check the line is set up.** A two-line board set to one line never uses its second line. See Settings → Hardware → Board hardware.
 2. **Check whether the board notices the handset.** Watch the line's state on the Status page, or run `hookmon 20` on the console, as you lift and replace it.
 3. **If it never notices the handset** and this is a v4 board, check that R14 and R12 were [removed](building.md#2-v4-only-remove-two-resistors-first). On any board, check the phone cable and the phone's hook switch.
 4. **If it notices but there's no sound,** run `selftest`. It checks the audio path separately. `codec_detect` confirms that the audio chip answers.
@@ -76,7 +76,7 @@ Looser settings make it a little likelier that speech or music is taken for a ke
 
 ## Sound problems
 
-- **Line 0 sounds weak, or everything is much quieter, after plugging in a Bluetooth module (BT401):** the module is wired straight onto line 0's audio connections, so it affects that line even while it does nothing. Check the setting first. An idle BT401 loads line 0's earpiece through its audio output (the DAC, via R16). The firmware turns that output off while nothing is playing, but only once the module is turned on: Settings → General → Board hardware → **Bluetooth module: DFRobot BT401**, then **Save and reboot**. The Speaker volume slider reads the same level either way, so it doesn't show the loss. The same thing happens if the module's audio wire is fitted and the setting is left on None. With no BT401 fitted, set it back to None.
+- **Line 0 sounds weak, or everything is much quieter, after plugging in a Bluetooth module (BT401):** the module is wired straight onto line 0's audio connections, so it affects that line even while it does nothing. Check the setting first. An idle BT401 loads line 0's earpiece through its audio output (the DAC, via R16). The firmware turns that output off while nothing is playing, but only once the module is turned on: Settings → Hardware → Board hardware → **Bluetooth module: DFRobot BT401**, then **Save and reboot**. The Speaker volume slider reads the same level either way, so it doesn't show the loss. The same thing happens if the module's audio wire is fitted and the setting is left on None. With no BT401 fitted, set it back to None.
 - **Harsh dial tone:** the earpiece level is too high and the line's audio input is distorting. Run the line audio level check under Settings → Diagnostics, and use its recommended level.
 - **Choppy audio or dropouts on calls between boards or through a VoIP server:** see [choppy audio or dropouts](#choppy-audio-or-dropouts) below. It is nearly always the Wi-Fi.
 - **You hear your own voice as an echo:** measure and turn on echo cancellation under Settings → Phone. Pick up the handset first and keep the room quiet while it measures.

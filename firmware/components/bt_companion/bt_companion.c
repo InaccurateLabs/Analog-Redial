@@ -194,7 +194,7 @@ static void clear_all_calls_locked(void)
     merge_call_state_locked();
 }
 
-/* Bluetooth is on whenever a module is chosen in Settings -> General -> Board
+/* Bluetooth is on whenever a module is chosen in Settings -> Hardware -> Board
  * hardware: the module choice is the switch. bt_companion_set_enabled(false)
  * (console `bt_enable 0`, needed by the bm64_* bench commands) pauses it
  * until the next reboot. A BT401 also has its own switch (Settings ->

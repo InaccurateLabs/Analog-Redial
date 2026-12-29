@@ -230,8 +230,8 @@ static void discovery(esp_mqtt_client_handle_t c, int nlines)
 static void cmd_ring(int line, int secs)
 {
     esp_err_t err = telephony_bell(line, secs ? secs : 4, s_cfg.ring_quiet);
-    if (err == ESP_OK) activity_log("Home Assistant rang line %d", line);
-    else if (err == ESP_ERR_NOT_ALLOWED) activity_log("Home Assistant ring on line %d skipped: quiet hours", line);
+    if (err == ESP_OK) activity_log("Home Assistant rang line %d", line + 1);
+    else if (err == ESP_ERR_NOT_ALLOWED) activity_log("Home Assistant ring on line %d skipped: quiet hours", line + 1);
     else ESP_LOGI(TAG, "ring line %d refused: %s", line, esp_err_to_name(err));
 }
 

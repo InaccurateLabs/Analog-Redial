@@ -243,7 +243,7 @@ class ProvisionerTest(unittest.TestCase):
         pj = self.read("pjsip_redial.conf")
         self.assertIn("[1005]\ntype=endpoint", pj)
         self.assertIn(f"password={out['password']}", pj)
-        self.assertIn('callerid="kitchen Line 0" <1005>', pj)
+        self.assertIn('callerid="kitchen Line 1" <1005>', pj)
         self.assertIn("deny=0.0.0.0/0.0.0.0\npermit=192.168.0.0/24", pj)
         ext = self.read("extensions_redial.conf")
         self.assertIn("[internal]\nexten => 1005,1,Dial(PJSIP/1005,30)", ext)

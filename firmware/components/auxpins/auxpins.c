@@ -82,10 +82,10 @@ bool auxpins_usable(char *why, size_t why_len)
     board_hw_config_t cfg = board_hw_config_get();
     if (cfg.num_lines != 1) {
         r = "J5 is set to a second phone line, which uses these pins "
-            "(Settings -> General -> Board hardware: choose \"Pin outputs\")";
+            "(Settings -> Hardware -> Board hardware: choose \"Pin outputs\")";
     } else if (cfg.has_microsd) {
         r = "J5 is set to the microSD card, which uses these pins "
-            "(Settings -> General -> Board hardware: choose \"Pin outputs\")";
+            "(Settings -> Hardware -> Board hardware: choose \"Pin outputs\")";
     } else if (bt_companion_ibdk_ready()) {
         r = "the Bluetooth module is being configured over these pins";
     }
