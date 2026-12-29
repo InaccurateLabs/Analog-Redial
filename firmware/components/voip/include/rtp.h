@@ -27,6 +27,9 @@ uint16_t rtp_local_port(int line);
  * tx/rx tasks. Idempotent-ish: call rtp_stop() first if already running. */
 esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port);
 
+/* Network calls started since boot, on any line: changes when a new one begins. */
+uint32_t rtp_calls_started(void);
+
 /* Call-quality counters for one line: live while a call is up, otherwise the
  * last call's (all zero before the first). Loss/late are from RTP sequence
  * numbers; jitter is the RFC 3550 estimate; max_gap_ms is the longest wait

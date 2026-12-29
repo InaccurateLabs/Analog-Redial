@@ -15811,6 +15811,17 @@ static esp_err_t send_update_notice(httpd_req_t *req)
  * see that coming, so a call alone is enough. JSON, static files and the favicon still answer. */
 #define PAGE_MIN_FREE   (28 * 1024)
 #define PAGE_MIN_BLOCK  (12 * 1024)
+/* "Load it anyway" on the waiting page lasts until the next call starts: pages open during this one, as long as
+ * memory is above the limits. Those stay: on a two-line board, pages opened one after another during a call
+ * took free memory from 45 KB to 6 KB (2026-12-28). */
+static bool     s_pages_forced;
+static uint32_t s_pages_forced_call;   /* rtp_calls_started() when it was pressed */
+
+static bool pages_forced(void)
+{
+    if (s_pages_forced && s_pages_forced_call != rtp_calls_started()) s_pages_forced = false;
+    return s_pages_forced;
+}
 
 static bool network_call_up(void)
 {
@@ -15826,17 +15837,22 @@ static bool page_too_big_now(const char *uri)
 {
     if (strncmp(uri, "/api/", 5) == 0 || strncmp(uri, "/static/", 8) == 0 ||
         strcmp(uri, "/favicon.ico") == 0) return false;
-    /* "Load anyway" on the waiting page (debugging a call): the user's choice. */
+    /* The link itself always loads its page, whatever the memory: the user's choice. */
     const char *q = strchr(uri, '?');
-    if (q && (strstr(q, "?force=1") || strstr(q, "&force=1"))) return false;
-    return network_call_up() || esp_get_free_heap_size() < PAGE_MIN_FREE ||
+    if (q && (strstr(q, "?force=1") || strstr(q, "&force=1"))) {
+        s_pages_forced = true;
+        s_pages_forced_call = rtp_calls_started();
+        return false;
+    }
+    return (network_call_up() && !pages_forced()) ||
+           esp_get_free_heap_size() < PAGE_MIN_FREE ||
            heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < PAGE_MIN_BLOCK;
 }
 
 static esp_err_t send_busy_notice(httpd_req_t *req)
 {
-    bool call = network_call_up();
-    /* The same page with force=1: loads it now, for debugging a call. */
+    bool call = network_call_up() && !pages_forced();   /* forced: it's memory that's short */
+    /* The same page with force=1: loads it now, and the others until the next call. */
     char uri_esc[300];
     html_escape(req->uri, uri_esc, sizeof(uri_esc));
     char html[1900];
@@ -15848,9 +15864,10 @@ static esp_err_t send_busy_notice(httpd_req_t *req)
         "<p>This page waits so the board keeps the memory it needs, and loads by itself as soon as "
         "there's room. It checks again every 10 seconds. A page that was already open keeps "
         "updating.</p>"
-        "<p><a href=\"%s%sforce=1\">Load it anyway</a> (for debugging: drawing a page during a call "
-        "can break up the call's audio, and on a busy board use up its memory and restart it)</p>",
-        call ? "A phone on this board is on a call. The page loads when it hangs up." : "This board is busy right now.",
+        "<p><a href=\"%s%sforce=1\">Load it anyway</a>. Other pages then open too, until the next call, unless memory "
+        "runs very low. Drawing a page during a call can break up its audio, and on a busy board "
+        "restart it.</p>",
+        call ? "A phone on this board is on a call. The page loads when it hangs up." : "This board is short of memory right now.",
         uri_esc, strchr(req->uri, '?') ? "&amp;" : "?");
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_type(req, "text/html; charset=utf-8");

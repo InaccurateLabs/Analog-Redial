@@ -628,6 +628,10 @@ out:
     vTaskDelete(NULL);
 }
 
+static volatile uint32_t s_calls_started;
+
+uint32_t rtp_calls_started(void) { return s_calls_started; }
+
 esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES) return ESP_ERR_INVALID_ARG;
@@ -691,6 +695,7 @@ esp_err_t rtp_start(int line, const char *remote_ip, uint16_t remote_port)
     r->st.rtt_ms = -1;
     r->start_us = esp_timer_get_time();
     r->st.rssi_start = wifi_rssi_now();
+    s_calls_started++;
     r->active = true;
 
     /* Priority 6: above the web server, the phone logic and SIP (all 5), so
