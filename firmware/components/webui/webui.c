@@ -329,6 +329,21 @@ static int appendf(char *buf, size_t cap, int off, const char *fmt, ...)
     return off + (n > 0 ? n : 0);
 }
 
+/* httpd_req_recv() returns whatever has arrived so far, which can be only part
+ * of a body that came in more than one packet; taking that as the whole form
+ * silently dropped the fields at its end. Reads until `len` bytes or the end
+ * of the body. Returns the count, or the error if nothing was read. */
+static int recv_all(httpd_req_t *req, char *buf, size_t len)
+{
+    size_t got = 0;
+    while (got < len) {
+        int r = httpd_req_recv(req, buf + got, len - got);
+        if (r <= 0) return got ? (int)got : r;
+        got += (size_t)r;
+    }
+    return (int)got;
+}
+
 /* Reads a small urlencoded form body into out (NUL-terminated). On failure
  * it has already answered the request: return its result from the handler. */
 static esp_err_t read_form(httpd_req_t *req, char *out, size_t out_len)
@@ -337,7 +352,7 @@ static esp_err_t read_form(httpd_req_t *req, char *out, size_t out_len)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad form body");
         return ESP_ERR_INVALID_SIZE;
     }
-    int r = httpd_req_recv(req, out, req->content_len);
+    int r = recv_all(req, out, req->content_len);
     if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
     out[r] = '\0';
     return ESP_OK;
@@ -1379,7 +1394,7 @@ static int append_memory_banner(char *buf, size_t cap, int off)
 static esp_err_t memory_warning_handler(httpd_req_t *req)
 {
     char body[32];
-    if (req->content_len > 0 && req->content_len < sizeof(body)) httpd_req_recv(req, body, req->content_len);
+    if (req->content_len > 0 && req->content_len < sizeof(body)) recv_all(req, body, req->content_len);
     s_mem_warn_dismissed = true;
     return redirect_to(req, "/");
 }
@@ -3077,7 +3092,7 @@ static esp_err_t flashbench_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     if (!idle || network_call_up()) return httpd_resp_sendstr(req, "refused: a phone is in use\n");
     char body[16] = "";
-    int blen = httpd_req_recv(req, body, sizeof(body) - 1);
+    int blen = recv_all(req, body, sizeof(body) - 1);
     if (blen > 0 && strstr(body, "gc=1")) {   /* tidy the file system instead of measuring */
         int64_t t0 = esp_timer_get_time();
         s_long_job_until_us = t0 + LONG_JOB_MAX_US;
@@ -6377,7 +6392,7 @@ static int append_weather_card(char *buf, size_t cap, int off)
 static esp_err_t weather_handler(httpd_req_t *req)
 {
     char body[512] = "", action[12] = "";
-    int len = httpd_req_recv(req, body, sizeof(body) - 1);
+    int len = recv_all(req, body, sizeof(body) - 1);
     if (len > 0) { body[len] = '\0'; form_field(body, "action", action, sizeof(action)); }
     if (!strcmp(action, "install")) {
         weather_install(NULL);
@@ -6773,7 +6788,7 @@ static int append_restarts_card(char *buf, size_t cap, int off)
             "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%u</span></div>"
             "<form method=\"POST\" action=\"/power_warning\" class=\"settings-form\">"
             "<input type=\"hidden\" name=\"action\" value=\"clear\">"
-            "<div class=\"toolbar sub\"><button type=\"submit\">%s</button></div></form></div>",
+            "<div class=\"toolbar sub\"><button type=\"submit\">%s</button></div></form>",
             i18n_str("hardware.restarts", "Restarts"),
             i18n_str("hardware.restarts.hint",
                      "Counted in flash, so they survive unplugging. A brownout means the power "
@@ -6785,7 +6800,13 @@ static int append_restarts_card(char *buf, size_t cap, int off)
             i18n_str("hardware.restarts.crashes", "Crashes"), (unsigned)rs.crashes,
             i18n_str("hardware.restarts.watchdogs", "Watchdog resets"), (unsigned)rs.watchdogs,
             i18n_str("hardware.restarts.clear", "Clear counts"));
-    return off;
+    if (rs.last_crash[0]) {
+        /* Worth sending with a bug report: the build, the task and the address. */
+        off = appendf(buf, cap, off, "<p class=\"hint\"><strong>%s</strong> (", i18n_str("hardware.restarts.last_crash", "Last crash or hang"));
+        off = appendf(buf, cap, off, i18n_str("hardware.restarts.ago", "%u start-up(s) ago"), (unsigned)rs.boots_since_crash);
+        off = appendf(buf, cap, off, "): <code>%s</code></p>", rs.last_crash);
+    }
+    return appendf(buf, cap, off, "</div>");
 }
 
 
@@ -9997,7 +10018,7 @@ static esp_err_t wifi_reprovision_handler(httpd_req_t *req)
 {
     char body[64] = "", clear_name[4] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
         form_field(body, "clear_name", clear_name, sizeof(clear_name));
     }
@@ -10145,7 +10166,7 @@ static esp_err_t icon_set_handler(httpd_req_t *req)
 {
     char body[32] = "", v[4] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
     }
     form_field(body, "icon", v, sizeof(v));
@@ -10158,7 +10179,7 @@ static esp_err_t alarm_quiet_handler(httpd_req_t *req)
 {
     char body[64] = "", on[4] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
     }
     form_field(body, "on", on, sizeof(on));
@@ -10172,7 +10193,7 @@ static esp_err_t jitter_buffer_handler(httpd_req_t *req)
 {
     char body[64] = "", enabled[4] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
     }
     char action[12] = "";
@@ -10191,7 +10212,7 @@ static esp_err_t voice_fx_enabled_handler(httpd_req_t *req)
 {
     char body[64] = "", enabled[4] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
     }
     form_field(body, "enabled", enabled, sizeof(enabled));
@@ -10302,7 +10323,7 @@ static esp_err_t tone_lang_set_handler(httpd_req_t *req)
 {
     char body[64] = {0};
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
         body[r] = '\0';
     }
@@ -10358,7 +10379,7 @@ static esp_err_t timezone_set_handler(httpd_req_t *req)
     }
     char body[WIFI_FORM_MAX_BODY] = {0};
     if (req->content_len > 0) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
         body[r] = '\0';
     }
@@ -10470,7 +10491,7 @@ static esp_err_t ha_enable_handler(httpd_req_t *req)
         return ESP_OK;
     }
     if (req->content_len > 0) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
         body[r] = '\0';
     }
@@ -10525,7 +10546,7 @@ static esp_err_t power_warning_handler(httpd_req_t *req)
         return ESP_OK;
     }
     if (req->content_len > 0) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
         body[r] = '\0';
     }
@@ -10547,7 +10568,7 @@ static esp_err_t voip_enable_handler(httpd_req_t *req)
 {
     char body[64] = {0};
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
         body[r] = '\0';
     }
@@ -10755,7 +10776,7 @@ static esp_err_t bt_enable_set_handler(httpd_req_t *req)
     }
     char body[WIFI_FORM_MAX_BODY] = {0};
     if (req->content_len > 0) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
         body[r] = '\0';
     }
@@ -10814,7 +10835,7 @@ static esp_err_t selftest_begin_handler(httpd_req_t *req)
 static bool selftest_form_id(httpd_req_t *req, char *out, size_t out_len, char *body, size_t body_cap)
 {
     if (req->content_len == 0 || req->content_len >= body_cap) return false;
-    int r = httpd_req_recv(req, body, req->content_len);
+    int r = recv_all(req, body, req->content_len);
     if (r <= 0) return false;
     body[r] = '\0';
     form_field(body, "id", out, out_len);
@@ -10852,7 +10873,7 @@ static esp_err_t selftest_answer_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad form body");
         return ESP_OK;
     }
-    int r = httpd_req_recv(req, body, req->content_len);
+    int r = recv_all(req, body, req->content_len);
     if (r <= 0) { httpd_resp_send_500(req); return ESP_FAIL; }
     body[r] = '\0';
     form_field(body, "id", id, sizeof(id));
@@ -11321,7 +11342,7 @@ static esp_err_t log_level_handler(httpd_req_t *req)
 static bool read_form_body(httpd_req_t *req, char *body, size_t cap)
 {
     if (req->content_len == 0 || req->content_len >= cap) return false;
-    int r = httpd_req_recv(req, body, req->content_len);
+    int r = recv_all(req, body, req->content_len);
     if (r <= 0) return false;
     body[r] = '\0';
     return true;
@@ -13026,7 +13047,7 @@ static bool destructive_confirmed(httpd_req_t *req, const char *word)
 {
     char body[64] = "", got[24] = "";
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
     }
     form_field(body, "confirm", got, sizeof(got));
@@ -13486,7 +13507,11 @@ static void build_voip_instructions(char steps[VOIP_INSTR_STEPS][VOIP_INSTR_STEP
     char ip[16];
     wifi_get_ip_str(ip, sizeof(ip));
     const char *addr = wifi_is_connected() ? ip : "<this phone's IP>";
-    const char *server = voip_server()[0] ? voip_server() : "your-asterisk-server";
+    /* The server setting may carry a SIP port ("host:5160"), which scp and ssh would misread. */
+    char server[80];
+    snprintf(server, sizeof(server), "%s", voip_server()[0] ? voip_server() : "your-asterisk-server");
+    char *colon = strrchr(server, ':');
+    if (colon) *colon = '\0';
 
     snprintf(steps[0], VOIP_INSTR_STEP_LEN,
         "Download the setup script from http://%s/voip_server_script", addr);
@@ -13697,7 +13722,7 @@ static esp_err_t callcap_arm_handler(httpd_req_t *req)
     /* where=flash records to internal flash even with a card in (for testing
      * that path); the card's own button doesn't send it. */
     char body[64] = "", where[8] = "";
-    int len = httpd_req_recv(req, body, sizeof(body) - 1);
+    int len = recv_all(req, body, sizeof(body) - 1);
     if (len > 0) { body[len] = '\0'; form_field(body, "where", where, sizeof(where)); }
     esp_err_t err = callcap_arm(strcmp(where, "flash") == 0);
     if (err == ESP_ERR_NO_MEM) {
@@ -13723,7 +13748,7 @@ static esp_err_t callcap_cancel_handler(httpd_req_t *req)
 static esp_err_t livestream_handler(httpd_req_t *req)
 {
     char body[64] = "", action[8] = "";
-    int len = httpd_req_recv(req, body, sizeof(body) - 1);
+    int len = recv_all(req, body, sizeof(body) - 1);
     if (len > 0) { body[len] = '\0'; form_field(body, "action", action, sizeof(action)); }
     esp_err_t err = ESP_OK;
     if (strcmp(action, "newkey") == 0) {
@@ -13855,7 +13880,7 @@ static esp_err_t media_delete_handler(httpd_req_t *req)
      * (e.g. a request with no body at all). */
     char body[64] = {0};
     if (req->content_len > 0 && req->content_len < sizeof(body)) {
-        int r = httpd_req_recv(req, body, req->content_len);
+        int r = recv_all(req, body, req->content_len);
         if (r > 0) body[r] = '\0';
     }
     char return_to[32] = "";
@@ -14565,7 +14590,7 @@ static const char *store_ulaw_part(multipart_reader_t *mp, const char *dest_name
     return storage_write_end(&w) == ESP_OK ? NULL : "couldn't save it: storage may be full";
 }
 
-static const char *convert_upload_part(multipart_reader_t *mp, const char *dest_name)
+static const char *convert_upload_part_body(multipart_reader_t *mp, const char *dest_name)
 {
     uint8_t *header = malloc(UPLOAD_HEADER_SCAN_BYTES);
     if (!header) return "out of memory";
@@ -14650,6 +14675,19 @@ static const char *convert_upload_part(multipart_reader_t *mp, const char *dest_
     wr_u32le(sz, (uint32_t)data_bytes);      storage_patch(dest_name, 40, sz, 4);
     free(header);
     return NULL;
+}
+
+/* A connection that drops mid-upload ends the body just as a finished one does
+ * (multipart_read_body() returns 0), so the clip would be saved short and
+ * reported as fine. Remove it and say so instead. */
+static const char *convert_upload_part(multipart_reader_t *mp, const char *dest_name)
+{
+    const char *err = convert_upload_part_body(mp, dest_name);
+    if (!err && mp->failed) {
+        storage_delete(dest_name);
+        err = "the upload was cut off before it finished (Wi-Fi dropped?): try again";
+    }
+    return err;
 }
 
 /* POST /operator_upload -- multipart, field "file". Fixed target filename,
@@ -15684,6 +15722,34 @@ static bool same_origin(httpd_req_t *req)
     return strcasecmp(o, host) == 0;
 }
 
+/* DNS rebinding: a web page's own name is made to resolve to this board, so the
+ * browser sees the page and the board as one site and the Origin check above
+ * passes. The request still names that site in Host, so a POST whose Host
+ * isn't an address or one of this board's own names is refused. Only while
+ * there's no web password: with one, the attacker's site has no session
+ * cookie and gets nowhere (and a board behind someone's reverse proxy, under
+ * any name they like, keeps working). Not in the setup network either, where
+ * phones open the page under their own captive-portal names. */
+static bool host_is_ours(httpd_req_t *req, char *host, size_t host_len)
+{
+    host[0] = '\0';
+    if (webauth_enabled() || wifi_is_provisioning() || wifi_ap_is_forced()) return true;
+    if (httpd_req_get_hdr_value_str(req, "Host", host, host_len) != ESP_OK) return true;   /* HTTP/1.0 scripts */
+    char h[96];
+    snprintf(h, sizeof(h), "%s", host);
+    char *colon = strrchr(h, ':');
+    if (colon) *colon = '\0';
+    if (h[0] && strspn(h, "0123456789.") == strlen(h)) return true;   /* an address can't be rebound */
+    char mine[40];
+    board_hostname(mine, sizeof(mine));
+    size_t ml = strlen(mine);
+    if (!ml || strncasecmp(h, mine, ml) != 0) return false;
+    static const char *const LOCAL[] = { "", ".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box" };
+    for (size_t i = 0; i < sizeof(LOCAL) / sizeof(LOCAL[0]); i++)
+        if (strcasecmp(h + ml, LOCAL[i]) == 0) return true;
+    return false;
+}
+
 /* While a live-audio player is connected the board has almost no memory to spare: serving a page
  * at the same time made the stream stall and could crash the board. So every page but a few tiny
  * ones answers with this short notice (no stylesheet, no other requests) until the stream is
@@ -15908,6 +15974,14 @@ static esp_err_t post_guard(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "cross-site request refused");
         return ESP_OK;
     }
+    char host[96];
+    if (!host_is_ours(req, host, sizeof(host))) {
+        ESP_LOGW(TAG, "refused POST %s: opened under the name '%s', which isn't this board's", req->uri, host);
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN,
+            "This board was opened under a name it doesn't know, so it won't change anything. Open it by its "
+            "IP address or its .local name, or set a web password under Settings, General.");
+        return ESP_OK;
+    }
     /* /hunt_ring and /hunt_peer come from another board, which has no session: trust is the
      * local network, as for board-to-board calls. */
     if (strcmp(req->uri, "/login") != 0 && strcmp(req->uri, "/hunt_ring") != 0 &&
@@ -15954,6 +16028,8 @@ static void wd_alive_work(void *arg)
     s_wd_alive_us = esp_timer_get_time();
 }
 
+#define STUCK_TASK_US (120 * 1000000LL)
+
 static void webui_watchdog_task(void *arg)
 {
     (void)arg;
@@ -15961,6 +16037,24 @@ static void webui_watchdog_task(void *arg)
     int misses = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(WD_PERIOD_MS));
+        /* The phone logic and the audio engine each count their loops (every 10 ms, and at least
+         * twice a second while audio is paused). One that hasn't moved for two minutes is stuck,
+         * and the phone is dead until a restart: restart, and note which it was for the Restarts
+         * card. Not during a long job (a format stalls everything for a while), and not for one
+         * that never started (0: no codec found, so no audio engine). */
+        {
+            static uint32_t fsm_seen, aud_seen;
+            static int64_t fsm_moved_us, aud_moved_us;
+            int64_t now = esp_timer_get_time();
+            uint32_t f = telephony_heartbeat(), a = audio_heartbeat();
+            if (f != fsm_seen || !f || now < s_long_job_until_us) { fsm_seen = f; fsm_moved_us = now; }
+            if (a != aud_seen || !a || now < s_long_job_until_us) { aud_seen = a; aud_moved_us = now; }
+            if (now - fsm_moved_us > STUCK_TASK_US || now - aud_moved_us > STUCK_TASK_US) {
+                const char *who = now - fsm_moved_us > STUCK_TASK_US ? "tel_fsm" : "audio_io";
+                esp_rom_printf("watchdog: task %s hasn't run for 2 minutes -- restarting\n", who);
+                board_restart_stuck(who);
+            }
+        }
         if (s_paused || esp_timer_get_time() < s_long_job_until_us) { misses = 0; continue; }
         if (!s_server) {
             /* Not paused, yet not running: a restart after webui_pause() failed, nearly always for

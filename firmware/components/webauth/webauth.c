@@ -4,6 +4,7 @@
 #include "webauth.h"
 
 #include <string.h>
+#include <time.h>
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -32,11 +33,19 @@ static bool    s_enabled;
 static uint8_t s_salt[SALT_LEN];
 static uint8_t s_hash[HASH_LEN];
 
+/* Sign-ins are kept in flash too, so a restart (the nightly update, a power
+ * cut) doesn't sign everyone out. Uptime starts again at each boot, so a
+ * session's age is counted from the real time it started when the clock was
+ * set then and is set now; otherwise from the uptime (which, for a session
+ * loaded at boot, is this boot's start: it can only make one last longer). */
 typedef struct {
     char    token[WEBAUTH_TOKEN_LEN + 1];
-    int64_t started_us;
+    int64_t started_us;     /* uptime at sign-in, or when loaded at boot */
+    int64_t started_wall;   /* real time (s since 1970) at sign-in; 0 = the clock wasn't set */
 } session_t;
 static session_t s_sessions[MAX_SESSIONS];
+#define NVS_KEY_SESS  "sessions"   /* blob: session_t[MAX_SESSIONS] */
+#define CLOCK_SET_S   1700000000   /* any real time is after this (2023) */
 
 static int     s_fails;
 static int64_t s_locked_until_us;
@@ -67,6 +76,32 @@ static void sessions_clear(void)
     memset(s_sessions, 0, sizeof(s_sessions));
 }
 
+static int64_t wall_now(void)
+{
+    time_t t = time(NULL);
+    return t > CLOCK_SET_S ? (int64_t)t : 0;
+}
+
+/* Writes the sessions to flash. Only on a sign-in, a sign-out or a password
+ * change, so flash wear is nothing. Never from inside the critical section. */
+static void sessions_save(void)
+{
+    session_t copy[MAX_SESSIONS];
+    portENTER_CRITICAL(&s_mux);
+    memcpy(copy, s_sessions, sizeof(copy));
+    portEXIT_CRITICAL(&s_mux);
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, NVS_KEY_SESS, copy, sizeof(copy)) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+
+static int64_t session_age_s(const session_t *s, int64_t now, int64_t wall)
+{
+    if (wall && s->started_wall && wall >= s->started_wall) return wall - s->started_wall;
+    return (now - s->started_us) / 1000000;
+}
+
 static bool days_allowed(uint16_t d)
 {
     return d == 0 || d == 1 || d == 7 || d == 30 || d == 90 || d == 365;
@@ -88,6 +123,14 @@ void webauth_init(void)
     size_t hl = sizeof(s_hint);
     if (nvs_get_str(h, NVS_KEY_HINT, s_hint, &hl) != ESP_OK) s_hint[0] = '\0';
     s_hint[WEBAUTH_HINT_MAX] = '\0';
+    size_t sl = sizeof(s_sessions);
+    if (!s_enabled || nvs_get_blob(h, NVS_KEY_SESS, s_sessions, &sl) != ESP_OK || sl != sizeof(s_sessions))
+        sessions_clear();
+    for (int i = 0; i < MAX_SESSIONS; i++) {
+        s_sessions[i].token[WEBAUTH_TOKEN_LEN] = '\0';
+        if (strlen(s_sessions[i].token) != WEBAUTH_TOKEN_LEN) memset(&s_sessions[i], 0, sizeof(s_sessions[i]));
+        s_sessions[i].started_us = now_us();
+    }
     nvs_close(h);
     if (s_enabled) ESP_LOGI(TAG, "web UI password is set");
 }
@@ -118,6 +161,7 @@ esp_err_t webauth_set_password(const char *password)
     s_fails = 0;
     s_locked_until_us = 0;
     portEXIT_CRITICAL(&s_mux);
+    sessions_save();
     ESP_LOGI(TAG, "web UI password set");
     return ESP_OK;
 }
@@ -136,6 +180,7 @@ esp_err_t webauth_clear(void)
         nvs_handle_t hh;
         if (nvs_open(NVS_NS, NVS_READWRITE, &hh) == ESP_OK) {
             nvs_erase_key(hh, NVS_KEY_HINT);
+            nvs_erase_key(hh, NVS_KEY_SESS);
             nvs_commit(hh);
             nvs_close(hh);
         }
@@ -193,23 +238,27 @@ void webauth_session_new(char out[WEBAUTH_TOKEN_LEN + 1])
         if (!s_sessions[i].token[0]) { slot = i; break; }
         if (s_sessions[i].started_us < s_sessions[slot].started_us) slot = i;
     }
+    int64_t wall = wall_now();
     portENTER_CRITICAL(&s_mux);
     memcpy(s_sessions[slot].token, out, WEBAUTH_TOKEN_LEN + 1);
     s_sessions[slot].started_us = now_us();
+    s_sessions[slot].started_wall = wall;
     portEXIT_CRITICAL(&s_mux);
+    sessions_save();
 }
 
 bool webauth_session_valid(const char *token)
 {
     if (!token || strlen(token) != WEBAUTH_TOKEN_LEN) return false;
     int64_t now = now_us();
+    int64_t wall = wall_now();   /* not inside the critical section */
     bool ok = false;
     portENTER_CRITICAL(&s_mux);
     for (int i = 0; i < MAX_SESSIONS; i++) {
         session_t *s = &s_sessions[i];
         if (!s->token[0]) continue;
         int64_t limit_s = (int64_t)(s_session_days ? s_session_days : 1) * 24 * 3600;
-        if (now - s->started_us > limit_s * 1000000) {
+        if (session_age_s(s, now, wall) > limit_s) {
             memset(s, 0, sizeof(*s));
             continue;
         }
@@ -227,6 +276,7 @@ void webauth_session_end(const char *token)
         if (strcmp(s_sessions[i].token, token) == 0) memset(&s_sessions[i], 0, sizeof(s_sessions[i]));
     }
     portEXIT_CRITICAL(&s_mux);
+    sessions_save();
 }
 
 /* ---- sign-in duration and hint -------------------------------------------- */

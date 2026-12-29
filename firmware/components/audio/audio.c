@@ -829,6 +829,9 @@ void audio_timing(audio_timing_t *out)
     out->aec_stack_free = s_aec_task ? (uint32_t)uxTaskGetStackHighWaterMark(s_aec_task) : 0;
 }
 
+static volatile uint32_t s_heartbeat;
+uint32_t audio_heartbeat(void) { return s_heartbeat; }
+
 static void audio_task(void *arg)
 {
     const size_t n = s_frame;
@@ -842,6 +845,7 @@ static void audio_task(void *arg)
     }
 
     while (1) {
+        s_heartbeat++;
         fx_release_pending();
         bool want_pause = s_allow_pause && !audio_busy();
         if (!s_paused && want_pause) {

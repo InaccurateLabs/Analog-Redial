@@ -391,6 +391,22 @@ char telephony_last_dtmf(int line, int64_t *at_us)
 }
 
 /* ---- callbacks (run in other task contexts; just enqueue) ---- */
+static TaskHandle_t s_fsm_task;
+
+/* Queues an event for the phone logic. A lost hang-up, clip end or call end
+ * leaves a line stuck in a state nothing will ever move it out of, so those
+ * wait a little for room (wait_ms) -- never on the phone logic's own task,
+ * which is the one that empties the queue. The audio task can't wait at all
+ * (0): its events are digits and coins, and a full queue is at least logged. */
+static void post_event(const in_evt_t *e, uint32_t wait_ms)
+{
+    static uint32_t lost;
+    TickType_t wait = xTaskGetCurrentTaskHandle() == s_fsm_task ? 0 : pdMS_TO_TICKS(wait_ms);
+    if (xQueueSend(s_q, e, wait) == pdTRUE) return;
+    if (lost++ % 32 == 0)   /* not once per digit of a burst */
+        ESP_LOGE(TAG, "line %d: event %d lost -- the event queue is full (%lu so far)",
+                 e->line, (int)e->type, (unsigned long)lost);
+}
 static void ag_cb(const ag1170_event_t *ev, void *ctx)
 {
     in_evt_t e = { .line = ev->line, .digit = 0 };
@@ -400,7 +416,7 @@ static void ag_cb(const ag1170_event_t *ev, void *ctx)
         case AG1170_EV_DIGIT:   e.type = IN_DIGIT; e.digit = (char)('0' + ev->digit); break;
         default: return;
     }
-    xQueueSend(s_q, &e, 0);
+    post_event(&e, 200);
 }
 
 /* The line under the touch-tone test (telephony_dtmf_test_*), -1 = none. Its
@@ -464,7 +480,7 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
         }
         if (c || ring) {   /* 0 cents: a ring that wasn't a coin, only logged */
             in_evt_t e = { .line = line, .type = IN_COIN, .digit = (char)c, .kind = bells ? PAYPHONE_SRC_BELL : PAYPHONE_SRC_TONE };
-            xQueueSend(s_q, &e, 0);
+            post_event(&e, 0);
         }
     }
     uint16_t mic = audio_rx_level(line), ear = audio_tx_level(line);
@@ -498,7 +514,7 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
          * earpiece was louder, so it's most likely the far end's tone. */
         in_evt_t e = { .line = line, .type = IN_DIGIT, .digit = d,
                        .kind = s_line[line].ear_hold > s_line[line].mic_hold };
-        xQueueSend(s_q, &e, 0);
+        post_event(&e, 0);
     }
 }
 
@@ -508,7 +524,7 @@ static void dtmf_tap(int line, const int16_t *mono, size_t n, void *ctx)
 static void clip_done_cb(int line, void *ctx)
 {
     in_evt_t e = { .line = line, .type = IN_CLIP_DONE, .digit = 0 };
-    xQueueSend(s_q, &e, 0);
+    post_event(&e, 200);
 }
 
 static void note_new_message(void);   /* message waiting, below */
@@ -522,10 +538,8 @@ static void rec_done_cb(int line, bool ok, void *ctx)
      * the answering machine), so it can't be read back from the line. */
     in_evt_t e = { .line = line, .type = IN_REC_DONE, .digit = ok ? 1 : 0,
                    .kind = (uint8_t)(intptr_t)ctx };
-    xQueueSend(s_q, &e, 0);
+    post_event(&e, 200);
 }
-
-static TaskHandle_t s_fsm_task;
 
 static void voip_cb(const voip_event_t *ev, void *ctx)
 {
@@ -538,12 +552,7 @@ static void voip_cb(const voip_event_t *ev, void *ctx)
         case VOIP_EV_EARLY_MEDIA: e.type = IN_VOIP_EARLY;    break;
         default: return; /* registration events: ignore for FSM */
     }
-    /* A lost CLOSED would leave the line stuck in a call that's gone, so
-     * wait a little for room -- except on the FSM's own task (voip_answer()
-     * reports from there), which is the one that empties the queue. */
-    TickType_t wait = xTaskGetCurrentTaskHandle() == s_fsm_task ? 0 : pdMS_TO_TICKS(200);
-    if (xQueueSend(s_q, &e, wait) != pdTRUE)
-        ESP_LOGE(TAG, "line %d: VoIP event %d lost -- the event queue is full", ev->line, (int)ev->type);
+    post_event(&e, 200);
 }
 
 /* Runs in bt_companion's task -- just queue it, like every other source. */
@@ -551,7 +560,7 @@ static void bt_call_cb(bt_call_state_t state, void *ctx)
 {
     (void)ctx;
     in_evt_t e = { .line = 0, .type = IN_BT_CALL, .digit = (char)state };
-    xQueueSend(s_q, &e, 0);
+    post_event(&e, 200);
 }
 
 /* ---- state helpers ---- */
@@ -3453,11 +3462,15 @@ static void on_bt_call(int line, bt_call_state_t cs)
     }
 }
 
+static volatile uint32_t s_heartbeat;
+uint32_t telephony_heartbeat(void) { return s_heartbeat; }
+
 static void fsm_task(void *arg)
 {
     const TickType_t tick = pdMS_TO_TICKS(10);
     while (1) {
         in_evt_t e;
+        s_heartbeat++;
         while (xQueueReceive(s_q, &e, 0) == pdTRUE) {
             /* Drop events for a line with no hardware (phantom line on a
              * board configured for fewer lines than the array width). */

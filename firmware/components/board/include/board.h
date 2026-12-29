@@ -72,6 +72,7 @@ typedef enum {
 
 /* ---- Restart record (kept in NVS, so a power cycle or a boot loop can't
  * erase it the way it erases the RAM log) ---- */
+#define BOARD_CRASH_NOTE_MAX 144
 typedef struct {
     uint32_t boots;          /* every boot since the counters were cleared */
     uint32_t brownouts;      /* restarts because the supply dipped too low */
@@ -79,7 +80,13 @@ typedef struct {
     uint32_t watchdogs;
     uint32_t boots_since_brownout; /* 0 = this boot was one; UINT32_MAX = never */
     bool     power_warning;  /* a brownout nobody has acknowledged yet */
+    char     last_crash[BOARD_CRASH_NOTE_MAX]; /* where the last crash or hang was; "" = none recorded */
+    uint32_t boots_since_crash;                /* 0 = just before this boot; UINT32_MAX = none */
 } board_restart_stats_t;
+
+/* A task has stopped responding and only a restart will bring the phone back:
+ * notes which one (shown on the Restarts card after the restart) and restarts. */
+void board_restart_stuck(const char *task) __attribute__((noreturn));
 
 /* Call once at boot, after NVS is up: counts this boot and why it happened.
  * After a brownout it also raises the power warning (amber LED, Status page

@@ -163,6 +163,10 @@ typedef struct {
 } audio_timing_t;
 void audio_timing(audio_timing_t *out);
 
+/* Counts the audio engine's loops (every 10 ms; twice a second while paused):
+ * the watchdog restarts the board if it stops moving. 0 until it has started. */
+uint32_t audio_heartbeat(void);
+
 /* ---- receive ---- */
 void   audio_set_rx_tap(int line, audio_rx_tap_fn fn, void *ctx);
 /* Pull engine-rate mono PCM captured from a line's mic (uplink). BACKED BY A

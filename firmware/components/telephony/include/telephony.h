@@ -145,6 +145,10 @@ bool telephony_in_use(void);   /* the opposite, as a hook for components that ca
  * waiting (those are only in RAM; alarms are saved and survive a restart). */
 bool telephony_restart_ok(void);
 
+/* Counts the phone logic's loops (one every 10 ms): the watchdog restarts the
+ * board if it stops moving. 0 until the logic has started. */
+uint32_t telephony_heartbeat(void);
+
 /* Inspection (for web UI / bring-up). */
 tel_state_t telephony_state(int line);
 const char *telephony_state_name(tel_state_t s);

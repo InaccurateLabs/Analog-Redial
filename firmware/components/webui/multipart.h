@@ -47,6 +47,9 @@ typedef struct {
     size_t buf_len;                /* valid bytes in buf */
     size_t buf_pos;                /* next unconsumed byte */
     bool   done;                   /* final boundary seen */
+    bool   failed;                 /* the connection dropped mid-body: what was read so far is
+                                    * incomplete, though multipart_read_body() returned 0 as it
+                                    * does at a part's real end */
 } multipart_reader_t;
 
 /* Reads Content-Type off `req` to find the boundary. ESP_ERR_INVALID_ARG if

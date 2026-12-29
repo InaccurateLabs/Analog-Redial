@@ -1837,6 +1837,36 @@ static bool resolve_server(bool log_failure)
     return true;
 }
 
+/* The lookup while the SIP task is running. It can block for seconds (2 s for
+ * a .local name, longer for a DNS name nobody answers), and it repeats for as
+ * long as the server isn't found; inside the SIP loop that left calls between
+ * boards unanswered meanwhile. So it runs in a task of its own that lives
+ * only for the lookup (3 KB while it runs, nothing once the server is found). */
+enum { DNS_IDLE = 0, DNS_RUNNING, DNS_FOUND, DNS_FAILED };
+static volatile int s_dns_state;
+
+static void dns_task(void *arg)
+{
+    (void)arg;
+    char host[sizeof(s_server)], ip[sizeof(s_server_ip)];
+    lock();
+    int port = split_host_port(s_server, host, sizeof(host));
+    unlock();
+    bool ok = resolve_host(host, ip, sizeof(ip), false);
+    lock();
+    if (ok) {
+        strlcpy(s_server_ip, ip, sizeof(s_server_ip));
+        memset(&s_server_addr, 0, sizeof(s_server_addr));
+        s_server_addr.sin_family = AF_INET;
+        s_server_addr.sin_port = htons(port);
+        s_server_addr.sin_addr.s_addr = inet_addr(ip);
+        ESP_LOGI(TAG, "SIP server %s -> %s:%d", s_server, ip, port);
+    }
+    s_dns_state = ok ? DNS_FOUND : DNS_FAILED;
+    unlock();
+    vTaskDelete(NULL);
+}
+
 static void register_all(void)
 {
     for (int i = 0; i < NLINES; i++) {
@@ -1934,6 +1964,7 @@ static void sip_task(void *arg)
                                  .sin_addr.s_addr = htonl(INADDR_ANY) };
     if (s_sock < 0 || bind(s_sock, (struct sockaddr *)&local, sizeof(local)) < 0) {
         ESP_LOGE(TAG, "SIP socket bind :%d failed", SIP_PORT);
+        if (s_sock >= 0) { close(s_sock); s_sock = -1; }   /* or each later start leaks one */
         s_task = NULL;
         vTaskDelete(NULL);
         return;
@@ -1945,7 +1976,15 @@ static void sip_task(void *arg)
     if (server_on && resolve_server(true)) { lock(); register_all(); unlock(); }
 
     char *msg = malloc(RX_MAX);
-    if (!msg) { vTaskDelete(NULL); return; }
+    if (!msg) {
+        /* Leave it startable again (voip_set_home_number()), not marked as running for ever. */
+        ESP_LOGE(TAG, "no memory for the SIP receive buffer -- SIP is off until a restart");
+        close(s_sock);
+        s_sock = -1;
+        s_task = NULL;
+        vTaskDelete(NULL);
+        return;
+    }
     int64_t next_resolve = 0;
     int resolve_fails = 0;      /* consecutive failed lookups; 0 = none pending */
     uint32_t last_ip = 0;       /* our last non-zero station address */
@@ -2052,9 +2091,16 @@ static void sip_task(void *arg)
          * on this network (away from home) or not up yet. Back off from 5 s to
          * once a minute so a board that's away doesn't spend its life
          * querying, and say so once instead of every attempt. */
-        if (server_on && !s_server_ip[0] && s_server[0] && now >= next_resolve) {
+        if (server_on && !s_server_ip[0] && s_server[0] && s_dns_state == DNS_IDLE && now >= next_resolve) {
+            s_dns_state = DNS_RUNNING;
+            if (xTaskCreate(dns_task, "sip_dns", 3072, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS)
+                s_dns_state = DNS_FAILED;   /* no memory right now: counts as a failed try */
+        }
+        if (s_dns_state == DNS_FOUND || s_dns_state == DNS_FAILED) {
+            bool found = s_dns_state == DNS_FOUND && s_server_ip[0];   /* cleared: our address changed meanwhile */
+            s_dns_state = DNS_IDLE;
             bool first = (resolve_fails == 0);
-            if (resolve_server(false)) {
+            if (found) {
                 if (resolve_fails > 0) {
                     ESP_LOGI(TAG, "SIP server '%s' found after %d attempt%s", s_server,
                              resolve_fails + 1, resolve_fails ? "s" : "");

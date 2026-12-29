@@ -23,7 +23,7 @@ static bool ensure(multipart_reader_t *r, size_t want)
         size_t space = MULTIPART_BUF_SIZE - r->buf_len;
         size_t ask = ((size_t)r->remaining < space) ? (size_t)r->remaining : space;
         int n = httpd_req_recv(r->req, (char *)r->buf + r->buf_len, ask);
-        if (n <= 0) return false;
+        if (n <= 0) { r->failed = true; return false; }
         g_webui_progress++;
         r->buf_len += (size_t)n;
         r->remaining -= n;

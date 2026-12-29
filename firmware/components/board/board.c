@@ -10,6 +10,10 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_system.h"
+#include "esp_attr.h"
+#include "esp_app_desc.h"
+#include "esp_private/panic_internal.h"
+#include "riscv/rvruntime-frames.h"
 #include "driver/gpio.h"
 #include "esp_rom_sys.h"
 #include "driver/ledc.h"
@@ -411,6 +415,49 @@ static uint32_t nvs_u32(nvs_handle_t h, const char *key, uint32_t dflt)
     return nvs_get_u32(h, key, &v) == ESP_OK ? v : dflt;
 }
 
+/* Where the last crash happened. The panic handler (wrapped at link time, see
+ * CMakeLists.txt) notes the task, the address and the reason in memory that
+ * survives a restart; the next boot moves it to flash, where the Restarts
+ * card shows it. 68 bytes that aren't ordinary RAM, no heap, no task. A task
+ * that stops responding (board_restart_stuck()) leaves the same kind of note. */
+#define CRASH_MAGIC 0x43524153u
+typedef struct {
+    uint32_t magic;
+    uint32_t pc, ra;      /* 0 for a stuck task: there's no single address */
+    char     task[16];
+    char     why[40];
+} crash_note_t;
+static RTC_NOINIT_ATTR crash_note_t s_crash;
+
+static void note_copy(char *dst, size_t cap, const char *src)
+{
+    size_t i = 0;
+    for (; src && src[i] && i + 1 < cap; i++) dst[i] = src[i];
+    dst[i] = '\0';
+}
+
+void __real_esp_panic_handler(panic_info_t *info);
+void __wrap_esp_panic_handler(panic_info_t *info)
+{
+    /* Nothing here may block, allocate or print: the system is going down. */
+    const RvExcFrame *f = info ? (const RvExcFrame *)info->frame : NULL;
+    s_crash.pc = info ? (uint32_t)(uintptr_t)info->addr : 0;
+    s_crash.ra = f ? (uint32_t)f->ra : 0;
+    note_copy(s_crash.task, sizeof(s_crash.task), pcTaskGetName(NULL));
+    note_copy(s_crash.why, sizeof(s_crash.why), info && info->reason ? info->reason : "crash");
+    s_crash.magic = CRASH_MAGIC;
+    __real_esp_panic_handler(info);
+}
+
+void board_restart_stuck(const char *task)
+{
+    s_crash.pc = s_crash.ra = 0;
+    note_copy(s_crash.task, sizeof(s_crash.task), task);
+    note_copy(s_crash.why, sizeof(s_crash.why), "stopped responding");
+    s_crash.magic = CRASH_MAGIC;
+    esp_restart();
+}
+
 void board_restart_record(void)
 {
     esp_reset_reason_t rr = esp_reset_reason();
@@ -418,6 +465,24 @@ void board_restart_record(void)
     if (nvs_open(BOARD_NAME_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
     uint32_t boots = nvs_u32(h, "rst_boots", 0) + 1;
     nvs_set_u32(h, "rst_boots", boots);
+    /* Power-on leaves that memory random: the magic and the reset reason both have to agree. */
+    if (s_crash.magic == CRASH_MAGIC && (rr == ESP_RST_PANIC || rr == ESP_RST_SW)) {
+        char line[BOARD_CRASH_NOTE_MAX];
+        s_crash.task[sizeof(s_crash.task) - 1] = s_crash.why[sizeof(s_crash.why) - 1] = '\0';
+        /* The addresses only mean something with the build they came from. */
+        if (s_crash.pc)
+            snprintf(line, sizeof(line), "%s: %s in task %s at 0x%08lx, called from 0x%08lx",
+                     esp_app_get_description()->version, s_crash.why, s_crash.task,
+                     (unsigned long)s_crash.pc, (unsigned long)s_crash.ra);
+        else
+            snprintf(line, sizeof(line), "%s: task %s %s, so the board restarted itself",
+                     esp_app_get_description()->version, s_crash.task, s_crash.why);
+        nvs_set_str(h, "rst_last", line);
+        nvs_set_u32(h, "rst_last_at", boots);
+        if (!s_crash.pc) nvs_set_u32(h, "rst_wdt", nvs_u32(h, "rst_wdt", 0) + 1);
+        ESP_LOGW("board", "last restart: %s", line);
+    }
+    s_crash.magic = 0;
     if (rr == ESP_RST_BROWNOUT) {
         nvs_set_u32(h, "rst_bo", nvs_u32(h, "rst_bo", 0) + 1);
         nvs_set_u32(h, "rst_bo_at", boots);
@@ -447,6 +512,10 @@ void board_restart_stats_get(board_restart_stats_t *out)
     out->watchdogs = nvs_u32(h, "rst_wdt", 0);
     uint32_t at = nvs_u32(h, "rst_bo_at", 0);
     if (out->brownouts && at && at <= out->boots) out->boots_since_brownout = out->boots - at;
+    size_t sz = sizeof(out->last_crash);
+    if (nvs_get_str(h, "rst_last", out->last_crash, &sz) != ESP_OK) out->last_crash[0] = '\0';
+    uint32_t cat = nvs_u32(h, "rst_last_at", 0);
+    out->boots_since_crash = out->last_crash[0] && cat && cat <= out->boots ? out->boots - cat : UINT32_MAX;
     nvs_close(h);
 }
 
@@ -467,7 +536,8 @@ void board_restart_stats_clear(void)
     s_power_warn = false;
     nvs_handle_t h;
     if (nvs_open(BOARD_NAME_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
-    const char *keys[] = { "rst_boots", "rst_bo", "rst_bo_at", "rst_crash", "rst_wdt", "pwr_warn" };
+    const char *keys[] = { "rst_boots", "rst_bo", "rst_bo_at", "rst_crash", "rst_wdt", "pwr_warn",
+                           "rst_last", "rst_last_at" };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) nvs_erase_key(h, keys[i]);
     nvs_commit(h);
     nvs_close(h);
