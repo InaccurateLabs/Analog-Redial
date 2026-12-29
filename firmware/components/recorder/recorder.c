@@ -508,6 +508,7 @@ static void rec_task(void *arg)
     wr_u32(sz, data_bytes);      storage_patch(a->name, 40, sz, 4);
 
     ok = (data_bytes > 0);
+    if (!ok) storage_delete(a->name);   /* nothing recorded: don't leave a header-only file behind */
     ESP_LOGI(TAG, "line %d: recorded '%s' (%u bytes, %.1f s)",
              line, a->name, (unsigned)data_bytes,
              (double)data_bytes / (double)out_rate);
@@ -522,8 +523,8 @@ static void rec_task(void *arg)
         }
         ESP_LOGI(TAG, "line %d: gain trace (x, every ~0.5 s): %s", line, tr);
     }
-    activity_log("Line %d: recording saved (%.1fs)",
-                  line + 1, (double)data_bytes / (double)out_rate);
+    if (ok) activity_log("Line %d: recording saved (%.1fs)",
+                         line + 1, (double)data_bytes / (double)out_rate);
 
 out:
     if (downlink_tap_added) {

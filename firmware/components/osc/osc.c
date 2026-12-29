@@ -174,11 +174,11 @@ static void handle(const uint8_t *b, size_t n)
         if (!strcmp(cmd, "ring")) {
             int secs = iv <= 0 ? 4 : iv > 15 ? 15 : iv;
             esp_err_t e = telephony_bell(line - 1, secs, true);
-            if (e == ESP_OK) activity_log("OSC rang line %d", line + 1);
+            if (e == ESP_OK) activity_log("OSC rang line %d", line);
             else ESP_LOGI(TAG, "ring line %d refused: %s", line, esp_err_to_name(e));
         } else if (!strcmp(cmd, "ringclip") && sv[0]) {
             telephony_ring_clip(line - 1, sv, 0, false, 6, -1);
-            activity_log("OSC rang line %d with %.32s", line + 1, sv);
+            activity_log("OSC rang line %d with %.32s", line, sv);
         } else {
             ESP_LOGI(TAG, "unknown command %s", addr);
         }

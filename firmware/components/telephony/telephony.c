@@ -1236,7 +1236,7 @@ static void start_local_call_ex(int caller, int target, voice_effect_t fx, bool 
     s_line[caller].call_fx = fx;
     audio_tx_tone(caller, TONE_RINGBACK);
     ESP_LOGI(TAG, "line %d calling line %d (fx=%d)", caller, target, fx);
-    activity_log(intercom ? "Line %d rang line %d (intercom)" : "Line %d called line %d", caller, target);
+    activity_log(intercom ? "Line %d rang line %d (intercom)" : "Line %d called line %d", caller + 1, target + 1);
     webhook_eventf("ring", target, "line %d", caller);
 }
 
@@ -1392,10 +1392,9 @@ static void end_call(int line)
 
     /* Hanging up the handset during a Bluetooth call ends that call on the
      * phone, as with any headset. Only for a real call -- passthrough with
-     * just music playing (A2DP, no HF call) is left alone. */
-    if (s_line[line].state == TEL_BT_PASSTHROUGH && bt_companion_call_live()) {
-        bt_companion_end_call();
-    }
+     * just music playing (A2DP, no HF call) is left alone: with no call (and no
+     * dial still on its way to the phone) this does nothing. */
+    if (s_line[line].state == TEL_BT_PASSTHROUGH) bt_companion_end_call();
 
     /* Capture before anything below tears down state/peer. */
     if (peer >= 0 && peer < NLINES) {
@@ -1681,7 +1680,7 @@ static void timer_accept(int line, int grace_ms)
         s_line[line].timer_end_us = 0;
         s_line[line].timer_rounds = 0;
         s_line[line].timer_ringing = false;
-        activity_log(had ? "Line %d: timer cancelled" : "Line %d: no timer to cancel", line);
+        activity_log(had ? "Line %d: timer cancelled" : "Line %d: no timer to cancel", line + 1);
     }
     if (grace_ms <= 0) timer_finish(line);   /* nothing left to wait for */
 }
@@ -1894,12 +1893,12 @@ static void alarm_accept(int line)
         s_line[line].alarm_ringing = false;
         s_line[line].alarm_rounds = 0;
         alarm_save(line);
-        activity_log(had ? "Line %d: alarm cancelled" : "Line %d: no alarm to cancel", line);
+        activity_log(had ? "Line %d: alarm cancelled" : "Line %d: no alarm to cancel", line + 1);
     } else {
         int hh = (d[0] - '0') * 10 + (d[1] - '0'), mm = (d[2] - '0') * 10 + (d[3] - '0');
         if (hh > 23 || mm > 59 || !clock_is_set()) {
             activity_log(hh > 23 || mm > 59 ? "Line %d: alarm: %02d%02d isn't a time on a 24 hour clock"
-                                            : "Line %d: alarm: the clock isn't set yet (needs Wi-Fi once)", line,
+                                            : "Line %d: alarm: the clock isn't set yet (needs Wi-Fi once)", line + 1,
                          hh, mm);
             play_transient(line, TONE_REORDER, 1500, TEL_REORDER, TEL_DIALTONE);
             return;
@@ -2640,7 +2639,7 @@ static void handle_action(int line, const dialplan_action_t *a)
                                  ? "Line %d: can't call %s: that board isn't on the network now"
                                  : !homecall_number(line)[0]
                                  ? "Line %d: can't call %s: give this line a board-to-board number first"
-                                 : "Line %d: can't call %s right now", line, a->number);
+                                 : "Line %d: can't call %s right now", line + 1, a->number);
                 play_persistent(line, TONE_REORDER, TEL_REORDER);
             }
             break;
@@ -2664,7 +2663,7 @@ static void handle_action(int line, const dialplan_action_t *a)
                 ESP_LOGW(TAG, "line %d: local call target %d -> %s (reorder)", line, a->arg, esp_err_to_name(r));
                 activity_log(r == ESP_ERR_NOT_FOUND ? "Line %d: can't find that local call target on the network"
                              : !homecall_number(line)[0] ? "Line %d: give this line a board-to-board number first"
-                             : "Line %d: can't call that target right now", line);
+                             : "Line %d: can't call that target right now", line + 1);
                 play_persistent(line, TONE_REORDER, TEL_REORDER);
             }
             break;
@@ -3243,7 +3242,7 @@ static void on_offhook(int line)
     if (bt_companion_should_intercept(line)) {
         bool music_only = !bt_companion_call_live();
         activity_log(music_only ? "Line %d: picked up while the paired phone plays audio"
-                                : "Line %d: picked up the paired phone's call", line);
+                                : "Line %d: picked up the paired phone's call", line + 1);
         enter_bt_passthrough(line);
         s_line[line].bt_music_pass = music_only;
         s_line[line].bt_music_seen_us = esp_timer_get_time();

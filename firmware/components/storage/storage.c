@@ -313,7 +313,13 @@ esp_err_t storage_format_internal(void)
     s_generation++;
     s_write_kbs = 0;   /* measured afresh by the next big write */
     for (int i = 0; i < nkeep; i++) {
-        if (e == ESP_OK) storage_write(keep[i].name, keep[i].data, keep[i].len);
+        /* Back to internal storage, where they came from: a plain storage_write() would put
+         * them on the microSD card when one is in, and they'd go missing with the card. */
+        storage_writer_t w;
+        if (e == ESP_OK && storage_write_begin_local(keep[i].name, keep[i].len, &w) == ESP_OK) {
+            if (storage_write_chunk(&w, keep[i].data, keep[i].len) == ESP_OK) storage_write_end(&w);
+            else storage_write_abort(&w);
+        }
         free(keep[i].data);
     }
     ESP_LOGW(TAG, "formatted internal storage; kept %d hidden state file(s)", nkeep);

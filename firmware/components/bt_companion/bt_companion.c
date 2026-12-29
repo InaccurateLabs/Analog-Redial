@@ -525,12 +525,15 @@ static uint8_t frame_checksum(const uint8_t *start, size_t len)
     return (uint8_t)(~sum + 1);
 }
 
+#define BM64_TX_PARAM_MAX 32   /* the longest command sent: the 32-byte device name */
+
 /* Builds and sends one command frame. param_count may be 0 (a bare
  * opcode with no parameters is a valid, common frame -- e.g. a status
  * query that needs no arguments). */
 static void send_command(uint8_t opcode, const uint8_t *params, uint8_t param_count)
 {
-    uint8_t frame[4 + 255 + 1];
+    uint8_t frame[4 + BM64_TX_PARAM_MAX + 1];
+    if (param_count > BM64_TX_PARAM_MAX) return;
     uint8_t len = (uint8_t)(param_count + 1); /* +1 for the opcode byte itself */
     frame[0] = BM64_SYNC;
     frame[1] = 0x00;
@@ -1189,13 +1192,19 @@ static void poll_task(void *arg)
             handle_event(event_code, param, param_len);
         }
 
+        /* The module stopped answering (unplugged, lost power). Any call it had reported is
+         * over as far as this board can tell: without this a bell rung for it never stops. */
+        bool lost_call = false;
         portENTER_CRITICAL(&s_lock);
         if (s_status.link_up && esp_timer_get_time() - s_last_reply_us > LINK_TIMEOUT_MS * 1000) {
             s_status.link_up = false;
             s_status.bt_connected = false;
             s_status.paired_name[0] = '\0';
+            lost_call = s_status.call_state != BT_CALL_IDLE;
+            if (lost_call) clear_all_calls_locked();
         }
         portEXIT_CRITICAL(&s_lock);
+        if (lost_call && s_call_cb) s_call_cb(BT_CALL_IDLE, s_call_cb_ctx);
 
         vTaskDelayUntil(&last_wake, period);
     }

@@ -104,6 +104,15 @@ static void test_state(void)
     apply(&s, "TS+01", &c);
     CHECK(s.call == BT401_CALL_IDLE && !s.dialing);
 
+    /* a status poll answered before the phone starts the call doesn't lose the flag */
+    s.dialing = true;
+    apply(&s, "TS+01", &c);
+    CHECK(s.dialing && s.call == BT401_CALL_IDLE);
+    apply(&s, "TS+03", &c);
+    CHECK(s.call == BT401_CALL_OUTGOING);
+    apply(&s, "TS+01", &c);
+    CHECK(s.call == BT401_CALL_IDLE && !s.dialing);
+
     /* a refused dial clears the flag */
     s.dialing = true;
     apply(&s, "ER+3", &c);

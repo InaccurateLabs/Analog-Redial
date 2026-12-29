@@ -2265,7 +2265,8 @@ static int append_feature_bar(char *buf, size_t cap, int off, const char *name, 
         on ? "" : " off", name, on ? "on" : "off", on ? "On" : "Off");
     if (action) {
         off = appendf(buf, cap, off,
-            "<form method=\"POST\" action=\"%s\" class=\"settings-form\">"
+            /* The hidden field: an unticked box alone sends an empty form, which some handlers refuse. */
+            "<form method=\"POST\" action=\"%s\" class=\"settings-form\"><input type=\"hidden\" name=\"bar\" value=\"1\">"
             "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s> Enable %s</label>"
             "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button></div>"
             "</form>", action, on ? " checked" : "", name);

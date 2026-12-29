@@ -144,9 +144,13 @@ unsigned bt401_state_apply(bt401_state_t *s, const bt401_msg_t *m)
         s->ts = ts;
         if (connected != s->connected) { s->connected = connected; chg |= BT401_CHG_LINK; }
         if (music != s->music) { s->music = music; chg |= BT401_CHG_MUSIC; }
+        bool was_in_call = s->call != BT401_CALL_IDLE;
         if (call != s->call) { s->call = call; chg |= BT401_CHG_CALL; }
         if (call == BT401_CALL_IDLE) {
-            s->dialing = false;
+            /* A dial just sent: the phone hasn't started the call yet, and the reply to a
+             * status poll still says idle. The flag stays until the call has come and gone
+             * (the driver gives up on a dial that never starts). */
+            if (was_in_call) s->dialing = false;
             if (s->caller_id[0]) { s->caller_id[0] = 0; chg |= BT401_CHG_CALLER; }
         }
         break;

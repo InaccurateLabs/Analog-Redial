@@ -1067,7 +1067,8 @@ static void fetch_task(void *arg)
             if (ok) {
                 int n;
                 while ((n = esp_http_client_read(c, chunk, 1024)) > 0) {
-                    if (storage_write_chunk(&w, chunk, (size_t)n) != ESP_OK) { ok = false; break; }
+                    /* More than the size it announced: stop, don't fill the storage with it. */
+                    if (got + (size_t)n > len || storage_write_chunk(&w, chunk, (size_t)n) != ESP_OK) { ok = false; break; }
                     got += (size_t)n;
                 }
                 if (ok && got == (size_t)len) storage_write_end(&w);
@@ -1472,8 +1473,9 @@ static bool http_get(const char *ip, const char *path, size_t expect,
             ok = chunk != NULL;
             int n;
             while (ok && (n = esp_http_client_read(c, chunk, 1024)) > 0) {
-                ok = sink(ctx, chunk, (size_t)n);
                 got += (size_t)n;
+                /* More than the announced size (a clip), or far more text than a hunt can be: stop. */
+                ok = got <= (expect ? expect : 64 * 1024) && sink(ctx, chunk, (size_t)n);
             }
             free(chunk);
             if (expect && got != expect) ok = false;
@@ -1595,6 +1597,7 @@ static void pull_task(void *arg)
         if (new_hunt || p->epoch > s_epoch) { s_epoch = p->epoch; s_progress = p->progress; s_last_heard = -1; }
         else if (p->progress > s_progress) s_progress = p->progress;
         if (s_progress >= s_n) s_progress = s_n - 1;
+        if (s_progress < -1) s_progress = -1;
         s_progress_up_s = uptime_s();
         s_dirty = false;
         save_clues();

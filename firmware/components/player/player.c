@@ -540,6 +540,11 @@ static esp_err_t play_start(int line, const char *storage_name, player_done_cb_t
                             bool chained, uint16_t lead_in_ms, const player_seg_t *segs, size_t nsegs)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES) return ESP_ERR_INVALID_ARG;
+    /* A clip that was told to stop may still be winding down: its reader can be inside a storage
+     * read that takes 200 ms or more, longer than the callers' own waits. Give it time to go,
+     * so the new clip plays, where it used to be refused. */
+    for (int waited = 0; s_line[line].active && s_line[line].stop_requested && waited < 600; waited += 5)
+        vTaskDelay(pdMS_TO_TICKS(5) ? pdMS_TO_TICKS(5) : 1);
     if (s_line[line].active) return ESP_ERR_INVALID_STATE;
 
     /* Existence pre-check, so a missing clip fails synchronously here

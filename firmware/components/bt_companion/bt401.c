@@ -24,6 +24,7 @@ static const char *TAG = "bt401";
 #define LINK_TIMEOUT_MS   6000   /* no line this long -> link_up = false */
 #define BOOT_SETTLE_MS    1500   /* let the module finish booting before the first query */
 #define RESET_WAIT_MS     3000   /* AT+CZ until the module answers again (burst ends ~2 s in) */
+#define DIAL_START_MS     12000  /* a dial the phone hasn't started by now has failed */
 
 static portMUX_TYPE     s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bt401_state_t    s_st;
@@ -38,6 +39,8 @@ static bool             s_dac_resync;       /* link/call/music changed: re-send 
 static bool             s_wake_needed;      /* QM said not Bluetooth mode; task-only */
 static TaskHandle_t     s_sleep_task;
 static volatile bool    s_pair_pending;
+static int64_t          s_dial_us;          /* when the last dial command went out; under s_lock */
+static bool             s_dial_abandoned;   /* hung up before the phone started the call; under s_lock */
 
 static int64_t now_us(void) { return esp_timer_get_time(); }
 
@@ -116,13 +119,24 @@ static void handle_msg(const bt401_msg_t *m, bt_call_state_t *last_call, char *l
     bt401_describe(m, desc, sizeof(desc));
 
     portENTER_CRITICAL(&s_lock);
+    bool dial_waiting = s_st.dialing && s_st.call == BT401_CALL_IDLE;
     unsigned chg = bt401_state_apply(&s_st, m);
     s_last_line_us = now_us();
     bool connected = s_st.connected;
     bt_call_state_t call = map_call(s_st.call);
     char caller[BT401_NUMBER_MAX];
     strlcpy(caller, s_st.caller_id, sizeof(caller));
+    /* The module refused the dial (ER+n): the call never starts. */
+    bool dial_refused = dial_waiting && !s_st.dialing && s_st.call == BT401_CALL_IDLE;
+    /* The handset went down before the phone started the call, and now it has started. */
+    bool hang_up_late = s_dial_abandoned && s_st.call != BT401_CALL_IDLE;
+    if (hang_up_late || !s_st.dialing) s_dial_abandoned = false;
     portEXIT_CRITICAL(&s_lock);
+
+    if (hang_up_late) {
+        ESP_LOGI(TAG, "the dialed call started after the handset went down -- hanging it up");
+        send_line(BT401_CMD_HANGUP, NULL);
+    }
 
     if ((chg & BT401_CHG_LINK) && connected) board_led_set_state(BOARD_LED_BT_CONNECTED);
 
@@ -143,7 +157,7 @@ static void handle_msg(const bt401_msg_t *m, bt_call_state_t *last_call, char *l
     }
 
     bool incoming_caller_changed = call == BT_CALL_INCOMING && strcmp(caller, last_caller) != 0;
-    if (call != *last_call || incoming_caller_changed) {
+    if (call != *last_call || incoming_caller_changed || dial_refused) {
         *last_call = call;
         strlcpy(last_caller, caller, BT401_NUMBER_MAX);
         if (s_notify) s_notify(call);
@@ -189,6 +203,33 @@ static void bt401_task(void *arg)
         for (int i = 0; i < n; i++) {
             bt401_msg_t m;
             if (bt401_parser_feed(&s_parser, buf[i], &m)) handle_msg(&m, &last_call, last_caller);
+        }
+
+        /* A dial the phone never started (no error either), or a module that stopped answering
+         * with a call reported: tell the listener it is over, or the handset sits in silence
+         * and a ringing bell never stops. */
+        {
+            int64_t t = now_us();
+            portENTER_CRITICAL(&s_lock);
+            bool dial_dead = s_st.dialing && s_st.call == BT401_CALL_IDLE &&
+                             t - s_dial_us > (int64_t)DIAL_START_MS * 1000;
+            if (dial_dead) { s_st.dialing = false; s_dial_abandoned = false; }
+            bool link_lost = s_st.call != BT401_CALL_IDLE && s_last_line_us &&
+                             t - s_last_line_us > (int64_t)LINK_TIMEOUT_MS * 1000;
+            if (link_lost) {
+                s_st.call = BT401_CALL_IDLE;
+                s_st.dialing = false;
+                s_st.caller_id[0] = 0;
+                s_dial_abandoned = false;
+            }
+            portEXIT_CRITICAL(&s_lock);
+            if (dial_dead || link_lost) {
+                ESP_LOGW(TAG, "%s", link_lost ? "module stopped answering during a call -- treating the call as over"
+                                              : "the phone never started the dialed call");
+                last_call = BT_CALL_IDLE;
+                last_caller[0] = 0;
+                if (s_notify) s_notify(BT_CALL_IDLE);
+            }
         }
 
         if (s_module_restarted) {
@@ -310,6 +351,7 @@ esp_err_t bt401_start(bt401_notify_cb cb)
     s_wake_needed = false;
     s_dac_resync = false;
     s_pair_pending = false;
+    s_dial_abandoned = false;
     if (xTaskCreate(bt401_task, "bt401", 3072, NULL, tskIDLE_PRIORITY + 1, &s_task) != pdPASS) {
         s_task = NULL;
         return ESP_ERR_NO_MEM;
@@ -407,7 +449,15 @@ esp_err_t bt401_accept_call(void)
 
 esp_err_t bt401_end_call(void)
 {
-    return bt401_call_live() ? command_if_linked(BT401_CMD_HANGUP, true) : ESP_ERR_NOT_FOUND;
+    if (bt401_call_live()) return command_if_linked(BT401_CMD_HANGUP, true);
+    /* Dialed, and the phone hasn't started the call yet: ask now (it may be ignored), and hang up
+     * again when the call does start. The dialing flag stays, so that call isn't taken for an
+     * incoming one and doesn't ring the bell. */
+    portENTER_CRITICAL(&s_lock);
+    bool waiting = s_st.dialing && s_st.call == BT401_CALL_IDLE;
+    if (waiting) s_dial_abandoned = true;
+    portEXIT_CRITICAL(&s_lock);
+    return waiting ? command_if_linked(BT401_CMD_HANGUP, true) : ESP_ERR_NOT_FOUND;
 }
 
 esp_err_t bt401_start_pairing(void)
@@ -424,6 +474,8 @@ esp_err_t bt401_dial(const char *number)
     if (!st.link_up || !st.bt_connected || current_call() != BT401_CALL_IDLE) return ESP_ERR_INVALID_STATE;
     portENTER_CRITICAL(&s_lock);
     s_st.dialing = true;       /* so the TS+03 that follows reads as outgoing */
+    s_dial_us = now_us();
+    s_dial_abandoned = false;
     portEXIT_CRITICAL(&s_lock);
     uart_write_bytes(BT_UART, line, strlen(line));
     return ESP_OK;
