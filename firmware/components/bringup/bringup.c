@@ -139,6 +139,11 @@ static int cmd_line_exp(int argc, char **argv)
            st.input, (st.input >> BOARD_EXP_BIT_SHK) & 1, st.output,
            (st.output >> BOARD_EXP_BIT_FR) & 1, (st.output >> BOARD_EXP_BIT_RM) & 1, st.config,
            (st.config >> BOARD_EXP_BIT_PD) & 1 ? "running" : "powered down");
+#ifdef BOARD_EXP_BIT_LINE0_PD
+    printf("line 0's PD (P%d): %s, pin reads %d\n", BOARD_EXP_BIT_LINE0_PD,
+           (st.config >> BOARD_EXP_BIT_LINE0_PD) & 1 ? "released (SLIC running)" : "driven low (powered down)",
+           (st.input >> BOARD_EXP_BIT_LINE0_PD) & 1);
+#endif
     printf("J10:");
     for (int n = 0; n < LINE_EXP_SPARE_N; n++)
         printf(" P%d %d", BOARD_EXP_BIT_SPARE0 + n, line_exp_spare(n));
@@ -278,6 +283,11 @@ static int cmd_board_info(int argc, char **argv)
     wifi_get_ip_str(ip, sizeof(ip));
     printf("wifi: %s\n", wifi_is_provisioning() ? "setup"
                          : wifi_is_connected() ? "connected" : "connecting");
+    {
+        eth_status_t es = eth_status();
+        printf("eth: %s\n", !es.fitted ? "none" : es.has_ip ? "connected" : es.link ? "no address" : "no cable");
+        printf("link: %s\n", net_link_name());
+    }
     printf("setup_ap: %s\n", ap);
     printf("host: %s.local\n", host);
     printf("ip: %s\n", ip);

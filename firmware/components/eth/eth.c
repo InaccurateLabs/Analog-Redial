@@ -64,6 +64,7 @@ static void on_eth_event(void *arg, esp_event_base_t base, int32_t id, void *dat
         s_st.link_changes++;
         portEXIT_CRITICAL(&s_lock);
         ESP_LOGW(TAG, "cable unplugged: back on Wi-Fi");
+        wifi_wired_link(false);
         break;
     default:
         break;
@@ -80,12 +81,14 @@ static void on_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data
         portEXIT_CRITICAL(&s_lock);
         ESP_LOGI(TAG, "address " IPSTR " (gateway " IPSTR "): Ethernet is the default route now",
                  IP2STR(&e->ip_info.ip), IP2STR(&e->ip_info.gw));
+        wifi_wired_link(true);
     } else if (id == IP_EVENT_ETH_LOST_IP) {
         portENTER_CRITICAL(&s_lock);
         s_st.has_ip = false;
         s_st.ip[0] = '\0';
         portEXIT_CRITICAL(&s_lock);
         ESP_LOGW(TAG, "lost its address");
+        wifi_wired_link(false);
     }
 }
 
@@ -135,6 +138,8 @@ esp_err_t eth_init(void)
     uint8_t m[6];
     esp_read_mac(m, ESP_MAC_ETH);
     esp_eth_ioctl(s_eth, ETH_CMD_S_MAC_ADDR, m);
+
+    wifi_net_services_start();   /* a board with no Wi-Fi saved hasn't started them */
 
     esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_ETH();
     base.route_prio = ETH_ROUTE_PRIO;

@@ -106,6 +106,14 @@ bool        net_is_up(void);
 /* Address, netmask and gateway of the link in use: Ethernet when it has an
  * address, else Wi-Fi. False (and zeros) if neither is up. */
 bool        net_ip_info(esp_netif_ip_info_t *out);
+/* The clock (SNTP) and .local name (mDNS) services, once; wifi_init() starts
+ * them when a Wi-Fi network is saved, the eth component when its module is
+ * found (a cabled board may have no Wi-Fi set up at all). */
+void        wifi_net_services_start(void);
+/* From the eth component when Ethernet gets (true) or loses (false) its
+ * address: claims the .local name, and closes the setup network that was only
+ * up because no Wi-Fi is saved (it comes back if the cable is pulled). */
+void        wifi_wired_link(bool up);
 /* "eth" or "wifi" for the link in use, "" if none. */
 const char *net_link_name(void);
 /* After Wi-Fi power save ends: ping the router, rejoin if it doesn't answer. */

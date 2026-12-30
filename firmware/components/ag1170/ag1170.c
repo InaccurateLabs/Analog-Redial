@@ -91,11 +91,9 @@ static void set_pd_run(int line, bool run)
         return;
     }
 #ifdef BOARD_LINE0_PD_ON_EXPANDER
-    if (line == 0) {
-        line_exp_set_line0_pd_run(run);
-        return;
-    }
-#endif
+    /* v7: line 0's PD is on the expander too, so no PD is a GPIO. */
+    line_exp_set_line0_pd_run(run);
+#else
     gpio_num_t pd = s_ls[line].pins.pd;
     /* PD is driven through a diode (1N4148W, cathode at the PD pin), not a
      * transistor: GPIO low pulls PD low through the diode (power-down);
@@ -109,6 +107,7 @@ static void set_pd_run(int line, bool run)
         gpio_set_direction(pd, GPIO_MODE_OUTPUT);
         gpio_set_level(pd, 0);
     }
+#endif
 }
 
 esp_err_t ag1170_set_power(int line, bool run)

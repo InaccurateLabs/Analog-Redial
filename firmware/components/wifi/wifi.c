@@ -250,6 +250,7 @@ static EventGroupHandle_t s_ev;
 static TaskHandle_t       s_mgr_task;
 
 static void ap_up(const char *why);   /* defined with the SoftAP below */
+static bool eth_ip(esp_netif_ip_info_t *out);   /* v7's Ethernet has an address */
 static void ap_down(void);
 static int  ap_client_count(void);
 
@@ -413,6 +414,12 @@ static void manager_task(void *arg)
             ESP_LOGI(TAG, "no saved network yet; setup AP in %d s if none appears",
                      (int)((AP_DELAY_MS - (now_us - fail_since_us) / 1000) / 1000));
             xEventGroupWaitBits(s_ev, EV_KICK, pdFALSE, pdFALSE, pdMS_TO_TICKS(QUIET_RESCAN_MS));
+            continue;
+        }
+        esp_netif_ip_info_t wired;
+        if (eth_ip(&wired)) {
+            /* On Ethernet the board is reachable: no setup network, keep looking for Wi-Fi quietly. */
+            xEventGroupWaitBits(s_ev, EV_KICK, pdFALSE, pdFALSE, pdMS_TO_TICKS(FALLBACK_RESCAN_MS));
             continue;
         }
         ap_up(n ? "couldn't join any saved network" : "no saved network in range");
@@ -725,6 +732,7 @@ static bool take_forced_ap_flag(void)
 }
 
 static bool s_forced_ap;
+static bool s_wired_closed_ap;   /* Ethernet came up and closed the no-credentials setup AP */
 
 static esp_netif_t *s_ap_netif;
 static bool         s_dns_started;
@@ -911,22 +919,7 @@ esp_err_t wifi_init(void)
     apply_radio_opts();
     hist_restore();
 
-    /* Background SNTP client -- syncs whenever there's connectivity, no need
-     * to gate this on wifi being up yet. */
-    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp_cfg));
-
-    /* mDNS responder -- reachable as <board name>.local once connected. */
-    err = mdns_init();
-    if (err == ESP_OK) {
-        s_mdns_ready = true;
-        /* Hostname (and the _http service, which mdns refuses to add until a
-         * hostname exists) are set later from the got-IP handler: the
-         * collision check in wifi_apply_hostname() needs the LAN. */
-    } else {
-        ESP_LOGW(TAG, "mdns_init failed: %s (no .local hostname, IP still works)",
-                 esp_err_to_name(err));
-    }
+    wifi_net_services_start();
 
     s_ev = xEventGroupCreate();
     if (!s_ev || xTaskCreate(manager_task, "wifi_mgr", 4096, NULL, 3, &s_mgr_task) != pdPASS) {
@@ -934,6 +927,52 @@ esp_err_t wifi_init(void)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+void wifi_net_services_start(void)
+{
+    static bool started;
+    if (started) return;
+    started = true;
+    /* Background SNTP client -- syncs whenever there's connectivity, no need
+     * to gate this on the network being up yet. */
+    esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp_cfg));
+
+    /* mDNS responder -- reachable as <board name>.local once connected. */
+    esp_err_t err = mdns_init();
+    if (err == ESP_OK) {
+        s_mdns_ready = true;
+        /* Hostname (and the _http service, which mdns refuses to add until a
+         * hostname exists) are set later, once a link has an address: the
+         * collision check in wifi_apply_hostname() needs the LAN. */
+    } else {
+        ESP_LOGW(TAG, "mdns_init failed: %s (no .local hostname, IP still works)",
+                 esp_err_to_name(err));
+    }
+}
+
+void wifi_wired_link(bool up)
+{
+    if (up) {
+        if (!s_mdns_named) {
+            wifi_apply_hostname();
+            s_mdns_named = true;
+        }
+        /* A board on a cable needs no Wi-Fi setup: close the setup network that
+         * "nothing saved" opened (the BOOT-button one stays, as always). */
+        if (s_provisioning && !s_forced_ap) {
+            esp_wifi_set_mode(WIFI_MODE_STA);
+            s_provisioning = false;
+            s_wired_closed_ap = true;
+            ESP_LOGI(TAG, "on Ethernet -- setup AP closed");
+        }
+        if (!s_connected) board_led_set_state(BOARD_LED_OK);
+    } else if (s_wired_closed_ap && !s_connected) {
+        /* Cable out and still no Wi-Fi saved: back to the setup network. */
+        s_wired_closed_ap = false;
+        ap_up("Ethernet unplugged and no WiFi credentials");
+    }
 }
 
 void wifi_apply_hostname(void)

@@ -658,6 +658,7 @@ static char *build_status_json(void)
     jw_str(j, "board_image", BOARD_IMAGE_ID); /* "smd4/16MB": which firmware file fits this board */
 
     jw_bool(j, "wifi_connected", wifi_is_connected());
+    jw_str(j, "net_link", net_link_name());   /* "eth", "wifi" or "" */
     jw_str(j, "wifi_ssid", wifi_get_ssid());
     jw_str(j, "wifi_ip", ip);
     jw_num(j, "wifi_rssi", wifi_rssi());
@@ -2001,9 +2002,10 @@ static esp_err_t index_handler(httpd_req_t *req)
         "</div>",
         i18n_str("status.system.title", "System"),
         i18n_str("status.system.connection", "Connection"),
-        wifi_is_connected() ? i18n_str("status.system.connected", "connected")
-                             : i18n_str("status.system.disconnected", "disconnected"),
-        wifi_is_connected() ? " \xc2\xb7 " : "", wifi_is_connected() ? ip : "",
+        net_is_up() ? (strcmp(net_link_name(), "eth") == 0 ? "Ethernet"
+                                                              : i18n_str("status.system.connected", "connected"))
+                    : i18n_str("status.system.disconnected", "disconnected"),
+        net_is_up() ? " \xc2\xb7 " : "", net_is_up() ? ip : "",
         i18n_str("status.system.wifi", "WiFi"),
         wifi_get_ssid()[0] ? ssid_esc : i18n_str("status.system.not_configured", "(not configured)"),
         wifi_rssi(), wifi_signal_label(wifi_rssi()),

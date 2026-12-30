@@ -131,8 +131,9 @@ static void service_once(int64_t now)
     uint8_t cfg = atomic_load(&s_want_config);
     if (cfg != s_sent_config && write_reg(REG_CONFIG, cfg) == ESP_OK) s_sent_config = cfg;
 
-    /* SHK means nothing while the SLIC is powered down, so leave the bus quiet. */
-    bool running = (s_sent_config == CONFIG_RUN);
+    /* SHK means nothing while line 1's SLIC is powered down, so leave the bus quiet.
+     * (Its own PD bit, not the whole register: on v7 line 0's PD is in there too.) */
+    bool running = (s_sent_config & (1u << BOARD_EXP_BIT_PD)) != 0;
     if (running && now - s_last_read_us >= EXP_POLL_MS * 1000) {
         s_last_read_us = now;
         uint8_t in;
