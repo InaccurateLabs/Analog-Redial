@@ -50,6 +50,7 @@ static const char *TAG = "weather";
 #define ROOMY_FREE       (68 * 1024)
 #define ROOMY_BLOCK      (40 * 1024)
 #define MAX_RESUMES      12                       /* voice pack: resumes in a row that bring no data before giving up */
+#define PACK_CALL_WAIT_S 1800                     /* voice pack: how long a download waits for a call to end */
 #define MAX_ATTEMPTS     400                      /* and connections in all (a 1.7 MB pack at one record each is about 100) */
 #define JSON_MAX         4096
 #define INDEX_MAX        8192
@@ -221,6 +222,11 @@ static bool index_lookup(const char *idx, const char *name, uint32_t *off, uint3
 }
 
 static void pack_check(void);
+static bool (*s_line_busy)(void);   /* a phone is in use */
+static bool (*s_web_pause)(void);
+static bool (*s_web_resume)(void);
+/* What the voice pack download took for itself, so it can hand both back for the length of a call. */
+static bool s_pack_web_paused, s_pack_aec_freed;
 
 /* The clips built into the firmware (the .wav files in assets) that a pack in another language can replace: it
  * carries them as "f_<name>". Where each is in the pack, kept from pack_check() so that playing a
@@ -468,7 +474,11 @@ static const char *install(const char *base)
             continue;
         }
         int quiet = 0;
+        bool for_call = false;
         while (total < size) {
+            /* A phone was picked up: the storage writes and the encryption make its sound break up
+             * (electrical, 2026-12-30: a distorted dial tone). Stop here and carry on after the call. */
+            if (s_line_busy && s_line_busy()) { for_call = true; break; }
             int64_t t0 = esp_timer_get_time();
             int n = esp_http_client_read(c, (char *)buf, (int)(size - total < CHUNK ? size - total : CHUNK));
             int64_t t1 = esp_timer_get_time();
@@ -494,6 +504,22 @@ static const char *install(const char *base)
             }
         }
         close_url(c);
+        if (for_call) {
+            ESP_LOGI(TAG, "voice pack: a phone is in use: download paused at %u KB", (unsigned)(total / 1024));
+            set_msg(s_st.pack_msg, sizeof(s_st.pack_msg), "Paused while a phone is in use...");
+            bool had_web = s_pack_web_paused, had_aec = s_pack_aec_freed;
+            if (had_aec) { aec_restore_buffers(); s_pack_aec_freed = false; }
+            if (had_web && s_web_resume) { s_web_resume(); s_pack_web_paused = false; }
+            int waited = 0;
+            while (s_line_busy() && waited++ < PACK_CALL_WAIT_S) vTaskDelay(pdMS_TO_TICKS(1000));
+            if (s_line_busy()) { err = "stopped: a phone stayed in use. Try again after the call"; break; }
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            ESP_LOGI(TAG, "voice pack: phones idle again: carrying on");
+            if (had_aec) s_pack_aec_freed = aec_release_buffers();
+            if (had_web && s_web_pause) s_pack_web_paused = s_web_pause();
+            set_msg(s_st.pack_msg, sizeof(s_st.pack_msg), "Downloading...");
+            last_total = total > 0 ? total - 1 : 0;   /* not a resume that brought nothing */
+        }
     }
     free(buf);
     ESP_LOGI(TAG, "voice pack: %u KB in %.1f s (network %.1f s, checksum %.1f s, storage %.1f s, %d resumes); %d writes, %d over 100 ms, slowest %.0f ms",
@@ -619,8 +645,6 @@ static bool heap_ok_pack(void)
  * memory dips under the gate for a moment and a fetch that would have fitted is refused. So: give that a
  * moment to finish, and if memory is still short with no call running, hand back the echo cancellers'
  * buffers (about 13 KB for two lines) for the download and take them again afterwards. */
-static bool (*s_web_pause)(void);
-static bool (*s_web_resume)(void);
 void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
 
 static const char *with_memory(const char *(*job)(void), const char *short_msg)
@@ -663,11 +687,11 @@ static const char *with_memory_pack(const char *base)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
     if (!net_job_begin(NET_JOB_WAIT_MS)) return "another download is running: try again in a few minutes";
-    bool freed = false;
+    s_pack_aec_freed = false;
     mem_job_begin();
     if (!heap_ok_pack()) {
-        freed = aec_release_buffers();
-        if (freed)
+        s_pack_aec_freed = aec_release_buffers();
+        if (s_pack_aec_freed)
             ESP_LOGI(TAG, "freed echo-canceller memory for the voice pack: %u bytes free, largest block %u",
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -676,33 +700,43 @@ static const char *with_memory_pack(const char *base)
      * download wants a 16.7 KB block for each record: on a 1-line payphone with 64 KB free and a 29 KB
      * block it failed (2026-12-22) as soon as the page's own requests and the storage writes had
      * split the block. A board with plenty keeps its page, and its progress bar, up. */
-    bool web_paused = false;
+    s_pack_web_paused = false;
     bool roomy = heap_caps_get_free_size(MALLOC_CAP_8BIT) >= ROOMY_FREE &&
                  heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= ROOMY_BLOCK;
-    if (!roomy && s_web_pause) web_paused = s_web_pause();
-    if (web_paused)
+    if (!roomy && s_web_pause) s_pack_web_paused = s_web_pause();
+    if (s_pack_web_paused)
         ESP_LOGI(TAG, "web page paused for the voice pack: %u KB free, largest block %u KB",
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
-    static char m[112];
+    /* Pausing the page frees its 16 KB stack, which alone is just short of the 16.7 KB a record needs: the
+     * block grows once the page's connections have closed and their memory joins it, which can take most of
+     * a minute (electrical, 2026-12-30: refused at once, fine a minute later). So wait for it, up to 90 s,
+     * unless someone picks up a phone. */
+    for (int i = 0; i < 30 && !heap_ok_pack() && !(s_line_busy && s_line_busy()); i++) {
+        if (i == 0) {
+            ESP_LOGI(TAG, "voice pack: waiting for memory to free up (up to 90 s)");
+            set_msg(s_st.pack_msg, sizeof(s_st.pack_msg), "Waiting for free memory (up to 90 seconds)...");
+        }
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+    static char m[128];
     const char *err;
     if (heap_ok_pack()) {
         err = install(base);
-        if (err && !web_paused && s_web_pause && strstr(err, "stopped early")) {
+        if (err && !s_pack_web_paused && s_web_pause && strstr(err, "stopped early")) {
             /* The running page got in the way: once more without it. */
-            web_paused = s_web_pause();
+            s_pack_web_paused = s_web_pause();
             ESP_LOGW(TAG, "voice pack download failed with the web page running: trying again without it");
-            if (web_paused) err = install(base);
+            if (s_pack_web_paused) err = install(base);
         }
     } else {
-        snprintf(m, sizeof(m), "the board is short of memory right now: try again (%u KB free, largest block %u KB; needs %u and %u)",
+        snprintf(m, sizeof(m), "short of memory after waiting 90 s: try again or restart the board (%u KB free, largest block %u KB)",
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
-                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
-                 (unsigned)(MIN_FREE_HEAP_PACK / 1024), (unsigned)(MIN_BLOCK_PACK / 1024));
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
         err = m;
     }
-    if (web_paused && s_web_resume) s_web_resume();   /* if it can't start, the web watchdog keeps trying */
-    if (freed) aec_restore_buffers();
+    if (s_pack_web_paused && s_web_resume) s_web_resume();   /* if it can't start, the web watchdog keeps trying */
+    if (s_pack_aec_freed) aec_restore_buffers();
     mem_job_end();
     net_job_end();
     return err;
@@ -756,7 +790,6 @@ static bool kick(void)
     return true;
 }
 
-static bool (*s_line_busy)(void);
 void weather_set_busy_hook(bool (*busy)(void)) { s_line_busy = busy; }
 
 static void tick(void *arg)
