@@ -857,12 +857,14 @@ esp_err_t board_intercom_set(board_intercom_t cfg)
 #define AM_RINGS_NVS_KEY1  "am_rings1"
 #define AM_MAXMS_NVS_KEY0  "am_maxms0"
 #define AM_MAXMS_NVS_KEY1  "am_maxms1"
-#define AM_OTHER_NVS_KEY0  "am_other0"
-#define AM_OTHER_NVS_KEY1  "am_other1"
+/* 1 = don't answer the board's other line. Its own key: the older "am_other0/1" meant the opposite and was
+ * off unless ticked, so nearly every board had "off" saved without anyone choosing it. */
+#define AM_OTHER_NVS_KEY0  "am_noother0"
+#define AM_OTHER_NVS_KEY1  "am_noother1"
 
 board_am_cfg_t board_am_get(int line)
 {
-    board_am_cfg_t cfg = { .enabled = false, .rings = 4, .max_ms = 30000, .other_line = false };
+    board_am_cfg_t cfg = { .enabled = false, .rings = 4, .max_ms = 30000, .other_line = true };
     nvs_handle_t h;
     if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return cfg;
     uint8_t en, rings, other;
@@ -879,7 +881,7 @@ board_am_cfg_t board_am_get(int line)
         cfg.max_ms = ms;
     }
     if (nvs_get_u8(h, line == 1 ? AM_OTHER_NVS_KEY1 : AM_OTHER_NVS_KEY0, &other) == ESP_OK) {
-        cfg.other_line = (other != 0);
+        cfg.other_line = (other == 0);
     }
     nvs_close(h);
     return cfg;
@@ -897,7 +899,7 @@ esp_err_t board_am_set(int line, board_am_cfg_t cfg)
     err = nvs_set_u8(h, line == 1 ? AM_EN_NVS_KEY1 : AM_EN_NVS_KEY0, cfg.enabled ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_u8(h, line == 1 ? AM_RINGS_NVS_KEY1 : AM_RINGS_NVS_KEY0, cfg.rings);
     if (err == ESP_OK) err = nvs_set_u32(h, line == 1 ? AM_MAXMS_NVS_KEY1 : AM_MAXMS_NVS_KEY0, cfg.max_ms);
-    if (err == ESP_OK) err = nvs_set_u8(h, line == 1 ? AM_OTHER_NVS_KEY1 : AM_OTHER_NVS_KEY0, cfg.other_line ? 1 : 0);
+    if (err == ESP_OK) err = nvs_set_u8(h, line == 1 ? AM_OTHER_NVS_KEY1 : AM_OTHER_NVS_KEY0, cfg.other_line ? 0 : 1);
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     if (err == ESP_OK) {

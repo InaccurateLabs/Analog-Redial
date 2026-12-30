@@ -284,10 +284,10 @@ esp_err_t board_intercom_set(board_intercom_t cfg);
 /* ---- Answering machine (per line) ----
  * After `rings` unanswered rings, auto-answers and plays this line's own
  * greeting (recorded via dial code 999, see telephony.c) then records the
- * caller after a beep. `other_line` gates whether an unanswered call FROM
- * this board's other line (not VoIP) also gets auto-answered -- off by
- * default, since routing a family member's unanswered intercom call to
- * voicemail isn't obviously wanted. Meaningless/hidden in the UI on a
+ * caller after a beep. `other_line`: an unanswered call from this board's
+ * other line is answered too, like one from outside. On unless switched off
+ * (changed 2026-12-29: it was off unless ticked, and a machine that was
+ * enabled never answered a 321 call). Meaningless/hidden in the UI on a
  * 1-line board. See archive/ANSWERING_MACHINE.md. */
 #define BOARD_AM_RINGS_MIN    1
 #define BOARD_AM_RINGS_MAX   15
@@ -300,7 +300,7 @@ typedef struct {
     bool     other_line;
 } board_am_cfg_t;
 
-/* Defaults to disabled / 4 rings / 30000 ms / other_line off. */
+/* Defaults to disabled / 4 rings / 30000 ms / other_line on. */
 board_am_cfg_t board_am_get(int line);
 /* ESP_ERR_INVALID_ARG if rings or max_ms are outside their MIN..MAX above. */
 esp_err_t board_am_set(int line, board_am_cfg_t cfg);

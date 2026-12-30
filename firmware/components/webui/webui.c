@@ -3390,10 +3390,10 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
             (unsigned)(BOARD_AM_MAX_MS_MAX / 1000));
         if (num_lines > 1) {
             off = appendf(buf, cap, off,
-                "<label><input type=\"checkbox\" name=\"other_line\" value=\"1\"%s> "
+                "<label><input type=\"checkbox\" name=\"no_other\" value=\"1\"%s> "
                 "%s</label>",
-                am.other_line ? " checked" : "",
-                i18n_str("am.other_line_label", "Also answer unanswered calls from other line"));
+                am.other_line ? "" : " checked",
+                i18n_str("am.no_other_label", "Do not answer calls from this board's other line"));
         }
         off = appendf(buf, cap, off,
             "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">%s</button></div>"
@@ -10718,7 +10718,7 @@ static esp_err_t idle_power_settings_handler(httpd_req_t *req)
 }
 
 /* POST /answering_machine -- form body line=N, enabled=1 (checkbox),
- * rings=N, max_secs=N, other_line=1 (checkbox, 2-line boards only). */
+ * rings=N, max_secs=N, no_other=1 (checkbox, 2-line boards only). */
 static esp_err_t answering_machine_handler(httpd_req_t *req)
 {
     char body[WIFI_FORM_MAX_BODY];
@@ -10729,14 +10729,14 @@ static esp_err_t answering_machine_handler(httpd_req_t *req)
     form_field(body, "enabled", enabled, sizeof(enabled));
     form_field(body, "rings", rings, sizeof(rings));
     form_field(body, "max_secs", max_secs, sizeof(max_secs));
-    form_field(body, "other_line", other, sizeof(other));
+    form_field(body, "no_other", other, sizeof(other));
 
     int line = lstr[0] ? atoi(lstr) : -1;
     board_am_cfg_t cfg = {
         .enabled = (enabled[0] == '1'),
         .rings = rings[0] ? (uint8_t)strtoul(rings, NULL, 10) : 0,
         .max_ms = max_secs[0] ? (uint32_t)strtoul(max_secs, NULL, 10) * 1000 : 0,
-        .other_line = (other[0] == '1'),
+        .other_line = (other[0] != '1'),
     };
     if (line < 0 || line >= 2 || board_am_set(line, cfg) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad line or values out of range");
