@@ -39,6 +39,7 @@
 #include "sdcard.h"
 #include "idle_power.h"
 #include "esp_timer.h"
+#include "esp_rom_crc.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_heap_caps.h"
@@ -512,7 +513,7 @@ static int append_log_panel(char *out, size_t out_len, int off, char *log_snapsh
     off = appendf(out, out_len, off,
         "<div class=\"logpanel\" style=\"margin-top:16px\"><h2>Recent log"
         "<button type=\"button\" onclick=\"copyLog(this)\">Copy log</button>"
-        "</h2><div class=\"logbody\">");
+        "</h2><div class=\"logbody\" data-notr>");
 
     size_t max_lines = 600;
     char **lines = malloc(max_lines * sizeof(char *));
@@ -900,6 +901,79 @@ static bool send_not_modified(httpd_req_t *req)
         return true;
     }
     return false;
+}
+
+extern const uint8_t tr_js_start[] asm("_binary_tr_js_start");
+extern const uint8_t tr_js_end[]   asm("_binary_tr_js_end");
+
+/* GET /static/tr.js -- the script that translates a page in the browser (see tr.js). */
+static esp_err_t static_trjs_handler(httpd_req_t *req)
+{
+    if (send_not_modified(req)) return ESP_OK;
+    httpd_resp_set_type(req, "application/javascript");
+    httpd_resp_send(req, (const char *)tr_js_start, tr_js_end - tr_js_start - 1);   /* TXTFILES add a NUL */
+    return ESP_OK;
+}
+
+/* GET /static/lang.json -- the current language's dictionary for tr.js: the file i18n_<lang>.json
+ * from storage, streamed in small pieces (it is 50-250 KB; the board never holds it in memory). A
+ * gzipped file is sent as it is, marked as such. The ETag is the file's size and checksum, worked
+ * out once per change to storage, so a browser fetches the file again only when it changed. */
+static esp_err_t lang_json_handler(httpd_req_t *req)
+{
+    char lang[8], name[24];
+    board_language_get(lang, sizeof(lang));
+    storage_reader_t rd;
+    snprintf(name, sizeof(name), "i18n_%s.json", lang);
+    if (strcmp(lang, "en") == 0 || storage_read_open(name, &rd) != ESP_OK) {
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no translation on this board");
+        return ESP_OK;
+    }
+    char *chunk = malloc(2048);
+    if (!chunk) { storage_read_close(&rd); httpd_resp_send_500(req); return ESP_FAIL; }
+
+    static uint32_t tag_gen = UINT32_MAX, tag_crc;
+    static size_t tag_size;
+    static char tag_lang[8];
+    static bool tag_gz;
+    if (tag_gen != storage_generation() || strcmp(tag_lang, lang) != 0) {
+        uint32_t crc = 0;
+        size_t n, total = 0;
+        bool gz = false;
+        while ((n = storage_read_chunk(&rd, chunk, 2048)) > 0) {
+            if (total == 0) gz = n >= 2 && (uint8_t)chunk[0] == 0x1f && (uint8_t)chunk[1] == 0x8b;
+            crc = esp_rom_crc32_le(crc, (const uint8_t *)chunk, n);
+            total += n;
+            g_webui_progress++;
+        }
+        tag_gen = storage_generation(); tag_crc = crc; tag_size = total; tag_gz = gz;
+        snprintf(tag_lang, sizeof(tag_lang), "%s", lang);
+        storage_read_seek(&rd, 0);
+    }
+    char etag[40], inm[48];
+    snprintf(etag, sizeof(etag), "\"%s-%u-%08x\"", lang, (unsigned)tag_size, (unsigned)tag_crc);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "ETag", etag);
+    if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK && strcmp(inm, etag) == 0) {
+        free(chunk);
+        storage_read_close(&rd);
+        httpd_resp_set_status(req, "304 Not Modified");
+        httpd_resp_send(req, NULL, 0);
+        return ESP_OK;
+    }
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    if (tag_gz) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    size_t n;
+    esp_err_t err = ESP_OK;
+    while (err == ESP_OK && (n = storage_read_chunk(&rd, chunk, 2048)) > 0) {
+        err = httpd_resp_send_chunk(req, chunk, n);
+        g_webui_progress++;
+    }
+    free(chunk);
+    storage_read_close(&rd);
+    if (err == ESP_OK) httpd_resp_send_chunk(req, NULL, 0);
+    return err;
 }
 
 static esp_err_t static_css_handler(httpd_req_t *req)
@@ -1420,6 +1494,26 @@ static int append_fw_update_script(char *buf, size_t cap, int off)
 #define PILL_GITHUB_PATH "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
 #define PILL_DISCORD_PATH "M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189z"
 
+/* What a page's <head> needs for the browser to translate it (tr.js): nothing for English or for a
+ * language whose dictionary isn't on this board. The page stays hidden until the text is swapped (at
+ * most 1.5 s), so English doesn't flash first. trvars: values that appear inside sentences. */
+static const char *tr_head(void)
+{
+    static char out[420];   /* pages are built on the one web server task */
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strcmp(lang, "en") == 0 || !ui_language_available(lang)) return "";
+    char raw[40], name[40 * 6], host[80];
+    wifi_live_name(raw, sizeof(raw));
+    html_escape(raw, name, sizeof(name));
+    wifi_live_hostname(host, sizeof(host));
+    snprintf(out, sizeof(out),
+             "<meta name=\"trvars\" content=\"host=%s.local;name=%s\">"
+             "<style id=\"trh\">body{visibility:hidden}</style>"
+             "<script src=\"/static/tr.js\" defer></script>", host, name);
+    return out;
+}
+
 static int append_page_head(char *buf, size_t cap, int off, const char *page_title,
                              const char *active_href, bool auto_refresh)
 {
@@ -1434,10 +1528,10 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<link rel=\"icon\" href=\"/favicon.ico?v=2\" sizes=\"any\">"
         "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/static/favicon.svg?v=2\">"
-        "<link rel=\"stylesheet\" href=\"/static/style.css\">%s%s</head><body>"
-        "<header><h1>%s <span class=\"dot\">%s</span></h1><nav>",
+        "<link rel=\"stylesheet\" href=\"/static/style.css\">%s%s%s</head><body>"
+        "<header><h1><span class=\"v\">%s</span> <span class=\"dot\">%s</span></h1><nav>",
         name, page_title, auto_refresh ? "<meta http-equiv=\"refresh\" content=\"5\">" : "",
-        THEME_JS, board_timezone_is_chosen() ? "" : TZ_AUTO_JS,
+        THEME_JS, board_timezone_is_chosen() ? "" : TZ_AUTO_JS, tr_head(),
         name, i18n_str("header.subtitle", "Analog Redial"));
     for (size_t i = 0; i < NAV_TABS_N; i++) {
         bool active = strcmp(NAV_TABS[i].href, active_href) == 0;
@@ -1466,7 +1560,7 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         PILL_GITHUB_PATH, PILL_DISCORD_PATH);
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/language_set\" class=\"langpick\">"
-        "<select name=\"lang\" onchange=\"this.form.submit()\" title=\"Language\">");
+        "<select name=\"lang\" onchange=\"this.form.submit()\" title=\"Language\" data-notr>");
     off = append_language_options(buf, cap, off, cur_lang);
     off = appendf(buf, cap, off,
         "</select></form>"
@@ -1995,7 +2089,7 @@ static esp_err_t index_handler(httpd_req_t *req)
          * child to sit flush right) -- moved here since it's the same
          * information the System card already shows underneath. */
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s%s%s</span></div>"
-        "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s, %d dBm (%s)</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">%s</span><span><span class=\"v\">%s</span>, %d dBm (%s)</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s / %s%s</span></div>"
@@ -2288,7 +2382,7 @@ static int append_settings_tabs(char *buf, size_t cap, int off, const char *acti
     for (size_t i = 0; i < SETTINGS_TABS_N; i++) if (strcmp(SETTINGS_TABS[i].id, active) == 0) act = i;
     off = appendf(buf, cap, off,
         "<div class=\"settings-layout\"><aside class=\"settings-side\">"
-        "<details class=\"side-menu\" id=\"sidemenu\" open><summary>Menu: <b>%s</b></summary>", tab_label(act));
+        "<details class=\"side-menu\" id=\"sidemenu\" open><summary><span>Menu:</span> <b>%s</b></summary>", tab_label(act));
     for (size_t g = 0; g < sizeof(SIDE_GROUPS) / sizeof(SIDE_GROUPS[0]); g++) {
         off = appendf(buf, cap, off, "<div class=\"side-group\"><div class=\"side-head\">%s</div>", SIDE_GROUPS[g]);
         for (size_t i = 0; i < SETTINGS_TABS_N; i++) {
@@ -2504,6 +2598,77 @@ static int append_mqtt_card(char *buf, size_t cap, int off)
     return appendf(buf, cap, off, "</div>");
 }
 
+/* Where "Get the translation" fetches a language's dictionary: the main branch, so a corrected
+ * translation reaches boards without a firmware release. The browser fetches it and hands it to the
+ * board (POST /media/i18n_<lang>.json), gzipped first where the browser can. */
+#define I18N_BASE_URL "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/main/firmware/assets/i18n/"
+
+static const char LANG_CARD_JS[] =
+    "<script>(function(){var $=function(i){return document.getElementById(i);},m=$('lgmsg');"
+    "function say(t){m.textContent=t;}"
+    "function put(code,bl){say('Saving it on the board...');"
+    "return bl.slice(0,2).arrayBuffer().then(function(h){var b=new Uint8Array(h);"
+    "if((b[0]==0x1f&&b[1]==0x8b)||!window.CompressionStream)return bl;"
+    "return new Response(bl.stream().pipeThrough(new CompressionStream('gzip'))).blob();})"
+    ".then(function(z){return fetch('/media/i18n_'+code+'.json',{method:'POST',body:z});})"
+    ".then(function(r){if(!r.ok)throw new Error(r.status==401?'sign in first':'the board refused it ('+r.status+')');"
+    "return fetch('/language_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'lang='+code});})"
+    ".then(function(){say('Done.');location.reload();});}"
+    "function check(t){var j=JSON.parse(t);if(!j||typeof(j.strings||j)!='object')throw new Error('not a translation file');}"
+    "$('lgget').onclick=function(){var code=$('lgsel').value;"
+    "if(code=='en'){say('English is built in.');return;}"
+    "say('Fetching it from GitHub...');"
+    "fetch('" I18N_BASE_URL "'+code+'.json',{cache:'no-store'}).then(function(r){"
+    "if(r.status==404)throw new Error('there is no translation for this language yet');"
+    "if(!r.ok)throw new Error('GitHub answered '+r.status);return r.blob();})"
+    ".then(function(bl){return bl.text().then(function(t){check(t);return put(code,bl);});})"
+    ".catch(function(e){say('Failed: '+e.message);});};"
+    "$('lgfile').onchange=function(){var f=this.files[0],code=$('lgsel').value;if(!f)return;"
+    "if(code=='en'){say('Pick the language the file is for first.');return;}"
+    "f.slice(0,2).arrayBuffer().then(function(h){var b=new Uint8Array(h);"
+    "if(b[0]==0x1f&&b[1]==0x8b)return put(code,f);return f.text().then(function(t){check(t);return put(code,f);});})"
+    ".catch(function(e){say('Failed: '+e.message);});};"
+    "var d=$('lgdbg');try{d.checked=localStorage.getItem('trdebug')=='1';}catch(e){}"
+    "d.onchange=function(){try{if(d.checked)localStorage.setItem('trdebug','1');else{localStorage.removeItem('trdebug');"
+    "localStorage.removeItem('trmiss');}}catch(e){}location.reload();};"
+    "})();</script>";
+
+/* Settings -> General -> Language: choose the pages' language and put its translation on the board. */
+static int append_language_card(char *buf, size_t cap, int off)
+{
+    char cur[8];
+    board_language_get(cur, sizeof(cur));
+    off = appendf(buf, cap, off,
+        "<div class=\"card\" id=\"language\"><h2>Language</h2>"
+        "<form method=\"POST\" action=\"/language_set\" class=\"settings-form\">"
+        "<label>Language of these pages <select name=\"lang\" id=\"lgsel\" data-notr>");
+    for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
+        off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s %s%s</option>", UI_LANGUAGES[i].code,
+                      strcmp(UI_LANGUAGES[i].code, cur) == 0 ? " selected" : "",
+                      UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
+                      ui_language_available(UI_LANGUAGES[i].code) ? "" : " (not on this board)");
+    }
+    off = appendf(buf, cap, off,
+        "</select></label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button>"
+        "<button type=\"button\" id=\"lgget\" title=\"Fetches this language's translation from the project "
+        "on GitHub, saves it on the board and switches to it. Use it again later to get corrections\">"
+        "Get the translation</button></div></form>"
+        "<p class=\"hint\" id=\"lgmsg\" data-notr></p>"
+        "<details><summary>For translators</summary>"
+        "<label>Try a translation file from this computer <input type=\"file\" id=\"lgfile\" accept=\".json,.gz\"></label>"
+        "<label><input type=\"checkbox\" id=\"lgdbg\"> List the texts that have no translation while I browse</label>"
+        "</details>");
+    off = append_hint(buf, cap, off,
+        "The pages are translated in your browser, from a file kept on the board.",
+        "Get the translation fetches the file for the chosen language from the project on GitHub. "
+        "Text with no translation yet stays English. The language also picks the dial tone region "
+        "(Settings, Phone) unless that is set by hand. Spoken prompts are not translated yet. "
+        "Found a mistake? Corrections are welcome: see Translating in the project's documentation.");
+    off = appendf(buf, cap, off, "%s</div>", LANG_CARD_JS);
+    return off;
+}
+
 static int append_general_tab(char *buf, size_t cap, int off)
 {
     char raw_name[40], name[40 * 6], host[80];
@@ -2553,7 +2718,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
             html_escape(known[i].ssid, esc, sizeof(esc));
             bool active = strcmp(known[i].ssid, ssid) == 0;
             o += snprintf(saved_rows + o, sizeof(saved_rows) - o,
-                "<tr><td>%s%s%s</td><td>%s</td><td>"
+                "<tr><td><span class=\"v\">%s</span>%s%s</td><td>%s</td><td>"
                 "<form method=\"POST\" action=\"/wifi_forget\" style=\"display:inline\">"
                 "<input type=\"hidden\" name=\"ssid\" value=\"%s\">"
                 "<button type=\"submit\">%s</button></form></td></tr>",
@@ -2631,7 +2796,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
         }
         off = appendf(buf, cap, off,
             "<div class=\"card\"><h2>Stay on this access point</h2>"
-            "<div class=\"statusrow\"><span class=\"label\">Access point now</span><span>%s</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Access point now</span><span class=\"v\">%s</span></div>"
             "%s%s%s"
             "<form method=\"POST\" action=\"/wifi_ap_lock\" class=\"settings-form\">"
             "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s%s> Stay on the access point "
@@ -2762,7 +2927,8 @@ static int append_general_tab(char *buf, size_t cap, int off)
                  "Assistant card)."));
     off = appendf(buf, cap, off, "</div>");
     off = append_setup_password_card(buf, cap, off);
-    return append_web_password_card(buf, cap, off);
+    off = append_web_password_card(buf, cap, off);
+    return append_language_card(buf, cap, off);
 }
 
 
@@ -16554,7 +16720,7 @@ esp_err_t webui_start(void)
      * ESP_ERR_HTTPD_HANDLERS_FULL). Leaving real headroom this time instead
      * of matching the count exactly. (Blown through again at 96 with 97
      * routes, losing the catch-all route -- each slot is only a few bytes.) */
-    config.max_uri_handlers = 172;
+    config.max_uri_handlers = 176;
     /* Default httpd task stack is 4 KB. Our page handlers stack a few
      * storage_entry_t[32]/dialplan_entry_info_t[40] arrays and then descend
      * into SPIFFS readdir -> esp_flash_read, which is itself stack-hungry;
@@ -16639,6 +16805,8 @@ esp_err_t webui_start(void)
         { .uri = "/settings",        .method = HTTP_GET, .handler = settings_page_handler },
         { .uri = "/dialplan",        .method = HTTP_GET, .handler = redirect_to_index_handler },
         { .uri = "/static/style.css",.method = HTTP_GET, .handler = static_css_handler },
+        { .uri = "/static/tr.js",    .method = HTTP_GET, .handler = static_trjs_handler },
+        { .uri = "/static/lang.json",.method = HTTP_GET, .handler = lang_json_handler },
         { .uri = "/static/favicon.svg", .method = HTTP_GET, .handler = favicon_svg_handler },
         { .uri = "/favicon.ico",     .method = HTTP_GET, .handler = favicon_ico_handler },
         { .uri = "/api/status",      .method = HTTP_GET, .handler = status_json_handler },

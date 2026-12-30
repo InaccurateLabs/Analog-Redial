@@ -1,0 +1,3801 @@
+{
+ "strings": {
+  "(click to change)": {
+   "where": "status",
+   "js": true
+  },
+  "Theme follows this device (click to change)": {
+   "where": "status",
+   "js": true
+  },
+  "connection lost": {
+   "where": "status",
+   "js": true
+  },
+  "Restarting... taking a little longer than usual": {
+   "where": "status",
+   "js": true
+  },
+  "Status": {
+   "where": "status"
+  },
+  "Analog Redial": {
+   "where": "status"
+  },
+  "Recordings": {
+   "where": "status"
+  },
+  "Settings": {
+   "where": "status"
+  },
+  "Project on GitHub: docs, source and issues": {
+   "where": "status"
+  },
+  "GitHub": {
+   "where": "status"
+  },
+  "Support and community on Discord": {
+   "where": "status"
+  },
+  "Discord": {
+   "where": "status"
+  },
+  "◐ Auto": {
+   "where": "status"
+  },
+  "Plain old telephone service exchange": {
+   "where": "status"
+  },
+  "System": {
+   "where": "status"
+  },
+  "Connection": {
+   "where": "status"
+  },
+  "connected · {0}": {
+   "where": "status"
+  },
+  "WiFi": {
+   "where": "status"
+  },
+  "<1/>, -{0} dBm (good)": {
+   "where": "status"
+  },
+  "Uptime": {
+   "where": "status"
+  },
+  "Free heap": {
+   "where": "status"
+  },
+  "{0} kB": {
+   "where": "status"
+  },
+  "Storage used": {
+   "where": "status"
+  },
+  "{0} MB / {1} GB (SD)": {
+   "where": "status"
+  },
+  "Line {0}": {
+   "where": "status"
+  },
+  "State": {
+   "where": "status"
+  },
+  "IDLE": {
+   "where": "status"
+  },
+  "Last number": {
+   "where": "status"
+  },
+  "Last caller": {
+   "where": "status"
+  },
+  "Call another phone": {
+   "where": "status"
+  },
+  "Phones on other Analog Redial boards on this Wi-Fi network: pick up and dial the number. No server or internet needed.": {
+   "where": "status"
+  },
+  "Line {0}'s number": {
+   "where": "status"
+  },
+  "Phone": {
+   "where": "status"
+  },
+  "Number": {
+   "where": "status"
+  },
+  "Address": {
+   "where": "status"
+  },
+  "payphone": {
+   "where": "status"
+  },
+  "Choose this board's numbers in Settings → VOIP": {
+   "where": "status"
+  },
+  "Recent activity": {
+   "where": "status"
+  },
+  "nothing yet": {
+   "where": "status"
+  },
+  "Calls": {
+   "where": "status"
+  },
+  "Call other phone (normal voice)": {
+   "where": "status"
+  },
+  "Call other phone (chipmunk)": {
+   "where": "status"
+  },
+  "Call other phone (Dalek)": {
+   "where": "status"
+  },
+  "enabled": {
+   "where": "status"
+  },
+  "Call a number on the SIP server": {
+   "where": "status"
+  },
+  "This board's number for board-to-board calls: <1/>": {
+   "where": "status"
+  },
+  "{0} to dial out, then (x x x) x x x - x x x x": {
+   "where": "status"
+  },
+  "Call out via the paired phone (Bluetooth)": {
+   "where": "status"
+  },
+  "Operator & messages": {
+   "where": "status"
+  },
+  "Operator help prompt": {
+   "where": "status"
+  },
+  "Leave a message (record to storage, download on web UI)": {
+   "where": "status"
+  },
+  "Hear the answering machine's messages (dial {0} to hear one again, {1} to delete it, {2} for the next)": {
+   "where": "status"
+  },
+  "Record this line's answering-machine greeting": {
+   "where": "status"
+  },
+  "Clips & functions": {
+   "where": "status"
+  },
+  "Read pi aloud (first {0} decimals)": {
+   "where": "status"
+  },
+  "Timer: say how many minutes ({0}-{1}, a single {2} cancels); the phone rings when it's up": {
+   "where": "status"
+  },
+  "Alarm: dial the time as four digits on a {0} hour clock ({1} = {2} am; {3} cancels); the phone rings then": {
+   "where": "status"
+  },
+  "Weather report": {
+   "where": "status"
+  },
+  "Ring back: hang up and the phone rings straight away": {
+   "where": "status"
+  },
+  "Time, WWV style: a tick every second, a beep each minute and a voice saying the time before it (the voice needs the weather voice pack); hang up to stop": {
+   "where": "status"
+  },
+  "Time, telephone-clock style: every {0} seconds a voice says the time, then a beep (needs the weather voice pack); hang up to stop": {
+   "where": "status"
+  },
+  "Time (TIME on the keypad): the same telephone clock as {0}": {
+   "where": "status"
+  },
+  "Dial up modem": {
+   "where": "status"
+  },
+  "Jenny": {
+   "where": "status"
+  },
+  "Digit readback off, default": {
+   "where": "status"
+  },
+  "Digit readback on": {
+   "where": "status"
+  },
+  "Wi-Fi setup: restart as the setup network (like holding BOOT)": {
+   "where": "status"
+  },
+  "Wi-Fi signal meter: beeps rise in pitch as the signal gets stronger; hang up to stop": {
+   "where": "status"
+  },
+  "During a call": {
+   "where": "status"
+  },
+  "Normal voice": {
+   "where": "status"
+  },
+  "Chipmunk voice": {
+   "where": "status"
+  },
+  "Robot voice": {
+   "where": "status"
+  },
+  "Dalek voice": {
+   "where": "status"
+  },
+  "Tremolo voice": {
+   "where": "status"
+  },
+  "Press or dial during a call. Both phones hear the change, whoever presses it.": {
+   "where": "status"
+  },
+  "raw log": {
+   "where": "status"
+  },
+  "status JSON": {
+   "where": "status"
+  },
+  "recordings JSON": {
+   "where": "status"
+  },
+  "{0} untranslated: copy": {
+   "where": "status"
+  },
+  "Recordings ({0})": {
+   "where": "recordings"
+  },
+  "Messages left with dial code {0}. Built-in audio (operator, clips) is under <1>Settings</1>.": {
+   "where": "recordings"
+  },
+  "Times are shown in PST. Change it under <1>Settings → General → Time zone</1>.": {
+   "where": "recordings"
+  },
+  "Select all": {
+   "where": "recordings"
+  },
+  "Name": {
+   "where": "recordings"
+  },
+  "Recorded": {
+   "where": "recordings"
+  },
+  "Size": {
+   "where": "recordings"
+  },
+  "Length": {
+   "where": "recordings"
+  },
+  "Play": {
+   "where": "recordings"
+  },
+  "download": {
+   "where": "recordings"
+  },
+  "delete": {
+   "where": "recordings"
+  },
+  "Delete selected": {
+   "where": "recordings"
+  },
+  "Storage: {0} MB / {1} GB (SD). Raw list: <1>recordings JSON</1>.": {
+   "where": "recordings"
+  },
+  "Sign in": {
+   "where": "login"
+  },
+  "This board has no web password, so there's nothing to sign in to. <1>Continue</1>": {
+   "where": "login"
+  },
+  "Join a VoIP server": {
+   "where": "join"
+  },
+  "Connect to a phone server": {
+   "where": "join"
+  },
+  "Someone sent you an invite for this board.": {
+   "where": "join"
+  },
+  "Server": {
+   "where": "join"
+  },
+  "Invite code": {
+   "where": "join"
+  },
+  "none": {
+   "where": "join"
+  },
+  "Connect": {
+   "where": "join"
+  },
+  "Cancel": {
+   "where": "join"
+  },
+  "Connect saves the server and key on this board. Then pick a number and press Register; the board joins the invite's circle when it registers.": {
+   "where": "join"
+  },
+  "Direct mode": {
+   "where": "direct"
+  },
+  "Direct mode is on": {
+   "where": "direct"
+  },
+  "This small sign-in window should close in a few seconds. Then open <1>http://{0}/</1> in your normal browser, where you can resize the window.": {
+   "where": "direct"
+  },
+  "Continue here instead": {
+   "where": "direct"
+  },
+  "Saving it on the board...": {
+   "where": "settings/general",
+   "js": true
+  },
+  "sign in first": {
+   "where": "settings/general",
+   "js": true
+  },
+  "the board refused it (": {
+   "where": "settings/general",
+   "js": true
+  },
+  "not a translation file": {
+   "where": "settings/general",
+   "js": true
+  },
+  "Menu:": {
+   "where": "settings/general"
+  },
+  "General & Wi-Fi": {
+   "where": "settings/general"
+  },
+  "Lines": {
+   "where": "settings/general"
+  },
+  "Dial codes": {
+   "where": "settings/general"
+  },
+  "Features": {
+   "where": "settings/general"
+  },
+  "Timer, alarm & weather": {
+   "where": "settings/general"
+  },
+  "Phrase lists": {
+   "where": "settings/general"
+  },
+  "Scavenger hunt (beta)": {
+   "where": "settings/general"
+  },
+  "Payphone": {
+   "where": "settings/general"
+  },
+  "VoIP": {
+   "where": "settings/general"
+  },
+  "Bluetooth": {
+   "where": "settings/general"
+  },
+  "Home Assistant": {
+   "where": "settings/general"
+  },
+  "OSC (beta)": {
+   "where": "settings/general"
+  },
+  "Hardware & firmware": {
+   "where": "settings/general"
+  },
+  "Storage": {
+   "where": "settings/general"
+  },
+  "Diagnostics": {
+   "where": "settings/general"
+  },
+  "Board name": {
+   "where": "settings/general"
+  },
+  "Save name": {
+   "where": "settings/general"
+  },
+  "Labels this board in the UI and logs when you run several on one network. Also sets the mDNS address: reachable as <1/>. Hardware type and serial are on the <2>Hardware</2> tab.": {
+   "where": "settings/general"
+  },
+  "Current": {
+   "where": "settings/general"
+  },
+  "SSID": {
+   "where": "settings/general"
+  },
+  "Scanning for nearby networks…": {
+   "where": "settings/general"
+  },
+  "Enter network name": {
+   "where": "settings/general"
+  },
+  "Scan for Wi-Fi networks": {
+   "where": "settings/general"
+  },
+  "Password": {
+   "where": "settings/general"
+  },
+  "leave blank for an open network": {
+   "where": "settings/general"
+  },
+  "Saved networks": {
+   "where": "settings/general"
+  },
+  "Network": {
+   "where": "settings/general"
+  },
+  "Forget": {
+   "where": "settings/general"
+  },
+  "Up to {0} are kept, and the board joins the strongest one it can hear. ● marks the one in use.": {
+   "where": "settings/general"
+  },
+  "The board reconnects straight away; no restart needed.": {
+   "where": "settings/general"
+  },
+  "Stay on this access point": {
+   "where": "settings/general"
+  },
+  "Access point now": {
+   "where": "settings/general"
+  },
+  "Stay on the access point in use now": {
+   "where": "settings/general"
+  },
+  "Save": {
+   "where": "settings/general"
+  },
+  "For a mesh, or a router with an extender: stops the board switching between access points, which drops a call for a few seconds each time.": {
+   "where": "settings/general"
+  },
+  "Tick this while the board is on the access point you want (the closest, usually). If that one stops answering, the board joins another with the same name after two tries, and goes back to the chosen one the next time it reconnects. Untick it before moving the board to another room.": {
+   "where": "settings/general"
+  },
+  "Time zone": {
+   "where": "settings/general"
+  },
+  "Time on the board": {
+   "where": "settings/general"
+  },
+  "{0}-{1}-{2} {3} PST": {
+   "where": "settings/general"
+  },
+  "Zone": {
+   "where": "settings/general"
+  },
+  "UTC": {
+   "where": "settings/general"
+  },
+  "Hawaii (no DST)": {
+   "where": "settings/general"
+  },
+  "US Alaska": {
+   "where": "settings/general"
+  },
+  "US Pacific": {
+   "where": "settings/general"
+  },
+  "US Arizona (no DST)": {
+   "where": "settings/general"
+  },
+  "US Mountain": {
+   "where": "settings/general"
+  },
+  "US Central": {
+   "where": "settings/general"
+  },
+  "US Eastern": {
+   "where": "settings/general"
+  },
+  "UK / Ireland": {
+   "where": "settings/general"
+  },
+  "Central Europe": {
+   "where": "settings/general"
+  },
+  "Eastern Europe": {
+   "where": "settings/general"
+  },
+  "India (no DST)": {
+   "where": "settings/general"
+  },
+  "China (no DST)": {
+   "where": "settings/general"
+  },
+  "Japan (no DST)": {
+   "where": "settings/general"
+  },
+  "Australia Eastern": {
+   "where": "settings/general"
+  },
+  "Used for the times shown on these pages and for quiet hours.": {
+   "where": "settings/general"
+  },
+  "Recording <1>file names</1> stay in UTC, so they sort correctly and don't shift if you move. The network gives the board only UTC, so it asks your browser for the zone.": {
+   "where": "settings/general"
+  },
+  "Quiet hours": {
+   "where": "settings/general"
+  },
+  "on, {0}–{1}": {
+   "where": "settings/general"
+  },
+  "Enabled": {
+   "where": "settings/general"
+  },
+  "Start": {
+   "where": "settings/general"
+  },
+  "End": {
+   "where": "settings/general"
+  },
+  "Nothing rings during this window.": {
+   "where": "settings/general"
+  },
+  "Incoming calls go to the answering machine if it's on (otherwise the caller hears ringing and nobody answers). Timers and alarms stay silent: lift the handset to hear them, or let alarms ring anyway on the Alarm card. Bluetooth calls ring only on your mobile. Old mechanical ringers are loud, and not everyone wants one going off at {0} a.m. This window uses the Time zone set in the card above. Start later than end (e.g. {1}-{2}) means the window wraps past midnight. Takes effect right away, no reboot. The ring test and Home Assistant ring buttons can still ring (see the Home Assistant card).": {
+   "where": "settings/general"
+  },
+  "Setup password": {
+   "where": "settings/general"
+  },
+  "Used by the generate-audio commands on the Dial Codes and Phone tabs. Each board gets its own random one; change it only if you want to.": {
+   "where": "settings/general"
+  },
+  "Not needed to make or receive calls. It lets <1/> fetch this board's prompt text and push back the generated audio — every prompt-text field shows a ready-to-paste copy of that command with this password filled in. It is also the credential for <2/>, enforced only for callers off this board's own LAN (e.g. over a VPN); anyone on the LAN can already read this page.": {
+   "where": "settings/general"
+  },
+  "Show password": {
+   "where": "settings/general"
+  },
+  "Web password": {
+   "where": "settings/general"
+  },
+  "Off: anyone on your network can change this board's settings. With a password, settings pages can still be viewed, but changing anything, and seeing, playing, downloading or deleting recordings and stored audio, needs a sign-in (scripts pass it with <1/>).": {
+   "where": "settings/general"
+  },
+  "Again": {
+   "where": "settings/general"
+  },
+  "Hint (optional)": {
+   "where": "settings/general"
+  },
+  "shown on the sign-in page": {
+   "where": "settings/general"
+  },
+  "Stay signed in": {
+   "where": "settings/general"
+  },
+  "Until I close the browser": {
+   "where": "settings/general"
+  },
+  "{0} day": {
+   "where": "settings/general"
+  },
+  "{0} days": {
+   "where": "settings/general"
+  },
+  "{0} year": {
+   "where": "settings/general"
+  },
+  "Turn on": {
+   "where": "settings/general"
+  },
+  "Forgot it? Hold the board's <1>BOOT</1> button {0} seconds and let go: in the rescue Wi-Fi network that starts, this page works without the password and can remove it. Holding BOOT {1} seconds removes it too, along with the saved Wi-Fi networks.": {
+   "where": "settings/general"
+  },
+  "Language": {
+   "where": "settings/general"
+  },
+  "Language of these pages": {
+   "where": "settings/general"
+  },
+  "Fetches this language's translation from the project on GitHub, saves it on the board and switches to it. Use it again later to get corrections": {
+   "where": "settings/general"
+  },
+  "Get the translation": {
+   "where": "settings/general"
+  },
+  "For translators": {
+   "where": "settings/general"
+  },
+  "Try a translation file from this computer": {
+   "where": "settings/general"
+  },
+  "List the texts that have no translation while I browse": {
+   "where": "settings/general"
+  },
+  "The pages are translated in your browser, from a file kept on the board.": {
+   "where": "settings/general"
+  },
+  "Get the translation fetches the file for the chosen language from the project on GitHub. Text with no translation yet stays English. The language also picks the dial tone region (Settings, Phone) unless that is set by hand. Spoken prompts are not translated yet. Found a mistake? Corrections are welcome: see Translating in the project's documentation.": {
+   "where": "settings/general"
+  },
+  "Hz, three short pulses, then continuous": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "No echo detected in": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "tries — off-hook and not in a call?": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "Measurement failed.": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "Pick up the handset first (the test needs it off-hook), then click Measure again.": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "This line is in a call or ringing. Finish or hang up, then pick up and measure again.": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "The background noise kept changing during the {0} s it listens first. Quiet the room, hold the handset still, and measure again.": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "The test could not run: no audio came back from this line, or the board is short of memory. Check the Diagnostics log, or run echoprobe from the console.": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "The echo comes back %{0} dB quieter than the earpiece signal. The canceller should start a little before the echo does: %{1} ms.": {
+   "where": "settings/phone",
+   "js": true
+  },
+  "Answering machine": {
+   "where": "settings/phone"
+  },
+  "Rings before answering": {
+   "where": "settings/phone"
+  },
+  "Max message length (seconds)": {
+   "where": "settings/phone"
+  },
+  "Do not answer calls from this board's other line": {
+   "where": "settings/phone"
+  },
+  "Save line {0}": {
+   "where": "settings/phone"
+  },
+  "Greeting: your recording": {
+   "where": "settings/phone"
+  },
+  "Use the default greeting instead": {
+   "where": "settings/phone"
+  },
+  "Greeting: default": {
+   "where": "settings/phone"
+  },
+  "Default greeting": {
+   "where": "settings/phone"
+  },
+  "Spoken prompt text": {
+   "where": "settings/phone"
+  },
+  "Up to date with the generated audio. Type <1/> to say this board's name.": {
+   "where": "settings/phone"
+  },
+  "Save text": {
+   "where": "settings/phone"
+  },
+  "Save the text, have your VoIP server speak it, and store the audio here": {
+   "where": "settings/phone"
+  },
+  "Save & generate on server": {
+   "where": "settings/phone"
+  },
+  "Generate + upload this clip's audio (run from the repo root):<br><1/>": {
+   "where": "settings/phone"
+  },
+  "Each line plays its own recorded greeting if it has one, otherwise the default greeting above. To record a line's own greeting, pick up that line's phone and dial {0}-{1}-{2}.": {
+   "where": "settings/phone"
+  },
+  "The default is built in (\"Leave a message after the beep\") until you generate your own wording with text-to-speech above. To record a line's own greeting: pick up that line's phone, dial {0}-{1}-{2}, speak after the beep, and hang up (or pause ~{3}s) to save — it replaces the previous one. After the configured rings, the line auto-answers, plays the greeting then a beep, then records the caller — capped at the length above or ~{4}s of silence, whichever comes first. Picking up the handset at any point takes the call live instead.": {
+   "where": "settings/phone"
+  },
+  "Spoken audio": {
+   "where": "settings/phone"
+  },
+  "Makes every spoken clip on this board in your VoIP server's voice: the operator message, the record prompt, the greeting, and in English the Jenny message and the spoken digits. Only clips whose voice or text changed are made again.": {
+   "where": "settings/phone"
+  },
+  "Update spoken audio": {
+   "where": "settings/phone"
+  },
+  "Speaker (earpiece) volume": {
+   "where": "settings/phone"
+  },
+  "Level {0} ({1} dB)": {
+   "where": "settings/phone"
+  },
+  "Clean up to level {0} on this board (green); above it the tone may distort.": {
+   "where": "settings/phone"
+  },
+  "Drag during a call to hear the change, then press Save. {0} is the default.": {
+   "where": "settings/phone"
+  },
+  "Each step is {0} dB, and {1} is {2} dB. Set too high, the phone line's input distorts, which sounds like a harsh dial tone.": {
+   "where": "settings/phone"
+  },
+  "Dial tone region": {
+   "where": "settings/phone"
+  },
+  "Follow my UI language": {
+   "where": "settings/phone"
+  },
+  "Or pick a region (greyed while following; choosing one stops following)": {
+   "where": "settings/phone"
+  },
+  "North America (US / Canada)": {
+   "where": "settings/phone"
+  },
+  "Italy": {
+   "where": "settings/phone"
+  },
+  "Germany": {
+   "where": "settings/phone"
+  },
+  "France": {
+   "where": "settings/phone"
+  },
+  "Japan": {
+   "where": "settings/phone"
+  },
+  "China": {
+   "where": "settings/phone"
+  },
+  "Spain": {
+   "where": "settings/phone"
+  },
+  "United Kingdom": {
+   "where": "settings/phone"
+  },
+  "Australia / New Zealand": {
+   "where": "settings/phone"
+  },
+  "India": {
+   "where": "settings/phone"
+  },
+  "Generic European (ITU-T)": {
+   "where": "settings/phone"
+  },
+  "Dial tone, ringback and busy differ by country — frequencies and cadence both. This is independent of the interface language, so Canadian French gets North American tones with a French UI. Takes effect on the next dial tone, no reboot.": {
+   "where": "settings/phone"
+  },
+  "What each language maps to": {
+   "where": "settings/phone"
+  },
+  "Region": {
+   "where": "settings/phone"
+  },
+  "it": {
+   "where": "settings/phone"
+  },
+  "de": {
+   "where": "settings/phone"
+  },
+  "ja": {
+   "where": "settings/phone"
+  },
+  "zh": {
+   "where": "settings/phone"
+  },
+  "fr": {
+   "where": "settings/phone"
+  },
+  "es": {
+   "where": "settings/phone"
+  },
+  "Used only while <1>Follow my UI language</1> is ticked. Anything not listed — English especially, which could mean the US, the UK, Australia or India — falls back to North America, so untick the box and pick a region if that's not what you want.": {
+   "where": "settings/phone"
+  },
+  "The tones, and a preview": {
+   "where": "settings/phone"
+  },
+  "Tone": {
+   "where": "settings/phone"
+  },
+  "When you hear it": {
+   "where": "settings/phone"
+  },
+  "Sound": {
+   "where": "settings/phone"
+  },
+  "Dial tone": {
+   "where": "settings/phone"
+  },
+  "Handset lifted: ready for a number": {
+   "where": "settings/phone"
+  },
+  "▶ Play": {
+   "where": "settings/phone"
+  },
+  "Second dial tone": {
+   "where": "settings/phone"
+  },
+  "After {0}, for a call through the paired mobile phone": {
+   "where": "settings/phone"
+  },
+  "Ringback": {
+   "where": "settings/phone"
+  },
+  "The phone you called is ringing": {
+   "where": "settings/phone"
+  },
+  "Busy": {
+   "where": "settings/phone"
+  },
+  "The phone you called is in use": {
+   "where": "settings/phone"
+  },
+  "Reorder (fast busy)": {
+   "where": "settings/phone"
+  },
+  "The call can't go through: hang up and try again": {
+   "where": "settings/phone"
+  },
+  "Wrong number tone": {
+   "where": "settings/phone"
+  },
+  "Before the \"number you dialed\" message (North America only)": {
+   "where": "settings/phone"
+  },
+  "{0}, {1}, {2} Hz, one after another": {
+   "where": "settings/phone"
+  },
+  "Confirmation": {
+   "where": "settings/phone"
+  },
+  "A dialed setting was accepted": {
+   "where": "settings/phone"
+  },
+  "{0} + {1} Hz, three short beeps": {
+   "where": "settings/phone"
+  },
+  "Record beep": {
+   "where": "settings/phone"
+  },
+  "Start speaking: a message is being recorded": {
+   "where": "settings/phone"
+  },
+  "{0} Hz, {1} s": {
+   "where": "settings/phone"
+  },
+  "Off-hook alert": {
+   "where": "settings/phone"
+  },
+  "The handset was left off the hook (much louder on the phone)": {
+   "where": "settings/phone"
+  },
+  "{0} + {1} + {2} + {3} Hz, {4} s on, {5} s off": {
+   "where": "settings/phone"
+  },
+  "Power warning": {
+   "where": "settings/phone"
+  },
+  "First pickup after a power problem": {
+   "where": "settings/phone"
+  },
+  "{0} Hz sliding down to {1} Hz, twice": {
+   "where": "settings/phone"
+  },
+  "The bell rings: <1/>. The preview plays through this computer or phone, not the telephone, and follows the region picked above before you save it.": {
+   "where": "settings/phone"
+  },
+  "on, after {0} s": {
+   "where": "settings/phone"
+  },
+  "Seconds on dial tone before the alert": {
+   "where": "settings/phone"
+  },
+  "Plays the standard \"receiver off-hook\" alert if dial tone sits untouched too long.": {
+   "where": "settings/phone"
+  },
+  "A handset left off the hook sits on dial tone forever, and the line is unreachable the whole time (callers get busy) with nothing to draw attention to it. This plays the loud, warbling \"receiver off-hook\" alert real phone switches use ({0}+{1}+{2}+{3} Hz, {4} ms on/off, per Telcordia GR-{5}-CORE) once dial tone has gone untouched this long. Hanging up stops it. The clock restarts on every return to dial tone, so only a genuinely forgotten handset ever reaches it. Takes effect on the next dial tone — no reboot.": {
+   "where": "settings/phone"
+  },
+  "Intercom": {
+   "where": "settings/phone"
+  },
+  "Ring the other line when I pick up and don't dial": {
+   "where": "settings/phone"
+  },
+  "Seconds to wait on dial tone first": {
+   "where": "settings/phone"
+  },
+  "Pick up and wait: the other phone rings with a short double ring. Dial a number first and it's a normal call.": {
+   "where": "settings/phone"
+  },
+  "After the wait, the other line rings two short bursts, a pause, and repeats (a distinctive ring, so it's recognisably the other room and not an outside call). If the other handset is already up and idle, the two lines are connected straight away. If it's busy you hear busy. Nothing to switch off or on in the moment: dialling any digit before the wait ends gives the usual dial plan. Applies from the next dial tone.": {
+   "where": "settings/phone"
+  },
+  "No Wi-Fi tone": {
+   "where": "settings/phone"
+  },
+  "Busy tone instead of dial tone while the board isn't on Wi-Fi": {
+   "where": "settings/phone"
+  },
+  "Tells you at a glance that calls between boards and VoIP won't work. Dialling still works (dial {0} to reach Wi-Fi setup). Off by default, since a board works without Wi-Fi.": {
+   "where": "settings/phone"
+  },
+  "Pause that ends a number": {
+   "where": "settings/phone"
+  },
+  "Seconds": {
+   "where": "settings/phone"
+  },
+  "How long the phone waits for more digits when a shorter number is already complete ({0}, when {1} also exists). {2} seconds by default.": {
+   "where": "settings/phone"
+  },
+  "Too short, and a slow rotary dialler pausing mid-number gets the shorter one. On a touch-tone phone, # after the number skips the wait.": {
+   "where": "settings/phone"
+  },
+  "Digit readback": {
+   "where": "settings/phone"
+  },
+  "Off": {
+   "where": "settings/phone"
+  },
+  "Turn off": {
+   "where": "settings/phone"
+  },
+  "Speaks each digit back as you dial it: for children, or for dialling without looking.": {
+   "where": "settings/phone"
+  },
+  "Echo cancellation": {
+   "where": "settings/phone"
+  },
+  "ENABLED": {
+   "where": "settings/phone"
+  },
+  "Enable": {
+   "where": "settings/phone"
+  },
+  "Disable": {
+   "where": "settings/phone"
+  },
+  "Line {0} delay": {
+   "where": "settings/phone"
+  },
+  "{0} ms": {
+   "where": "settings/phone"
+  },
+  "Measure line {0}": {
+   "where": "settings/phone"
+  },
+  "Before you click Measure: pick up the handset (off-hook) and make sure the line is not in a call. With the phone hung up the test can't hear the earpiece.": {
+   "where": "settings/phone"
+  },
+  "Measure the echo below before you press Enable. Enable is kept after a restart.": {
+   "where": "settings/phone"
+  },
+  "An uncalibrated or wrongly-delayed canceller can make echo worse, not better. To calibrate: pick up the handset (off-hook), make sure it's not in a call, then click Measure — it plays a short burst out the earpiece and listens on the same line's own mic to find its local echo delay, the number the canceller needs to align against. Each of the {0} measurements first listens to the background for {1} s and only counts if it stayed steady, so keep the room quiet and the handset still: about {2} seconds in all. Applying saves it and takes effect immediately, no reboot.": {
+   "where": "settings/phone"
+  },
+  "Voice effects (experimental)": {
+   "where": "settings/phone"
+  },
+  "Enable audio effects during calls (experimental, off by default)": {
+   "where": "settings/phone"
+  },
+  "During a call, press or dial {0} for a chipmunk voice, {1} robot, {2} Dalek or {3} tremolo, and {4} to go back to normal. Both phones hear it.": {
+   "where": "settings/phone"
+  },
+  "Works on any call: between this board's two phones, or over Wi-Fi to another board or a phone line. The board where the key is pressed changes both voices, so the far end needs nothing special. The key's tone also reaches the other phone as a short beep. On a VoIP call to an automated phone menu, turn this off so menu choices don't change your voice. Also applies to dialling {0} (chipmunk) and {1} (Dalek). Each effect's key can be changed: <1>change</1> next to it, or on the Dial codes tab.": {
+   "where": "settings/phone"
+  },
+  "Chipmunk": {
+   "where": "settings/phone"
+  },
+  "key": {
+   "where": "settings/phone"
+  },
+  "change": {
+   "where": "settings/phone"
+  },
+  "Pitch ({0}% is your own voice, below it deeper)": {
+   "where": "settings/phone"
+  },
+  "Robot": {
+   "where": "settings/phone"
+  },
+  "Amount (the rest is your own voice)": {
+   "where": "settings/phone"
+  },
+  "Buzz pitch": {
+   "where": "settings/phone"
+  },
+  "{0} Hz": {
+   "where": "settings/phone"
+  },
+  "Dalek": {
+   "where": "settings/phone"
+  },
+  "Buzz speed": {
+   "where": "settings/phone"
+  },
+  "Tremolo": {
+   "where": "settings/phone"
+  },
+  "Speed": {
+   "where": "settings/phone"
+  },
+  "Depth": {
+   "where": "settings/phone"
+  },
+  "Back to your own voice: key": {
+   "where": "settings/phone"
+  },
+  "Defaults": {
+   "where": "settings/phone"
+  },
+  "Drag during a call to hear it change (not saved yet), then click Save. Defaults puts the sliders back, not the keys. On a VoIP call, the settings of the board where the key was pressed are the ones heard.": {
+   "where": "settings/phone"
+  },
+  "This browser could not play that clip (": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "{0}–{1} digits, * or #. Clear the box to put the original code back.": {
+   "where": "settings/dialcodes"
+  },
+  "convert failed": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "this browser can't read that audio file. Try an MP3 or WAV": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "too long:": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "seconds, and {0} is the most": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  ": converted to WAV (": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "s own format": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "Saved as": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "Not saved": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "plays it, saved as": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "Remove dial code": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "Not available:": {
+   "where": "settings/dialcodes",
+   "js": true
+  },
+  "Everything the phone answers to. ▶ plays a clip here; <1>edit</1> changes a code, its description or its audio. A code is kept even if its file is missing or can't be read. Removed codes that came with the board come back after a factory reset.": {
+   "where": "settings/dialcodes"
+  },
+  "Code": {
+   "where": "settings/dialcodes"
+  },
+  "What it does": {
+   "where": "settings/dialcodes"
+  },
+  "Audio": {
+   "where": "settings/dialcodes"
+  },
+  "Audio clips ({0})": {
+   "where": "settings/dialcodes"
+  },
+  "{0} s, {1} KB": {
+   "where": "settings/dialcodes"
+  },
+  "Part of the firmware: uses no storage space": {
+   "where": "settings/dialcodes"
+  },
+  "built in": {
+   "where": "settings/dialcodes"
+  },
+  "edit": {
+   "where": "settings/dialcodes"
+  },
+  "New code ({0}-{1} digits, * or #; spaces and dashes are ignored)": {
+   "where": "settings/dialcodes"
+  },
+  "New code": {
+   "where": "settings/dialcodes"
+  },
+  "Description": {
+   "where": "settings/dialcodes"
+  },
+  "Any audio file (MP3, OGG, WAV, a video's sound), up to {0} minutes {1} seconds: this browser converts it before uploading": {
+   "where": "settings/dialcodes"
+  },
+  "Add": {
+   "where": "settings/dialcodes"
+  },
+  "Clips use <1>{0} B</1> of internal flash ({1} MB free) and <2>{2} B</2> of the microSD card ({3} GB free). Built-in clips are part of the firmware and use none. New uploads take {4} kB a second (half a minute: {5} kB). An old MP3 can fail to play when the board is short of memory: <3>edit</3> → <4>Convert file</4> fixes it.": {
+   "where": "settings/dialcodes"
+  },
+  "Built-in": {
+   "where": "settings/dialcodes"
+  },
+  "During any call (two phones on this board, or over Wi-Fi)": {
+   "where": "settings/dialcodes"
+  },
+  "Back to your normal voice": {
+   "where": "settings/dialcodes"
+  },
+  "Plays": {
+   "where": "settings/dialcodes"
+  },
+  "A .wav or .mp3 file on the board": {
+   "where": "settings/dialcodes"
+  },
+  "Or upload a new file": {
+   "where": "settings/dialcodes"
+  },
+  "Any audio file (even a video's sound): up to {0} minutes {1} seconds. This browser converts it to the board's own format ({2} kHz mono WAV) first; your original stays on your computer. It's saved under the name in the Plays box, as a .wav, not under your file's own name.": {
+   "where": "settings/dialcodes"
+  },
+  "Internal flash (stays with the board)": {
+   "where": "settings/dialcodes"
+  },
+  "microSD card": {
+   "where": "settings/dialcodes"
+  },
+  "Convert the file on the board to its own format ({0} kHz mono mu-law WAV), in this browser": {
+   "where": "settings/dialcodes"
+  },
+  "Convert file": {
+   "where": "settings/dialcodes"
+  },
+  "Remove code": {
+   "where": "settings/dialcodes"
+  },
+  "Operator help": {
+   "where": "settings/dialcodes"
+  },
+  "Or upload audio directly below (converted automatically to {0}kHz mono) — either way replaces what plays.": {
+   "where": "settings/dialcodes"
+  },
+  "Replacement audio (any audio file)": {
+   "where": "settings/dialcodes"
+  },
+  "Upload": {
+   "where": "settings/dialcodes"
+  },
+  "Wrong number": {
+   "where": "settings/dialcodes"
+  },
+  "Dial a number that doesn't exist and the phone plays three rising tones, then this message, then fast busy until you hang up.": {
+   "where": "settings/dialcodes"
+  },
+  "Type <1/> to say this board's name.": {
+   "where": "settings/dialcodes"
+  },
+  "Record message": {
+   "where": "settings/dialcodes"
+  },
+  "Dial {0} to record a message; saved as an {1} kHz mono WAV.": {
+   "where": "settings/dialcodes"
+  },
+  "If the prompt below is generated, it plays first, then a beep, then recording starts. Speak, then hang up (or pause ~{0} s / hit the max length below, at which point recording just stops silently — no warning beeps). Mention the time limit in the prompt text below if callers should know it up front. The message is saved in <1>Recordings</1> / <2>Settings → Storage</2>.": {
+   "where": "settings/dialcodes"
+  },
+  "Max recording length (seconds)": {
+   "where": "settings/dialcodes"
+  },
+  "J10 outputs": {
+   "where": "settings/dialcodes"
+  },
+  "Update automatically": {
+   "where": "settings/dialcodes"
+  },
+  "Switch each spare pin on ({0} V) or off ({1} V) by hand, to test a relay or whatever else is wired to it. A pin stays as you set it until you switch it again or a dial code below changes it. A restart sets them all off.": {
+   "where": "settings/dialcodes"
+  },
+  "off": {
+   "where": "settings/dialcodes"
+  },
+  "Pin outputs": {
+   "where": "settings/dialcodes"
+  },
+  "This board has four spare pins, <1>P4–P7</1> on header J10 (pins {0}–{1}; pin {2} is {3} V, pin {4} ground). Dial a code and one of them goes high for a few seconds (or toggles): switch a relay or a MOSFET, sound a buzzer, flash a light. The output is <2>{5} V</2> and only a few mA, so drive a solenoid or a lock through a relay or a MOSFET, not straight from the pin.": {
+   "where": "settings/dialcodes"
+  },
+  "{0} V will often switch a {1} V relay <1>module</1> (one with its own transistor or optocoupler), but check yours: a bare relay coil needs a transistor, and some modules switch on a <2>low</2> input, so a \"high\" pin would turn those off. The pins are low from power-up, but float for a moment while the board starts, so if the input must stay off, add a {2} kΩ resistor from it to ground.": {
+   "where": "settings/dialcodes"
+  },
+  "Active.": {
+   "where": "settings/dialcodes"
+  },
+  "Dial code ({0}–{1} digits, * or #; spaces and dashes are ignored)": {
+   "where": "settings/dialcodes"
+  },
+  "Pin": {
+   "where": "settings/dialcodes"
+  },
+  "Seconds high ({0} = toggle each time)": {
+   "where": "settings/dialcodes"
+  },
+  "Note": {
+   "where": "settings/dialcodes"
+  },
+  "e.g. front door": {
+   "where": "settings/dialcodes"
+  },
+  "Add or update": {
+   "where": "settings/dialcodes"
+  },
+  "Timer": {
+   "where": "settings/clock"
+  },
+  "Dial the timer code, then {0} or {1} digits for the minutes ({2} cancels). When time is up the phone rings; lift the handset to hear the message.": {
+   "where": "settings/clock"
+  },
+  "The question plays after the code. The message plays when you pick up the ringing phone, or at once if the handset is already up. It rings in the pattern set below, up to {0} times with an {1} second pause. Each line has its own timer, kept until the board restarts. Edit either text and use \"Save & generate on server\" (with a VoIP provisioner) or <1/>; until then the built-in recording plays.": {
+   "where": "settings/clock"
+  },
+  "How it rings": {
+   "where": "settings/clock"
+  },
+  "Ring for (seconds)": {
+   "where": "settings/clock"
+  },
+  "Then pause (seconds)": {
+   "where": "settings/clock"
+  },
+  "Rings each time": {
+   "where": "settings/clock"
+  },
+  "Save & ring line {0}": {
+   "where": "settings/clock"
+  },
+  "The question": {
+   "where": "settings/clock"
+  },
+  "When the timer is done": {
+   "where": "settings/clock"
+  },
+  "Time calls": {
+   "where": "settings/clock"
+  },
+  "Radio time station": {
+   "where": "settings/clock"
+  },
+  "Like the US time station WWV: a tick every second, a beep at each minute, and a voice before each beep saying the time.": {
+   "where": "settings/clock"
+  },
+  "The voice says the {0}-hour time in this board's time zone. Press any key or hang up to stop; after {1} minutes you get the off-hook tone.": {
+   "where": "settings/clock"
+  },
+  "Telephone time": {
+   "where": "settings/clock"
+  },
+  "Like the old telephone time service: a voice tells the time every {0} seconds, then a beep.": {
+   "where": "settings/clock"
+  },
+  "The same stopping rules: any key or hanging up, and the off-hook tone after {0} minutes.": {
+   "where": "settings/clock"
+  },
+  "Voice pack": {
+   "where": "settings/clock"
+  },
+  "installed": {
+   "where": "settings/clock"
+  },
+  "The clock speaks the time from the same voice pack as the weather report (about {0} MB, downloaded once from the project's GitHub). Without it you hear only the ticks and tones.": {
+   "where": "settings/clock"
+  },
+  "Alarm": {
+   "where": "settings/clock"
+  },
+  "Dial the alarm code, then the time as four digits on a {0} hour clock: {1} is {2} am, {3} is {4} pm. Dial {5} {6} instead to cancel. It rings once, at the next time that matches; lift the handset to hear the message.": {
+   "where": "settings/clock"
+  },
+  "It rings in its own pattern, set below, so it isn't mistaken for a call: three {0} second rings a second apart unless changed, repeated up to {1} times with a {2} second pause. During quiet hours it stays silent unless the box below is ticked; lifting the handset still plays the message. The time is the board's own clock, which comes from the internet through Wi-Fi and uses the time zone set on the General tab. An alarm is kept through a restart (one that came and went while the board was off for more than {3} minutes is dropped). Each line has its own. Edit either text and use \"Save & generate on server\" (with a VoIP provisioner) or <1/>; until then the built-in recording plays.": {
+   "where": "settings/clock"
+  },
+  "Override quiet hours (alarms ring anyway)": {
+   "where": "settings/clock"
+  },
+  "When the alarm rings": {
+   "where": "settings/clock"
+  },
+  "Dial it to hear the forecast for the place set here, read out like the old weather lines: right now, today and tomorrow.": {
+   "where": "settings/clock"
+  },
+  "The forecast is Open-Meteo's (open-meteo.com, free, no account), fetched every {0} to {1} hours while the report is on; the place is rounded to about {2} km when asking. The voice is a pack of recorded words and numbers (about {3} MB, English; the speaking clock, dials {4} and {5}, uses it too), downloaded from the project's GitHub; it's kept in internal storage on a {6} MB board and needs a microSD card on an {7} MB one. Change the code under Built-in codes below.": {
+   "where": "settings/clock"
+  },
+  "installed, {0} KB, internal storage": {
+   "where": "settings/clock"
+  },
+  "Download again": {
+   "where": "settings/clock"
+  },
+  "Remove": {
+   "where": "settings/clock"
+  },
+  "Weather report on": {
+   "where": "settings/clock"
+  },
+  "Place": {
+   "where": "settings/clock"
+  },
+  "Find a place": {
+   "where": "settings/clock"
+  },
+  "a city or town": {
+   "where": "settings/clock"
+  },
+  "Search": {
+   "where": "settings/clock"
+  },
+  "Temperatures": {
+   "where": "settings/clock"
+  },
+  "Fahrenheit": {
+   "where": "settings/clock"
+  },
+  "Celsius": {
+   "where": "settings/clock"
+  },
+  "Picking a place sets this: Fahrenheit in the US, Celsius in most other countries. Change it if you prefer the other.": {
+   "where": "settings/clock"
+  },
+  "It reads out:": {
+   "where": "settings/clock"
+  },
+  "Right now": {
+   "where": "settings/clock"
+  },
+  "Today (in the evening: tonight's low)": {
+   "where": "settings/clock"
+  },
+  "Tomorrow": {
+   "where": "settings/clock"
+  },
+  "What it says now": {
+   "where": "settings/clock"
+  },
+  "(no forecast yet)": {
+   "where": "settings/clock"
+  },
+  "Fetch now": {
+   "where": "settings/clock"
+  },
+  "Two lists of phrases: dial a list's code and hear its next phrase. The phone speaks them in your VoIP server's voice, or in the voice of a script on your computer (below). Press the ⓘ on a list for ideas.": {
+   "where": "settings/games"
+  },
+  "List {0}": {
+   "where": "settings/games"
+  },
+  "How to use this list": {
+   "where": "settings/games"
+  },
+  "Starts with the magic {0}-ball's twenty answers, played at random: dial, ask a question, hear the answer.": {
+   "where": "settings/games"
+  },
+  "Dial the list's code and the phone speaks its next phrase. Type one phrase per line. <1>In order</1> goes down the list and starts again; <2>Random</2> plays every phrase once before any repeats.": {
+   "where": "settings/games"
+  },
+  "Ideas: fortunes, a magic {0}-ball (ask a yes/no question, dial, hear the answer), charades, compliments, words of encouragement, jokes, “would you rather” questions, conversation starters, who does the dishes tonight, wake-up or bedtime messages, quiz questions to answer at the table.": {
+   "where": "settings/games"
+  },
+  "Dial": {
+   "where": "settings/games"
+  },
+  "no code yet": {
+   "where": "settings/games"
+  },
+  "Dial code": {
+   "where": "settings/games"
+  },
+  "Order": {
+   "where": "settings/games"
+  },
+  "In order (loops back to the start)": {
+   "where": "settings/games"
+  },
+  "Random (each phrase once before any repeats)": {
+   "where": "settings/games"
+  },
+  "Phrases, one per line": {
+   "where": "settings/games"
+  },
+  "Up to {0} phrases of {1} characters. Saving makes the audio for new and changed lines.": {
+   "where": "settings/games"
+  },
+  "Save phrases": {
+   "where": "settings/games"
+  },
+  "{0} phrases, {1} with audio.": {
+   "where": "settings/games"
+  },
+  "Make missing audio": {
+   "where": "settings/games"
+  },
+  "Start over": {
+   "where": "settings/games"
+  },
+  "Starts with three sample fortunes. Replace them with your own.": {
+   "where": "settings/games"
+  },
+  "{0} phrases, {1} with audio. Next up: phrase {2}.": {
+   "where": "settings/games"
+  },
+  "Make the audio on your computer": {
+   "where": "settings/games"
+  },
+  "No VoIP server needed: a script on a laptop turns the phrases into speech with an open voice (Kokoro, installed by the script the first time) and uploads each clip to this phone. Save the text above first, then run this from the project folder on a computer on the same network. It only makes the clips that are missing; the same command also does the spoken prompts.": {
+   "where": "settings/games"
+  },
+  "One clip only: add <1/> (a phrase) or <2/> (step {0}); the clip names are in the audio list under Settings → Storage. Works on macOS, Linux and Windows.": {
+   "where": "settings/games"
+  },
+  "Have your own VoIP server? With the <1>VoIP provisioner</1> installed with text-to-speech and set up on the VOIP tab, the audio is made by itself whenever you save, no command needed.": {
+   "where": "settings/games"
+  },
+  "Scavenger hunt <1>Beta</1>": {
+   "where": "settings/hunt"
+  },
+  "Hunt on": {
+   "where": "settings/hunt"
+  },
+  "Found so far: <1>not started</1>": {
+   "where": "settings/hunt"
+  },
+  "Its numbers answer only while it's on. Turning it on starts from the first step.": {
+   "where": "settings/hunt"
+  },
+  "Clues in order: a clue's number only works once the one before it has been heard": {
+   "where": "settings/hunt"
+  },
+  "Start over after this many hours without a new clue ({0} = never)": {
+   "where": "settings/hunt"
+  },
+  "What a wrong number says while the hunt is on": {
+   "where": "settings/hunt"
+  },
+  "Blank: the usual wrong-number message. Also plays when a clue's number is dialled before its turn.": {
+   "where": "settings/hunt"
+  },
+  "Offer a repeat: each clue ends with the sentence below, and dialling {0} within {1} seconds plays the clue again": {
+   "where": "settings/hunt"
+  },
+  "Repeat sentence": {
+   "where": "settings/hunt"
+  },
+  "Number to hear the last clue again, any time (optional)": {
+   "where": "settings/hunt"
+  },
+  "Phones in this hunt": {
+   "where": "settings/hunt"
+  },
+  "Just this one. To spread the hunt over several phones, pick another phone as a step's <1>Phone</1>, then send the hunt to it from here. Every phone needs firmware with the scavenger hunt and must be on the same network.": {
+   "where": "settings/hunt"
+  },
+  "Start over now": {
+   "where": "settings/hunt"
+  },
+  "Delete all clues": {
+   "where": "settings/hunt"
+  },
+  "How to set one up, with examples: <1>the scavenger hunt guide</1>.": {
+   "where": "settings/hunt"
+  },
+  "Steps": {
+   "where": "settings/hunt"
+  },
+  "Everything in a step happens on one phone. It starts by ringing that phone, or by someone dialling a number on it; then the phone says something. If it's a question, the phone waits for the answer in the same call: a wrong one gets the wrong-answer message and the question again, the right one gets <1>When right</1>, and the next step can start. Without a question, the step is a clue: done once spoken. The first step starts with a number, usually {0} (the operator). <2>Save all</2> saves every step at once; Move and Delete save your other edits too.": {
+   "where": "settings/hunt"
+  },
+  "Save all": {
+   "where": "settings/hunt"
+  },
+  "New step {0}": {
+   "where": "settings/hunt"
+  },
+  "This phone": {
+   "where": "settings/hunt"
+  },
+  "payphone ({0})": {
+   "where": "settings/hunt"
+  },
+  "Starts by dialling": {
+   "where": "settings/hunt"
+  },
+  "on it": {
+   "where": "settings/hunt"
+  },
+  "It says": {
+   "where": "settings/hunt"
+  },
+  "It's a question": {
+   "where": "settings/hunt"
+  },
+  "Answer": {
+   "where": "settings/hunt"
+  },
+  "A wrong answer hears the wrong-answer message, then the question again.": {
+   "where": "settings/hunt"
+  },
+  "When right": {
+   "where": "settings/hunt"
+  },
+  "Fill this in to add step {0}. Leave it empty when the hunt is complete.": {
+   "where": "settings/hunt"
+  },
+  "No VoIP server needed: a script on a laptop turns the clues into speech with an open voice (Kokoro, installed by the script the first time) and uploads each clip to this phone. Save the text above first, then run this from the project folder on a computer on the same network. It only makes the clips that are missing; the same command also does the spoken prompts.": {
+   "where": "settings/hunt"
+  },
+  "Enable Payphone": {
+   "where": "settings/payphone"
+  },
+  "<1>Experimental.</1> For a phone in a payphone: asks for a coin before a call, plays a message after each coin, keeps a coin count, and can hear the coin tones an older payphone sends. With the Coin Return board it reads the phone's coin switches and collects or returns the coins; that has been tested on one payphone so far. Turning it off keeps the settings below.": {
+   "where": "settings/payphone"
+  },
+  "(no SIP server saved yet)": {
+   "where": "settings/voip",
+   "js": true
+  },
+  "Board-to-board calls (local VoIP)": {
+   "where": "settings/voip"
+  },
+  "Analog Redial boards on the same Wi-Fi network call each other directly, with no server and no internet: dial the other line's number.": {
+   "where": "settings/voip"
+  },
+  "Each line picks a free {0}-digit number the first time the board joins your network; change it below if you like. On a VoIP server the same {1} digits are the line's default extension, dialled after the SIP prefix ({2} unless changed).<br><br>Two phones in one room are simplest on <1>one two-line board</1>, where they call each other with {3}-{4}-{5}. Phones in different rooms get <2>one board each</2>, numbered here.<br><br>A <3>VoIP server</3> (below) is different: it reaches any phone registered with it, at home or away, but you have to run one.": {
+   "where": "settings/voip"
+  },
+  "Line {0} number": {
+   "where": "settings/voip"
+  },
+  "picked by this board; other phones dial this": {
+   "where": "settings/voip"
+  },
+  "Phones found on this network": {
+   "where": "settings/voip"
+  },
+  "Look again now": {
+   "where": "settings/voip"
+  },
+  "Dial codes for a SIP server on your network": {
+   "where": "settings/voip"
+  },
+  "Each row gives a <1>dial code</1> to one <2>extension on a SIP server</2> in your own house, such as an AI voice assistant: dial the code and the board calls it directly. See <3>the AI phone guide</3>.": {
+   "where": "settings/voip"
+  },
+  "No VoIP account is needed and nothing leaves your network. Example: a server at {0} answers extension {1} with an assistant; give it the dial code {2}, and dialing {3} talks to it. The dial or keypad keeps working during the call.": {
+   "where": "settings/voip"
+  },
+  "Address: the server's IP address or name (server.local). Port: empty means {0}. Dial code: must not start with {1} or {2}. The line needs a board-to-board number above (boards pick one themselves).": {
+   "where": "settings/voip"
+  },
+  "SIP server address": {
+   "where": "settings/voip"
+  },
+  "Port": {
+   "where": "settings/voip"
+  },
+  "SIP extension": {
+   "where": "settings/voip"
+  },
+  "Assistant": {
+   "where": "settings/voip"
+  },
+  "VoIP server": {
+   "where": "settings/voip"
+  },
+  "On": {
+   "where": "settings/voip"
+  },
+  "Enable VoIP server": {
+   "where": "settings/voip"
+  },
+  "Calls through your own SIP server (Asterisk): each line becomes an extension there, reachable from any phone on that server, at home or away. Separate from board-to-board calls above, which need no server. Turning it on takes effect after a reboot; turning it off unregisters every line at once and keeps everything below.": {
+   "where": "settings/voip"
+  },
+  "VoIP server settings": {
+   "where": "settings/voip"
+  },
+  "Registration": {
+   "where": "settings/voip"
+  },
+  "SIP server": {
+   "where": "settings/voip"
+  },
+  "registered": {
+   "where": "settings/voip"
+  },
+  "Dialing mode": {
+   "where": "settings/voip"
+  },
+  "How each line's dialed numbers reach the SIP server:": {
+   "where": "settings/voip"
+  },
+  "<1>Phone codes first</1> (the default): this phone's dial tone and dial codes; a number starting with the SIP prefix (<2>{0}</2>) goes to the server without it.": {
+   "where": "settings/voip"
+  },
+  "<1>Server numbers first</1>: this phone's dial tone; every number goes to the server, sent after the pause or when you dial #. Dial the local codes prefix first for this phone's codes. Nothing to set up on the server.": {
+   "where": "settings/voip"
+  },
+  "<1>Server dial tone (DISA)</1>: lifting the handset calls the server's dial tone extension, and the server collects every digit and places the call (Asterisk <2/>; the provisioner's <3/> option sets it up). The local codes prefix works the same way.": {
+   "where": "settings/voip"
+  },
+  "Changes apply from the next time the handset is lifted.": {
+   "where": "settings/voip"
+  },
+  "Needs VoIP on and a number for this line, except phone codes first.": {
+   "where": "settings/voip"
+  },
+  "Dialing": {
+   "where": "settings/voip"
+  },
+  "Phone codes first": {
+   "where": "settings/voip"
+  },
+  "Server numbers first": {
+   "where": "settings/voip"
+  },
+  "Server dial tone (DISA)": {
+   "where": "settings/voip"
+  },
+  "Server numbers first and DISA: dial this first to use the board's own dial codes. Up to {0} of {1}-{2}, * and #. Touch-tone phones can use **; a rotary phone needs digits, and {3} works in North America, where no number starts with {4}-{5}. It must not start the way a number your server uses does: the board can't check that.": {
+   "where": "settings/voip"
+  },
+  "Local codes prefix": {
+   "where": "settings/voip"
+  },
+  "DISA only: the extension on the server that answers with dial tone. Letters, digits, - and _, up to {0}.": {
+   "where": "settings/voip"
+  },
+  "Dial tone extension": {
+   "where": "settings/voip"
+  },
+  "Last server result": {
+   "where": "settings/voip"
+  },
+  "All lines": {
+   "where": "settings/voip"
+  },
+  "Phone codes first: a number starting with this goes to the server. {0} to {1} of {2}-{3} and *; it can't share its start with one of this phone's dial codes. One digit: {4} to {5} ({6} is the operator; {7} to {8} are kept for the system).": {
+   "where": "settings/voip"
+  },
+  "SIP prefix": {
+   "where": "settings/voip"
+  },
+  "How many digits follow the SIP prefix: the call goes as soon as they're dialed ({0} + {1}). {2}: any length, sent after the pause or #.": {
+   "where": "settings/voip"
+  },
+  "Digits after the SIP prefix": {
+   "where": "settings/voip"
+  },
+  "How long after the last digit a number counts as finished: it sends a server number, and decides between a code and a longer one that starts the same way. Rotary phones need about {0} s or more.": {
+   "where": "settings/voip"
+  },
+  "Pause that ends a number (seconds)": {
+   "where": "settings/voip"
+  },
+  "When the server can't be used (line not registered; for DISA also no answer within {0} s or an error), use this phone's own dial tone and codes, no prefix needed. Off: play reorder instead (DISA).": {
+   "where": "settings/voip"
+  },
+  "Use this phone's codes when the server is unreachable": {
+   "where": "settings/voip"
+  },
+  "Fill these in whether VoIP is on or not; they're kept when it's off.": {
+   "where": "settings/voip"
+  },
+  "Automatic setup": {
+   "where": "settings/voip"
+  },
+  "If your SIP server runs the Analog Redial provisioner, enter its address and your enrollment key once, then pick a number for each line and press Register. It creates the account and fills in the manual settings below for you.": {
+   "where": "settings/voip"
+  },
+  "Where the provisioner runs: http:// for your own network, https:// for one on the internet. Find on network fills this in if the server advertises itself.": {
+   "where": "settings/voip"
+  },
+  "Provisioner address": {
+   "where": "settings/voip"
+  },
+  "http://pbx.local:{0}": {
+   "where": "settings/voip"
+  },
+  "The key the server's administrator gave you, in the form name.secret. It's never sent over the network and can't be read back from this page.": {
+   "where": "settings/voip"
+  },
+  "Enrollment key": {
+   "where": "settings/voip"
+  },
+  "saved — leave blank to keep": {
+   "where": "settings/voip"
+  },
+  "Find on network": {
+   "where": "settings/voip"
+  },
+  "Not tested yet. Press Save to check the connection.": {
+   "where": "settings/voip"
+  },
+  "Numbers you can register: <1>{0} to {1}</1>. Other phones on the server dial a line's number directly; another Analog Redial board dials its SIP prefix first (here <2>{2}</2>: {3} + {4}).": {
+   "where": "settings/voip"
+  },
+  "This line's phone number on your SIP server, digits only. Other phones on the server dial it as-is; another Analog Redial board dials its SIP prefix first ({0} unless changed: {1}), so use {2} digits.": {
+   "where": "settings/voip"
+  },
+  "Now {0} (registered)": {
+   "where": "settings/voip"
+  },
+  "Who or what this line is, e.g. Max or Kitchen. Your household and circles see it next to the number, and it's the caller ID when this line calls another board. Separate from the board's own name.": {
+   "where": "settings/voip"
+  },
+  "Line {0} name": {
+   "where": "settings/voip"
+  },
+  "e.g. Max": {
+   "where": "settings/voip"
+  },
+  "Ask the server whether this number is free": {
+   "where": "settings/voip"
+  },
+  "Check": {
+   "where": "settings/voip"
+  },
+  "Claim this number for this line and restart to connect with it": {
+   "where": "settings/voip"
+  },
+  "Register": {
+   "where": "settings/voip"
+  },
+  "Save the line's name (no restart)": {
+   "where": "settings/voip"
+  },
+  "Give this number back to the server and clear the line": {
+   "where": "settings/voip"
+  },
+  "Release": {
+   "where": "settings/voip"
+  },
+  "Register restarts the board so it connects with the new number.": {
+   "where": "settings/voip"
+  },
+  "Circles": {
+   "where": "settings/voip"
+  },
+  "On a server with circles, this board can call its household (boards set up with the same enrollment key) and the people in its circles, and nobody else. To add a friend: make a circle, press <1>Invite</1> and send them the code; they type it under <2>Join</2> on their own board. A code works once, for {0} days. Dial a member with {1} first.": {
+   "where": "settings/voip"
+  },
+  "The others see each line by its name (set next to its number above), and in each circle you can choose whether they see this board at all.": {
+   "where": "settings/voip"
+  },
+  "A name the members will see, e.g. Family or Phone club": {
+   "where": "settings/voip"
+  },
+  "New circle": {
+   "where": "settings/voip"
+  },
+  "e.g. Family": {
+   "where": "settings/voip"
+  },
+  "Create": {
+   "where": "settings/voip"
+  },
+  "The code someone in a circle sent you": {
+   "where": "settings/voip"
+  },
+  "ABCD-{0}": {
+   "where": "settings/voip"
+  },
+  "Join": {
+   "where": "settings/voip"
+  },
+  "Ask the server for the current members": {
+   "where": "settings/voip"
+  },
+  "Refresh": {
+   "where": "settings/voip"
+  },
+  "Not loaded yet: press Refresh.": {
+   "where": "settings/voip"
+  },
+  "Set it up by hand": {
+   "where": "settings/voip"
+  },
+  "Hover over a field for what goes in it. Each line's number is its extension on the SIP server and also its SIP username; the password is the one set for that extension on the server.": {
+   "where": "settings/voip"
+  },
+  "Name or IP address of your Asterisk or other SIP server, e.g. pbx.local or {0}. UDP port {1}; for another port add it, e.g. voip.example.com:{2}.": {
+   "where": "settings/voip"
+  },
+  "SIP server (name or IP)": {
+   "where": "settings/voip"
+  },
+  "Line {0} number (extension)": {
+   "where": "settings/voip"
+  },
+  "The SIP password for this extension, exactly as set on the server. Leave blank to keep the saved one.": {
+   "where": "settings/voip"
+  },
+  "Line {0} password": {
+   "where": "settings/voip"
+  },
+  "leave blank to keep": {
+   "where": "settings/voip"
+  },
+  "Download setup script": {
+   "where": "settings/voip"
+  },
+  "Download setup instructions": {
+   "where": "settings/voip"
+  },
+  "Setup steps (same wording as the downloadable copy above):": {
+   "where": "settings/voip"
+  },
+  "Come back to this page and check that line {0} (extension {1}) shows \"registered\".": {
+   "where": "settings/voip"
+  },
+  "Prefer to add the line by hand instead of the downloadable script? Pick whichever matches your server — both end up at the same config, just a different path to it.": {
+   "where": "settings/voip"
+  },
+  "Asterisk (plain — edit config files directly)": {
+   "where": "settings/voip"
+  },
+  "Pick a free extension: use \"Check a number\" below.": {
+   "where": "settings/voip"
+  },
+  "SSH into the Asterisk server.": {
+   "where": "settings/voip"
+  },
+  "Add an AOR + auth + endpoint trio to <1/> for this extension number — or just download the setup script above and read it, it's a plain bash script that writes exactly this. Using this board's own currently-saved settings, so there's nothing left to substitute — if you just changed the fields above, Save first and reload this page so this block picks up the new values. Includes a <2/> line so <3/>/<4/> shows which board this is, rather than a bare interchangeable number (the extension itself stays plain digits either way — that's the part a rotary/DTMF phone actually has to dial), and <5/>/<6/> so this still works if the board ends up at a different site than the server (see \"Setting this up remotely?\" below):": {
+   "where": "settings/voip"
+  },
+  "Add a matching <1/> / <2/> entry to a <3/> context in <4/> (create the context if it doesn't exist yet) — again, using this board's actual extension(s):": {
+   "where": "settings/voip"
+  },
+  "<1/> and <2/>.": {
+   "where": "settings/voip"
+  },
+  "Back here: same server/extension/password into the Line fields above, Save, reboot the phone, confirm \"registered\" above.": {
+   "where": "settings/voip"
+  },
+  "FreePBX (GUI)": {
+   "where": "settings/voip"
+  },
+  "FreePBX manages its own copy of <1/>/<2/> from its database and can overwrite hand edits on \"Apply Config\" — use its GUI for this instead of the Asterisk steps above, don't mix the two for the same extension. Menu names/tabs shift a little between versions; look for these fields if something's not exactly where described.": {
+   "where": "settings/voip"
+  },
+  "Applications → Extensions → + Add Extension → Add New PJSIP Extension": {
+   "where": "settings/voip"
+  },
+  "<1>User Extension</1>: the plain-digit extension number (same one you'd put in the Line fields above — \"Check a number\" below first).": {
+   "where": "settings/voip"
+  },
+  "<1>Display Name</1>: something that identifies this board, e.g. \"{name} Line {0}\" — same purpose as the <2/> line in the Asterisk path: so this extension doesn't look like an anonymous number if you're running more than one of these boards.": {
+   "where": "settings/voip"
+  },
+  "<1>Secret</1> (General tab): the line's password.": {
+   "where": "settings/voip"
+  },
+  "If this board is at a different site than the FreePBX server: on the extension's <1>Advanced</1> tab, look for a NAT-related setting (varies by version — \"NAT Mode\", sometimes just implied by <2/>/<3/> already being on by default) and confirm it's enabled. Same reasoning as the Asterisk path's note on this — see \"Setting this up remotely?\" below.": {
+   "where": "settings/voip"
+  },
+  "Repeat for line {0} if this is a {1}-line board.": {
+   "where": "settings/voip"
+  },
+  "Click <1>Submit</1>, then the orange <2>Apply Config</2> bar at the top.": {
+   "where": "settings/voip"
+  },
+  "Setting this up remotely (board and server on different networks)?": {
+   "where": "settings/voip"
+  },
+  "Both sides need their firewall/router configured, or registration and/or audio will fail even though everything above is correct:": {
+   "where": "settings/voip"
+  },
+  "<1>This board's side:</1> forward UDP <2/> (SIP) and UDP <3/> (RTP — line {0} uses {1}, line {2} uses {3}) from your router's WAN interface to this board's LAN IP.": {
+   "where": "settings/voip"
+  },
+  "<1>The server's side</1> (only if the Asterisk/FreePBX box is <2>also</2> behind a home-style router, not a cloud/VPS box with its own public IP): forward UDP <3/> plus its configured RTP range — Asterisk's default is UDP <4/> (<5/>; FreePBX: Settings → Asterisk SIP Settings → RTP tab), though many installs narrow that range down.": {
+   "where": "settings/voip"
+  },
+  "Port forwarding alone isn't quite enough, though: this board has no STUN/ICE, so it advertises its own <1>private</1> LAN IP in its SIP/SDP messages — useless to a server on another network for sending audio back. <2/>/<3/> (Asterisk) or the equivalent NAT setting (FreePBX) tells the server to ignore that and learn this board's real address from where its packets actually arrive from instead — already included in the setup script and the copy-paste blocks above, just something to also set if configuring by GUI. This is the standard way any NAT'd device without STUN registers with a remote PBX, and works fine through an ordinary home router; a particularly strict \"symmetric NAT\" or carrier-grade NAT on either end can still defeat it, in which case a VPN (e.g. WireGuard/Tailscale) between the two sites is the more reliable fix.": {
+   "where": "settings/voip"
+  },
+  "Also worth knowing: this project's SIP/RTP has no TLS/SRTP, so a call placed over the open internet this way isn't encrypted end to end — fine on a trusted network, worth keeping in mind on one you don't fully trust.": {
+   "where": "settings/voip"
+  },
+  "Check a number": {
+   "where": "settings/voip"
+  },
+  "Asks the server whether a number is free before you use it.": {
+   "where": "settings/voip"
+  },
+  "Number to check": {
+   "where": "settings/voip"
+  },
+  "Check availability": {
+   "where": "settings/voip"
+  },
+  "Checks <1/>, the server in the field above (no need to save it first). Only \"looks free\" can be trusted.": {
+   "where": "settings/voip"
+  },
+  "It sends a SIP OPTIONS, and only a clean {0} Not Found counts as free. Asterisk often asks an unknown number for a password ({1}) just as it would a real one, so \"in use, or not confirmable\" may not mean the number is taken. To be sure, ask the server itself: <1/>.": {
+   "where": "settings/voip"
+  },
+  "not responding": {
+   "where": "settings/bluetooth"
+  },
+  "asleep (radio off)": {
+   "where": "settings/bluetooth",
+   "js": true
+  },
+  "not connected": {
+   "where": "settings/bluetooth"
+  },
+  "Start pairing": {
+   "where": "settings/bluetooth"
+  },
+  "Pairing... check your phone/laptop": {
+   "where": "settings/bluetooth",
+   "js": true
+  },
+  "Enable Bluetooth": {
+   "where": "settings/bluetooth"
+  },
+  "Off puts the module in its idle mode: its radio stops, no phone can connect or ring this phone, and it draws about {0} mA instead of {1}-{2} mA.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Save up to about {0} kWh a year:</1> Bluetooth can sleep after some hours with no phone connected (now: on, after {1} h with no phone, in <2>Hardware → Low-power idle mode</2>).": {
+   "where": "settings/bluetooth"
+  },
+  "Pros and cons": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Pro:</1> a module searching for a phone that isn't there draws about {0} mA around the clock; asleep it draws about {1} mA.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Pro:</1> nothing to do to wake it: lift any handset (or a VoIP call comes in, or press Start pairing). Pairings are kept, so no re-pairing.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Con:</1> while it sleeps your phone can't reconnect when it comes back in range, so its calls don't ring this phone until someone lifts a handset.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Con:</1> after a wake it takes several seconds, plus however long the phone takes to reconnect, before {0} dials out.": {
+   "where": "settings/bluetooth"
+  },
+  "A connected phone keeps it awake, so a phone that stays in range is never affected.": {
+   "where": "settings/bluetooth"
+  },
+  "Companion board": {
+   "where": "settings/bluetooth"
+  },
+  "responding": {
+   "where": "settings/bluetooth"
+  },
+  "This module's Bluetooth address": {
+   "where": "settings/bluetooth"
+  },
+  "Name to pick when pairing": {
+   "where": "settings/bluetooth"
+  },
+  "Paired phone/laptop": {
+   "where": "settings/bluetooth"
+  },
+  "connected": {
+   "where": "settings/bluetooth"
+  },
+  "Puts the companion board into pairing mode — on your phone/laptop, look for it in the Bluetooth device list the same way you'd pair any headset.": {
+   "where": "settings/bluetooth"
+  },
+  "Module": {
+   "where": "settings/bluetooth"
+  },
+  "<1>BT401</1> module (DFRobot DFR0781). Can ring this phone, answer, hang up, show caller ID and dial out. No setup step needed.": {
+   "where": "settings/bluetooth"
+  },
+  "What Bluetooth can do": {
+   "where": "settings/bluetooth"
+  },
+  "Pair a cell phone or laptop and the rotary phone on line {0} acts as its handset, like a Bluetooth headset.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Incoming calls ring the phone.</1> Lift the handset to answer, hang up to end the call.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Caller ID</1> shows in the activity log when the phone sends it.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Dial out</1> through the paired phone: dial {0} and then the number. Dial codes work as usual.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Calls placed on the paired phone</1> can be moved to this handset.": {
+   "where": "settings/bluetooth"
+  },
+  "Enable Home Assistant": {
+   "where": "settings/home"
+  },
+  "Tells Home Assistant about pickups, hang-ups, dial codes and rings, over MQTT and/or a webhook, and lets it ring a phone. Turning it off stops both; everything below is kept.": {
+   "where": "settings/home"
+  },
+  "MQTT (Home Assistant)": {
+   "where": "settings/home"
+  },
+  "Broker": {
+   "where": "settings/home"
+  },
+  "homeassistant.local or {0}": {
+   "where": "settings/home"
+  },
+  "User": {
+   "where": "settings/home"
+  },
+  "Ring buttons stay silent during quiet hours": {
+   "where": "settings/home"
+  },
+  "Makes the board show up in Home Assistant by itself, with a sensor and a Ring button per line, an event for each dial code, and a button for each pin output. Untick to turn it off and free the memory.": {
+   "where": "settings/home"
+  },
+  "Needs an MQTT broker (Home Assistant's Mosquitto add-on). Plain mqtt:// only, port {0} unless you add :port. Anyone who can publish to the broker can ring the phone and fire your pin outputs, so give the broker a password. Experimental: see docs/home-assistant.md.": {
+   "where": "settings/home"
+  },
+  "Webhook (Home Assistant)": {
+   "where": "settings/home"
+  },
+  "URL": {
+   "where": "settings/home"
+  },
+  "http://homeassistant.local:{0}/api/webhook/redial": {
+   "where": "settings/home"
+  },
+  "Send test event": {
+   "where": "settings/home"
+  },
+  "Each pickup, hang-up, dial code, incoming ring and saved recording is POSTed here as JSON. Leave empty to turn it off.": {
+   "where": "settings/home"
+  },
+  "Plain http:// only. Body: {\"board\",\"event\",\"line\",\"detail\",\"time\"}; events are offhook, onhook, dial, wrong_number, ring, answering_machine, recording and test. Experimental: see docs/home-assistant.md.": {
+   "where": "settings/home"
+  },
+  "Home Assistant codes": {
+   "where": "settings/home"
+  },
+  "e.g. porch light": {
+   "where": "settings/home"
+  },
+  "Other home automation systems": {
+   "where": "settings/home"
+  },
+  "Nothing here needs Home Assistant itself. The board speaks two plain protocols, and anything that understands them works.": {
+   "where": "settings/home"
+  },
+  "<1>Webhook:</1> a plain HTTP POST with a small JSON body, to any <2/> address that accepts one: Node-RED, n8n, openHAB, Domoticz, Hubitat, or a script of your own.": {
+   "where": "settings/home"
+  },
+  "<1>MQTT:</1> plain MQTT on port {0} to any broker (Mosquitto, for example). Any client that can subscribe works: Node-RED, openHAB, ioBroker, Domoticz, Homey. Topics are <2/>, listed in the project's <3/>.": {
+   "where": "settings/home"
+  },
+  "<1>Auto-discovery</1> is the one Home Assistant-specific part: the board announces its entities under <2/>. A few other systems read that same format; the rest can ignore it and use the topics directly.": {
+   "where": "settings/home"
+  },
+  "Only tested against a Mosquitto broker, not against any other system. Both links are plain, unencrypted HTTP and MQTT, so a service that needs HTTPS (a cloud webhook) can't be called directly; put a local relay such as Node-RED in between.": {
+   "where": "settings/home"
+  },
+  "OSC": {
+   "where": "settings/osc"
+  },
+  "Enable OSC": {
+   "where": "settings/osc"
+  },
+  "Open Sound Control, for show and music software such as TouchDesigner, Max, QLab or a lighting desk: the board sends pickups, hang-ups, dial codes and rings as OSC messages over the network and, if you allow it, takes a few commands back. Off, it uses no memory. Turning it off keeps the settings below.": {
+   "where": "settings/osc"
+  },
+  "Where to send": {
+   "where": "settings/osc"
+  },
+  "Now": {
+   "where": "settings/osc"
+  },
+  "Computer (IP address or name)": {
+   "where": "settings/osc"
+  },
+  "Its OSC port": {
+   "where": "settings/osc"
+  },
+  "Accept commands from that computer (ring a phone, run a pin code)": {
+   "where": "settings/osc"
+  },
+  "This board's port for commands": {
+   "where": "settings/osc"
+  },
+  "Send a test message": {
+   "where": "settings/osc"
+  },
+  "Sent": {
+   "where": "settings/osc"
+  },
+  "Received": {
+   "where": "settings/osc"
+  },
+  "Messages": {
+   "where": "settings/osc"
+  },
+  "Lines are numbered as on this page (line1, line2).": {
+   "where": "settings/osc"
+  },
+  "<1/> {0} when the handset is lifted, {1} when it's hung up": {
+   "where": "settings/osc"
+  },
+  "<1/>, <2/>, <3/> (the code dialed), <4/>, <5/>, <6/>, <7/>, <8/>, <9/>, <10/>: one text argument with the detail": {
+   "where": "settings/osc"
+  },
+  "<1/>: the test button above": {
+   "where": "settings/osc"
+  },
+  "<1>Accepted</1> (with Accept commands ticked, from that computer only)": {
+   "where": "settings/osc"
+  },
+  "<1/> <2>seconds</2>: ring the bell ({0} to {1}; only when the line is free, and not in quiet hours)": {
+   "where": "settings/osc"
+  },
+  "<1/> <2>clip name</2>: ring, and play the clip to whoever answers": {
+   "where": "settings/osc"
+  },
+  "<1/><2>code</2>: run a pin action from Dial codes": {
+   "where": "settings/osc"
+  },
+  "<1/>: answers <2/> with the board's name": {
+   "where": "settings/osc"
+  },
+  "(this is a development build)": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "Updated to": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "The board came back on": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "(it rolled back, or the same version was installed).": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "The board did not come back within {0} minutes. Check it.": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "Could not switch the board to the stable channel.": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "and restart the board? It goes back to this version by itself if the new one fails to start.": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "Install the stable release": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "in place of": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "and restart? The board also switches to the stable channel, so it stays there. Settings are kept.": {
+   "where": "settings/hardware",
+   "js": true
+  },
+  "Hardware": {
+   "where": "settings/hardware"
+  },
+  "Type": {
+   "where": "settings/hardware"
+  },
+  "Codec (detected)": {
+   "where": "settings/hardware"
+  },
+  "Serial (chip MAC)": {
+   "where": "settings/hardware"
+  },
+  "Firmware": {
+   "where": "settings/hardware"
+  },
+  "Flash (total)": {
+   "where": "settings/hardware"
+  },
+  "{0} MB": {
+   "where": "settings/hardware"
+  },
+  "RAM used / free": {
+   "where": "settings/hardware"
+  },
+  "{0} kB / {1} kB": {
+   "where": "settings/hardware"
+  },
+  "microSD": {
+   "where": "settings/hardware"
+  },
+  "present, {0} GB": {
+   "where": "settings/hardware"
+  },
+  "Storage used / free": {
+   "where": "settings/hardware"
+  },
+  "Type and Serial are fixed per board; Storage is whichever backend is primary.": {
+   "where": "settings/hardware"
+  },
+  "Type is fixed at build time (<1/>) since GPIO routing is per-PCB; the detected codec is probed live on the I2C bus and warns in the log if it disagrees. Serial is the factory MAC — unique per chip, survives reflash. Flash is the whole chip; Storage is whichever backend is primary (the microSD card above, if present, otherwise internal flash) — see <2>Settings → Storage</2> for both listed separately. RAM is live internal heap. Uptime/WiFi are on the <3>Status</3> page.": {
+   "where": "settings/hardware"
+  },
+  "Version": {
+   "where": "settings/hardware"
+  },
+  "Built": {
+   "where": "settings/hardware"
+  },
+  "Running from": {
+   "where": "settings/hardware"
+  },
+  "Updates": {
+   "where": "settings/hardware"
+  },
+  "Check for updates": {
+   "where": "settings/hardware"
+  },
+  "Reinstall the current stable release in place of this beta or test build": {
+   "where": "settings/hardware"
+  },
+  "Firmware file (.bin, from idf.py build)": {
+   "where": "settings/hardware"
+  },
+  "Upload and reboot": {
+   "where": "settings/hardware"
+  },
+  "Or upload a firmware file by hand: no USB cable needed.": {
+   "where": "settings/hardware"
+  },
+  "Use the <1/> that <2/> makes. It goes into the spare slot, and the board restarts into it; if it doesn't start, the board returns to this version. USB flashing still works, and is how a board is flashed the first time.": {
+   "where": "settings/hardware"
+  },
+  "Revert to previous version": {
+   "where": "settings/hardware"
+  },
+  "Keep this board up to date": {
+   "where": "settings/hardware"
+  },
+  "Install new releases automatically": {
+   "where": "settings/hardware"
+  },
+  "Update channel": {
+   "where": "settings/hardware"
+  },
+  "Stable (recommended)": {
+   "where": "settings/hardware"
+  },
+  "Beta: test releases first, may have bugs": {
+   "where": "settings/hardware"
+  },
+  "Check and update at": {
+   "where": "settings/hardware"
+  },
+  "{0} am": {
+   "where": "settings/hardware"
+  },
+  "{0} pm": {
+   "where": "settings/hardware"
+  },
+  "Check GitHub now and, if a newer release is out for this board, install it and restart. This page may not answer for a minute while it checks": {
+   "where": "settings/hardware"
+  },
+  "Check and update now": {
+   "where": "settings/hardware"
+  },
+  "Installs new releases overnight, at the hour you pick.": {
+   "where": "settings/hardware"
+  },
+  "It waits while a phone is in use, checks the download, and goes back to the old version if the new one doesn't start. A development build isn't replaced: install a release once with Check for updates and nightly updates start from there. The channel applies to Check for updates too. Beta gets test releases before they become stable, to help find bugs; when the stable release comes out the board moves onto it. If a beta misbehaves, Go back to stable (above) reinstalls the stable release and switches the channel back.": {
+   "where": "settings/hardware"
+  },
+  "Board hardware": {
+   "where": "settings/hardware"
+  },
+  "Now: <1>two phone lines + microSD card</1>": {
+   "where": "settings/hardware"
+  },
+  "Phone lines": {
+   "where": "settings/hardware"
+  },
+  "Two phone lines + microSD card": {
+   "where": "settings/hardware"
+  },
+  "One phone line + microSD card": {
+   "where": "settings/hardware"
+  },
+  "Bluetooth module": {
+   "where": "settings/hardware"
+  },
+  "None": {
+   "where": "settings/hardware"
+  },
+  "Look for one at boot": {
+   "where": "settings/hardware"
+  },
+  "BM64 module fitted": {
+   "where": "settings/hardware"
+  },
+  "BT401 module fitted": {
+   "where": "settings/hardware"
+  },
+  "Save (takes effect on reboot)": {
+   "where": "settings/hardware"
+  },
+  "Save and reboot": {
+   "where": "settings/hardware"
+  },
+  "The second line's AG1171 runs from an I/O expander on this board, so the microSD card works either way. Choosing a Bluetooth module turns Bluetooth on; None turns it off. Firmware can't see what's fitted, so a wrong answer here drives real hardware as the wrong thing — please double-check before changing it": {
+   "where": "settings/hardware"
+  },
+  "Choose the Bluetooth module that's fitted; that turns Bluetooth on (its settings are on the Bluetooth tab).": {
+   "where": "settings/hardware"
+  },
+  "The companion's audio is always line {0} and its UART is always GPIO16/{1}, so it works alongside either choice above. On SMD4 its control pins share line {2}'s (GPIO18-{3}), so on a {4}-line board pull J5's four shunts, wire the module to J5, and choose \"Pin outputs\" above — line {5} stays stuffed but disconnected.": {
+   "where": "settings/hardware"
+  },
+  "Low-power idle mode": {
+   "where": "settings/hardware"
+  },
+  "on, after {0} min (balanced)": {
+   "where": "settings/hardware"
+  },
+  "Awake, idle — low-power in {0} min": {
+   "where": "settings/hardware"
+  },
+  "Audio processing": {
+   "where": "settings/hardware"
+  },
+  "paused (all phones hung up)": {
+   "where": "settings/hardware"
+  },
+  "Minutes idle before sleeping": {
+   "where": "settings/hardware"
+  },
+  "Duty-cycle preset": {
+   "where": "settings/hardware"
+  },
+  "Balanced (~{0}ms delay)": {
+   "where": "settings/hardware"
+  },
+  "Max savings (~{0}ms delay)": {
+   "where": "settings/hardware"
+  },
+  "Pause audio processing while every phone is hung up (resumes on pickup)": {
+   "where": "settings/hardware"
+  },
+  "Slow the CPU clock to {0} MHz between tasks (full speed whenever there's work to do)": {
+   "where": "settings/hardware"
+  },
+  "Bluetooth sleeps after no phone connected for": {
+   "where": "settings/hardware"
+  },
+  "never": {
+   "where": "settings/hardware"
+  },
+  "Turns the Bluetooth module's radio off (about {0} mA instead of {1}) when no phone has been connected that long. Lifting a handset, an incoming VoIP call or Start pairing turns it back on. While it sleeps your phone can't reconnect, so its calls don't ring here. Pros and cons on the <1>Bluetooth</1> tab.": {
+   "where": "settings/hardware"
+  },
+  "Saves about {0} W. The first pickup after {1} idle minutes can take up to ~{2} ms.": {
+   "where": "settings/hardware"
+  },
+  "Fully responsive for the rest of that call and for {0} minutes after. Both presets use the same idle-time trigger; only the delay/savings tradeoff while asleep changes, so it's safe to switch and compare without waiting out the idle timer again.": {
+   "where": "settings/hardware"
+  },
+  "Ring frequency": {
+   "where": "settings/hardware"
+  },
+  "Most phones ring at {0} Hz. If a phone rings weakly or not at all, run the Ring frequency test on the <1>Diagnostics</1> tab, then save the frequency where its bell is loudest. Every ring on that line uses it, right away and after a reboot.": {
+   "where": "settings/hardware"
+  },
+  "Restarts": {
+   "where": "settings/hardware"
+  },
+  "Counted in flash, so they survive unplugging. A brownout means the power supply dipped too low and the chip reset itself.": {
+   "where": "settings/hardware"
+  },
+  "Start-ups": {
+   "where": "settings/hardware"
+  },
+  "Brownouts (power dipped)": {
+   "where": "settings/hardware"
+  },
+  "Last brownout": {
+   "where": "settings/hardware"
+  },
+  "Crashes": {
+   "where": "settings/hardware"
+  },
+  "Watchdog resets": {
+   "where": "settings/hardware"
+  },
+  "Clear counts": {
+   "where": "settings/hardware"
+  },
+  "<1>Last crash or hang</1> ({0} start-up(s) ago): <2/>": {
+   "where": "settings/hardware"
+  },
+  "Reset": {
+   "where": "settings/hardware"
+  },
+  "Also reset the board name to": {
+   "where": "settings/hardware"
+  },
+  "Reset WiFi…": {
+   "where": "settings/hardware"
+  },
+  "Forgets WiFi and starts the setup network, for moving the board. Giving it away? Tick the box too, so it comes back as <1/>.": {
+   "where": "settings/hardware"
+  },
+  "Keeps the board name unless the box is ticked, plus the hardware settings (lines, microSD, Bluetooth), dial codes, prompts and audio, recordings, the setup password and the self-test history. After the reboot the board broadcasts its setup network; whoever powers it up next joins that network and enters their WiFi. Locked out of this page? Hold the <1>BOOT</1> button for {0} seconds <2>while it's already running</2> to get the setup network without forgetting anything (not during power-on, which puts the chip in USB flashing mode).": {
+   "where": "settings/hardware"
+  },
+  "Setup network: <1/>.": {
+   "where": "settings/hardware"
+  },
+  "Reset to factory settings…": {
+   "where": "settings/hardware"
+  },
+  "Erases every saved setting and restarts as a new board. Uploaded audio and recordings are <1>not</1> deleted.": {
+   "where": "settings/hardware"
+  },
+  "To hand a set-up board to someone, use Reset WiFi above instead: it keeps what you set up. For a truly clean board, delete the files under Settings → Storage first.": {
+   "where": "settings/hardware"
+  },
+  "Memory map": {
+   "where": "settings/hardware"
+  },
+  "RAM": {
+   "where": "settings/hardware"
+  },
+  "{0} kB / {1} kB used ({2}%)": {
+   "where": "settings/hardware"
+  },
+  "App code, ota_{0} (running)": {
+   "where": "settings/hardware"
+  },
+  "{0} MB / {1} MB ({2}%)": {
+   "where": "settings/hardware"
+  },
+  "App code, ota_{0}": {
+   "where": "settings/hardware"
+  },
+  "Storage (recordings/uploads)": {
+   "where": "settings/hardware"
+  },
+  "Bundled assets (built-in clips)": {
+   "where": "settings/hardware"
+  },
+  "{0} kB / {1} MB ({2}%)": {
+   "where": "settings/hardware"
+  },
+  "Settings (NVS)": {
+   "where": "settings/hardware"
+  },
+  "{0} kB / {1} kB ({2}%)": {
+   "where": "settings/hardware"
+  },
+  "Other (bootloader, partition table, OTA data, radio calibration)": {
+   "where": "settings/hardware"
+  },
+  "Unallocated": {
+   "where": "settings/hardware"
+  },
+  "{0} kB free for future use (more/bigger partitions, ...)": {
+   "where": "settings/hardware"
+  },
+  "{0} MB of the flash is allocated, so this layout needs the {1} MB chip.": {
+   "where": "settings/hardware"
+  },
+  "Choose a backup file first.": {
+   "where": "settings/storage",
+   "js": true
+  },
+  "? Files with the same names are replaced.": {
+   "where": "settings/storage",
+   "js": true
+  },
+  "Back up and restore": {
+   "where": "settings/storage"
+  },
+  "One file with everything stored on the board: clips, greetings, recordings, the voice pack and the hidden state files (the scavenger hunt's clues). Settings are kept separately and aren't touched by a reformat. Make a backup before reformatting, and restore it afterwards.": {
+   "where": "settings/storage"
+  },
+  "Download backup": {
+   "where": "settings/storage"
+  },
+  "Restore from backup": {
+   "where": "settings/storage"
+  },
+  "Reformat storage": {
+   "where": "settings/storage"
+  },
+  "Erases every stored clip, greeting and recording and starts the file system empty (settings, Wi-Fi and the VoIP keys stay; the scavenger hunt and prompt text files are kept). Takes about a minute, and every phone must be on-hook. Use it when the writes have gone slow (a card appears above when they have), after downloading a backup. Restore the backup afterwards.": {
+   "where": "settings/storage"
+  },
+  "Type FORMAT to confirm": {
+   "where": "settings/storage"
+  },
+  "Recordings, uploaded prompt/clip WAVs, anything else.": {
+   "where": "settings/storage"
+  },
+  "Upload with <1/> or <2/>. <3/> and <4/> are never auto-deleted to make room for recordings — only explicit deletes (below) remove them. Prompt/clip uploads always go to internal flash (so pulling the card mid-use can't take dial tone or the operator message with it) — only {0} recordings prefer the card. A microSD card is present and takes priority for new recordings — internal flash is never evicted to make room on the card, and stays listed below in its own section so anything saved before the card was inserted is still r": {
+   "where": "settings/storage"
+  },
+  "Product name": {
+   "where": "settings/storage"
+  },
+  "SD": {
+   "where": "settings/storage"
+  },
+  "Manufacturer": {
+   "where": "settings/storage"
+  },
+  "unknown ({0}xfe)": {
+   "where": "settings/storage"
+  },
+  "SDHC, {0} GB": {
+   "where": "settings/storage"
+  },
+  "Bus": {
+   "where": "settings/storage"
+  },
+  "{0}-bit @ {1} MHz (rated up to {2} MHz)": {
+   "where": "settings/storage"
+  },
+  "Run self-test": {
+   "where": "settings/storage"
+  },
+  "Format card": {
+   "where": "settings/storage"
+  },
+  "Card identity comes from its CID register; self-test checks read/write health and speed.": {
+   "where": "settings/storage"
+  },
+  "Product name and manufacturer come from the card's own CID register — not a marketing name, just whatever the manufacturer programmed there. Type (SDSC/SDHC/SDXC) is capacity-based per the SD Association's own tiers. Bus is always {0}-bit here (SPI mode, not native SD {1}-bit) — expect a few MB/s even on a fast card. Self-test writes, reads back, and verifies a {2}KB file, timing both directions — SD cards have no portable SMART-style health check, so a card that's failing or unusually slow tends to show up here as a mismatch or a low throughput number instead.": {
+   "where": "settings/storage"
+  },
+  "microSD ({0} files)": {
+   "where": "settings/storage"
+  },
+  "{0} MB / {1} GB used. New recordings and uploads go here.": {
+   "where": "settings/storage"
+  },
+  "Internal flash ({0} files)": {
+   "where": "settings/storage"
+  },
+  "{0} MB / {1} MB used.": {
+   "where": "settings/storage"
+  },
+  "<1>Phone phrases</1>: {0} files, {1} kB (installed by the board) <2>show the files</2>": {
+   "where": "settings/storage"
+  },
+  "Step %{0} of %{1}: ringing at %{2} Hz": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Ringing at %{0} Hz": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "That line is in use: hang up and try again.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Could not save. Try again.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Keep quiet for a moment...": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Let go of the key": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Press and hold": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Keep holding": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Working it out...": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Test stopped. Hanging up or dialing also ends it.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This phone works on the standard settings, so there is nothing to change.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "These settings should get every key working on this phone. Save them, then run the test again or dial a number to check.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "These settings help, but some keys may still fail. Save them and try, and please send the report.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "No tones were heard. Check the phone is set to tone, not pulse, and try again.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Some keys are so loud they clip, which these settings cannot fix.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "The report could not be saved: there is too little free storage.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Saved for this line.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This line is busy. Hang up, pick up again and wait for dial tone, then press Start.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "The board is short of memory right now. Try again in a moment.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "not tested": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Please paste the copied log here, or attach dtmf_report.txt.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This line is using tuned settings.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Pick up the handset on this line and wait for dial tone, then press Start.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Could not reach the board. Check the connection and try again.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Log copied. Paste it into an email or a GitHub issue.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Could not copy automatically: select everything in the box above and copy it.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Test stopped. Hanging up also ends it.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This dial fits the standard limits with room to spare, so there is nothing to change.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "These limits fit this dial. Save them, then dial a number to check.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This dial is slower than any setting allows, so some digits may still be lost. It may need cleaning and oiling. Save the limits to get as close as possible, and please send the report.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Too few digits came out as dialed to measure this dial. Run the test again, dialing each digit shown, and please send the report if it happens twice.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "not as dialed": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This line is using tuned limits: %{0}.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Report copied. Paste it into an email or a GitHub issue.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "This dial: pulses %{0} ms long, %{1} ms apart, %{2} a second. Accepted now: %{3}. Suggested: %{4}.": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "pulses of %{0} to %{1} ms, a digit ends after %{2} ms": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "no effect active": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Network & calls": {
+   "where": "settings/diag"
+  },
+  "{0} · Hardware": {
+   "where": "settings/diag"
+  },
+  "{0} · Phone features": {
+   "where": "settings/diag"
+  },
+  "{0} · Audio": {
+   "where": "settings/diag"
+  },
+  "{0} · Firmware & logs": {
+   "where": "settings/diag"
+  },
+  "Network and calls": {
+   "where": "settings/diag"
+  },
+  "The log level, the Wi-Fi link, and how the last call came through.": {
+   "where": "settings/diag"
+  },
+  "Logging": {
+   "where": "settings/diag"
+  },
+  "Current level": {
+   "where": "settings/diag"
+  },
+  "info": {
+   "where": "settings/diag"
+  },
+  "Level": {
+   "where": "settings/diag"
+  },
+  "error": {
+   "where": "settings/diag"
+  },
+  "warn": {
+   "where": "settings/diag"
+  },
+  "debug": {
+   "where": "settings/diag"
+  },
+  "verbose": {
+   "where": "settings/diag"
+  },
+  "Set level": {
+   "where": "settings/diag"
+  },
+  "Applies straight away and is kept after a restart. <1/> adds dial pulse timing, hook changes and each step of a call to the log below.": {
+   "where": "settings/diag"
+  },
+  "Network speed": {
+   "where": "settings/diag"
+  },
+  "Update the signal meter automatically": {
+   "where": "settings/diag"
+  },
+  "Pings your router five times from this board. Under about {0} ms is good; a slow or lossy result usually means a weak signal, or a Wi-Fi extender between the board and the router.": {
+   "where": "settings/diag"
+  },
+  "Signal now": {
+   "where": "settings/diag"
+  },
+  "Best / worst seen": {
+   "where": "settings/diag"
+  },
+  "Above -{0} dBm is strong, -{1} is fair, below -{2} is weak. Give it a few seconds after moving the board.": {
+   "where": "settings/diag"
+  },
+  "Result": {
+   "where": "settings/diag"
+  },
+  "not run yet": {
+   "where": "settings/diag"
+  },
+  "Run test": {
+   "where": "settings/diag"
+  },
+  "Call diagnostics": {
+   "where": "settings/diag"
+  },
+  "How the last call arrived at this board, counted from the audio packets ({0} ms each). Reload the page after a call. Only calls over the network (board to board or VoIP) are counted.": {
+   "where": "settings/diag"
+  },
+  "No network call since this board started.": {
+   "where": "settings/diag"
+  },
+  "Smooth out Wi-Fi gaps": {
+   "where": "settings/diag"
+  },
+  "Use a jitter buffer on network calls": {
+   "where": "settings/diag"
+  },
+  "On by default: evens out network calls, for {0} to {1} ms of extra delay.": {
+   "where": "settings/diag"
+  },
+  "Incoming audio is held briefly and played at an even pace; packets out of order are put back in place and a missing one is filled in. It uses about {0} KB of memory per call, and only affects VoIP and board-to-board calls. Applies from the next call.": {
+   "where": "settings/diag"
+  },
+  "Audio engine": {
+   "where": "settings/diag"
+  },
+  "Earpiece audio lost": {
+   "where": "settings/diag"
+  },
+  "Mic audio lost": {
+   "where": "settings/diag"
+  },
+  "Sent without echo cancelling": {
+   "where": "settings/diag"
+  },
+  "Slowest frame since the last look": {
+   "where": "settings/diag"
+  },
+  "{0} of {1} ms": {
+   "where": "settings/diag"
+  },
+  "Since boot. Audio this board was too busy to play or record in time, whatever the network did; any of it during a call is a pop or a dropout.": {
+   "where": "settings/diag"
+  },
+  "Wi-Fi radio options": {
+   "where": "settings/diag"
+  },
+  "For a board whose Wi-Fi keeps dropping. Both are off by default. Change one at a time, turn on Wi-Fi history below, and compare. The board restarts when you save.": {
+   "where": "settings/diag"
+  },
+  "Use only {0} MHz wide channels": {
+   "where": "settings/diag"
+  },
+  "Wi-Fi {0} only ({1}b/g/n, no Wi-Fi {2})": {
+   "where": "settings/diag"
+  },
+  "Save and restart": {
+   "where": "settings/diag"
+  },
+  "Wi-Fi history": {
+   "where": "settings/diag"
+  },
+  "Records the signal once a minute, and every disconnect with its reason, to find out when and why this board's Wi-Fi drops. Kept in memory only (about {0} hours, cleared by a restart). Off by default.": {
+   "where": "settings/diag"
+  },
+  "Record Wi-Fi history": {
+   "where": "settings/diag"
+  },
+  "{0} · Hardware checks": {
+   "where": "settings/diag"
+  },
+  "The board itself: its parts and chips, the phone line ring generator, and the spare I/O pins.": {
+   "where": "settings/diag"
+  },
+  "Hardware bring-up check": {
+   "where": "settings/diag"
+  },
+  "Board ID": {
+   "where": "settings/diag"
+  },
+  "Checks a newly built board one part at a time, and keeps the results so a later failure can be compared with a run that passed.": {
+   "where": "settings/diag"
+  },
+  "Run automatic checks": {
+   "where": "settings/diag"
+  },
+  "Previous runs": {
+   "where": "settings/diag"
+  },
+  "When": {
+   "where": "settings/diag"
+  },
+  "Outcome": {
+   "where": "settings/diag"
+  },
+  "{0} pass, {1} fail, {2} n/a, {3} unanswered": {
+   "where": "settings/diag"
+  },
+  "Ring a phone": {
+   "where": "settings/diag"
+  },
+  "Rings the bell on a line, as an incoming call would. Confirms the SLIC's ring generator, the bell itself and the wiring in one go. Skipped if that handset is already off-hook. ⚠ Don't touch tip/ring while it rings.": {
+   "where": "settings/diag"
+  },
+  "Ring": {
+   "where": "settings/diag"
+  },
+  "Ring frequency test": {
+   "where": "settings/diag"
+  },
+  "For a phone that rings weakly or not at all. Party-line phones often have a ringer tuned to one frequency, and a normal ring is {0} Hz. This rings each frequency for {1} s with a {2} s pause, about a minute in all, so watch this page and note where the bell is clearly loudest. If that isn't {3} Hz, the ringer is tuned to it. Ring that frequency alone to confirm, then press Save for this line. Still no luck? See the <1>troubleshooting guide</1>. ⚠ Don't touch tip/ring while it rings.": {
+   "where": "settings/diag"
+  },
+  "Step through all": {
+   "where": "settings/diag"
+  },
+  "Ring this one": {
+   "where": "settings/diag"
+  },
+  "Stop": {
+   "where": "settings/diag"
+  },
+  "Save for this line": {
+   "where": "settings/diag"
+  },
+  "Saved ring frequency: Line {0}: <1/> Hz, Line {1}: <2/> Hz <3/>": {
+   "where": "settings/diag"
+  },
+  "What a caller or a phone does: tones, dialing, and recording or listening to a call.": {
+   "where": "settings/diag"
+  },
+  "Play a call-progress tone": {
+   "where": "settings/diag"
+  },
+  "Sends dial tone, ringback, busy or reorder down a line so you can listen on the handset. The quickest check that the codec, the SLIC's audio path and the earpiece all work — and that your tone region sounds right. Pick <1>Stop</1> to silence it.": {
+   "where": "settings/diag"
+  },
+  "Touch-tone test": {
+   "where": "settings/diag"
+  },
+  "For a touch-tone phone that dials wrong numbers or none. Lift the handset, press Start, and hold each key shown until the next appears.": {
+   "where": "settings/diag"
+  },
+  "About a second per key; keep quiet in between. Nothing gets dialed. Afterwards it shows how well each key was heard and, if it helps, offers settings for this line. It also makes a log you can send in to help more phones work without tuning: firmware and board details, tone measurements and about {0} ms of audio per key, with no Wi-Fi details or serial number.": {
+   "where": "settings/diag"
+  },
+  "Skip this key": {
+   "where": "settings/diag"
+  },
+  "Key": {
+   "where": "settings/diag"
+  },
+  "Heard as": {
+   "where": "settings/diag"
+  },
+  "Standard": {
+   "where": "settings/diag"
+  },
+  "With these settings": {
+   "where": "settings/diag"
+  },
+  "Download report": {
+   "where": "settings/diag"
+  },
+  "Copy log": {
+   "where": "settings/diag"
+  },
+  "Post it on GitHub": {
+   "where": "settings/diag"
+  },
+  "Back to standard settings": {
+   "where": "settings/diag"
+  },
+  "Rotary dial test": {
+   "where": "settings/diag"
+  },
+  "For a rotary phone that dials wrong numbers or loses digits. Lift the handset, press Start, and dial each digit shown.": {
+   "where": "settings/diag"
+  },
+  "Six digits, about half a minute. Let the dial run back by itself, and wait for the next digit. Nothing gets dialed. It times the dial's pulses and, if the standard limits don't fit, offers limits for this line. Dials differ by country and slow down with age: the report helps more phones work without tuning, and holds only timings and the firmware version.": {
+   "where": "settings/diag"
+  },
+  "Skip this digit": {
+   "where": "settings/diag"
+  },
+  "Digit": {
+   "where": "settings/diag"
+  },
+  "Counted now": {
+   "where": "settings/diag"
+  },
+  "With these limits": {
+   "where": "settings/diag"
+  },
+  "Pulse length": {
+   "where": "settings/diag"
+  },
+  "Copy report": {
+   "where": "settings/diag"
+  },
+  "Back to standard limits": {
+   "where": "settings/diag"
+  },
+  "Call recording": {
+   "where": "settings/diag"
+  },
+  "Reload when a recording finishes": {
+   "where": "settings/diag"
+  },
+  "off (records to the microSD card)": {
+   "where": "settings/diag"
+  },
+  "Record the next call": {
+   "where": "settings/diag"
+  },
+  "Records everything on the line for the next call, from the moment you pick up until you hang up, and switches itself off again. Left channel: what the phone sends (your voice, touch-tone dialing). Right channel: what the earpiece hears (dial tone, ringback, clips, the other person). For demos and bug reports.": {
+   "where": "settings/diag"
+  },
+  "Saved as \"call record YYMMDD HHMMSS.wav\" (listed under Storage). To a microSD card: {0} kHz stereo, about {1} MB a minute, {2} minutes at most. With no card: to internal flash, {3} kHz stereo (the phone line carries nothing above {4} kHz), using only its free space so no messages are deleted for it; it stops when that's full. Internal flash doesn't clear these out by itself: delete them when you're done. On a two-line call, either line's recording has both voices. The bell ringing isn't on the line as sound (the board makes ring voltage), and rotary dial clicks may not show: pick those up with a microphone. Needs about {5} KB of free memory.": {
+   "where": "settings/diag"
+  },
+  "Live call audio": {
+   "where": "settings/diag"
+  },
+  "Turn on for line {0}": {
+   "where": "settings/diag"
+  },
+  "Sends a line's audio, live, to OBS or another player on your network: both sides of the call, mixed.": {
+   "where": "settings/diag"
+  },
+  "In OBS, add a Media Source, untick \"Local File\", paste the link into Input, and tick \"Restart playback when source becomes active\". The board sends it about {0} s behind; to keep OBS from adding more, set the source's Network Buffering to {1} MB, then line up what's left with the Sync Offset in OBS's Advanced Audio Properties. {2} kHz, {3}-bit mono WAV, silence between calls. Add": {
+   "where": "settings/diag"
+  },
+  "for the two sides on separate channels (left: what the phone sends; right: what the earpiece hears), as in a call recording. One listener at a time, and one line at a time (choose it above; the board's memory can't carry two streams): to stream the other line, turn this off and turn it on for that line, which frees the memory in between. A new listener replaces the old. It turns itself off after an hour with no player connected. Anyone with the link can listen while it's on, so it's off after a restart, and New link stops the old one working. While a call recording is running on the same line, the stream is silent. Also works in VLC (Open Network) and with": {
+   "where": "settings/diag"
+  },
+  "{0} · Audio checks": {
+   "where": "settings/diag"
+  },
+  "The sound path: the earpiece, the microphone and the voice effects.": {
+   "where": "settings/diag"
+  },
+  "Tone generator": {
+   "where": "settings/diag"
+  },
+  "Line": {
+   "where": "settings/diag"
+  },
+  "Frequency (Hz)": {
+   "where": "settings/diag"
+  },
+  "Duration (ms, max {0})": {
+   "where": "settings/diag"
+  },
+  "Plays one tone in that line's earpiece. Pick up the handset first to hear it.": {
+   "where": "settings/diag"
+  },
+  "Mic record test": {
+   "where": "settings/diag"
+  },
+  "Seconds to record": {
+   "where": "settings/diag"
+  },
+  "Record": {
+   "where": "settings/diag"
+  },
+  "Pick up that line's handset (off-hook) BEFORE submitting — otherwise it silently records digital silence, not an error.": {
+   "where": "settings/diag"
+  },
+  "The mic path isn't routed on-hook, same requirement as the Echo Cancellation Measure button above — an on-hook run produces a flat, all-zero file with no crash or error, easy to mistake for the test not working. Records straight from that line's mic (through the AEC/uplink audio path, same source VoIP would encode) to a WAV, blocking the page for the duration — speak into the handset while it's running. Play it back above to check it sounds right (level, clarity, no clipping). Each run overwrites that line's previous test recording.": {
+   "where": "settings/diag"
+  },
+  "Voice effects: live levels": {
+   "where": "settings/diag"
+  },
+  "Pick an effect, then talk or call. The numbers show how loud the voice is going into the effect and coming out, in dBFS ({0} is the loudest the audio can be).": {
+   "where": "settings/diag"
+  },
+  "<1>Hears</1> is what that line's earpiece gets from the other end; <2>sends</2> is what goes out to a VoIP peer. Peak is the loudest instant and rms the average loudness; a healthy effect comes out within about {0} dB of the rms going in, with peaks well under -{1} dBFS. <3>Limited</3> counts samples the peak limiter had to bend; a few are normal on loud peaks, a steady stream means the level going in is too hot. To hear your own voice through an effect with no call, set it here and use the console: <4/>, lift the handset and talk (<5/> and <6/> do the same from the console). An effect set here ends when the line hangs up.": {
+   "where": "settings/diag"
+  },
+  "{0} Dalek": {
+   "where": "settings/diag"
+  },
+  "{0} chipmunk": {
+   "where": "settings/diag"
+  },
+  "{0} robot": {
+   "where": "settings/diag"
+  },
+  "{0} tremolo": {
+   "where": "settings/diag"
+  },
+  "{0} · Firmware and logs": {
+   "where": "settings/diag"
+  },
+  "Flashing, the test-harness switches and the board's log.": {
+   "where": "settings/diag"
+  },
+  "Flashing and serial monitor": {
+   "where": "settings/diag"
+  },
+  "Commands for this board: <1>SMD6</1>, {0} MB flash.": {
+   "where": "settings/diag"
+  },
+  "Easiest: build, flash and check in one step": {
+   "where": "settings/diag"
+  },
+  "Copy": {
+   "where": "settings/diag"
+  },
+  "Or by hand": {
+   "where": "settings/diag"
+  },
+  "Just the serial log, without flashing": {
+   "where": "settings/diag"
+  },
+  "Replace PORT with the board's serial port. Press Ctrl+] to leave the monitor.": {
+   "where": "settings/diag"
+  },
+  "PORT is <1/> on a Mac, <2/> on Linux, <3/> or similar on Windows (the board's USB-C, which is the chip's own USB port). Run <4/> first to see the port it finds. The first flash of a new board type creates its build folder, which takes a few minutes. Only one program can use the serial port at a time: close any other monitor (or a flash in progress) before starting one. If the monitor shows nothing, press RESET; a board left idle for several minutes can be asleep. A board stuck in download mode needs a USB unplug and replug. To update over Wi-Fi instead, upload <5/> under Settings → Hardware → Firmware (best for a board that is already working; flash by USB while you're testing a build, because a build that doesn't boot rolls back to the old image).": {
+   "where": "settings/diag"
+  },
+  "Test harness (advanced)": {
+   "where": "settings/diag"
+  },
+  "Handset injection": {
+   "where": "settings/diag"
+  },
+  "Lets the automated test harness fake a handset — off-hook, hang-up, dialed digits — with no phone attached. Leave <1>off</1> for normal use.": {
+   "where": "settings/diag"
+  },
+  "Audio TX→RX loopback": {
+   "where": "settings/diag"
+  },
+  "Feeds synthesized TX audio straight back into the RX detector, so the harness can confirm a tone or DTMF digit was produced without a handset. This is a digital loop — it does <1>not</1> test the codec's analog path. Leave <2>off</2> for normal use. Protocol and host runner: <3/>.": {
+   "where": "settings/diag"
+  },
+  "Recent log": {
+   "where": "settings/diag"
+  },
+  "{0} h {1} min": {
+   "where": "status"
+  },
+  "{0} MB / {1} MB (internal flash)": {
+   "where": "status"
+  },
+  "This phone's number": {
+   "where": "status"
+  },
+  "{0}h ago: Automatic update: up to date (v{1}, beta channel)": {
+   "where": "status"
+  },
+  "disabled": {
+   "where": "status"
+  },
+  "none yet — dial {0}, leave a message, hang up": {
+   "where": "recordings"
+  },
+  "Storage: {0} MB / {1} MB (internal flash). Raw list: <1>recordings JSON</1>.": {
+   "where": "recordings"
+  },
+  "Last run: {0}-{1}-{2} {3}": {
+   "where": "settings/phone"
+  },
+  "Not measured yet: run the Line audio level check on the Diagnostics tab.": {
+   "where": "settings/phone"
+  },
+  "Needs no coin on a payphone. Saves as soon as you tick it.": {
+   "where": "settings/dialcodes"
+  },
+  "Free": {
+   "where": "settings/dialcodes"
+  },
+  "Runs without a coin": {
+   "where": "settings/dialcodes"
+  },
+  "{0}, {1} KB": {
+   "where": "settings/dialcodes"
+  },
+  "{0} MB <1>flash</1>": {
+   "where": "settings/dialcodes"
+  },
+  "Clips use <1>{0} MB</1> of internal flash ({1} MB free). Built-in clips are part of the firmware and use none. New uploads take {2} kB a second (half a minute: {3} kB). An old MP3 can fail to play when the board is short of memory: <2>edit</2> → <3>Convert file</3> fixes it.": {
+   "where": "settings/dialcodes"
+  },
+  "calls this board's other phone: needs a two-line board": {
+   "where": "settings/dialcodes"
+  },
+  "voice effects are off (Settings → Phone)": {
+   "where": "settings/dialcodes"
+  },
+  "microSD card (no card inserted)": {
+   "where": "settings/dialcodes"
+  },
+  "s smart payphone with a display and card reader, used mostly by the big telephone companies in Canada and the US. Its board does everything and needs its own programming.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "Coin switches and coin relay wired to the Coin Return board": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "The phone's own board is removed or bypassed. Its coin switches go to the Coin Return board's J3 and its coin relay to J2: Analog Redial counts the coins, asks for them before a call, and collects or returns them.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "No Coin Return board: use it as a phone": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "s value as it drops (\"{0} cents\"), such as a Protel {1}, keeps the coins to itself: the Coin Return board can't be used with it. Remove or bypass it to use the Coin Return board.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "Coin-line totalizer (sends coin tones)": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "t, but the coin relay's own wires could go to the Coin Return board's J2 instead (not yet tried). A coin-first board also waits for a ground start before dial tone, which Analog Redial doesn't give yet.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "No coin parts in use (coinless)": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "The coin mechanism is gone or not wired: the phone works like any other, and nothing on this tab applies.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "Not sure: set everything by hand": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "Every setting shows, and choosing this changes none of them.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "Its own bell and gong, heard on the line": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "A nickel strikes the bell once, a dime twice, a quarter the gong, and a pickup beside them puts the sound on the line. The pickup must be connected: many conversions left it out. Tuned on one phone, so drop a few of each coin and watch the Log pane before turning Coin required on.": {
+   "where": "settings/payphone",
+   "js": true
+  },
+  "Log": {
+   "where": "settings/payphone"
+  },
+  "Bring-up": {
+   "where": "settings/payphone"
+  },
+  "Phone type": {
+   "where": "settings/payphone"
+  },
+  "Pick the payphone, then what handles its coins: the settings it needs are filled in for you, and the cards that don't apply are hidden. The housing alone doesn't decide it (a Quadrum is only a case); what's inside does. <1>telesfor.org's payphone wiki</1> helps identify a phone.": {
+   "where": "settings/payphone"
+  },
+  "{0}. Housing": {
+   "where": "settings/payphone"
+  },
+  "choose…": {
+   "where": "settings/payphone"
+  },
+  "Quadrum / GTE {0}B style ({1}s-{2}s)": {
+   "where": "settings/payphone"
+  },
+  "Western Electric / AT&T single-slot ({0}C, {1}D, {2}C) ({3}-{4}s)": {
+   "where": "settings/payphone"
+  },
+  "Western Electric {0}-slot ({1}s-{2}s)": {
+   "where": "settings/payphone"
+  },
+  "Nortel Millennium ({0}s-{1}s)": {
+   "where": "settings/payphone"
+  },
+  "Other, or not sure": {
+   "where": "settings/payphone"
+  },
+  "{0}. What handles the coins": {
+   "where": "settings/payphone"
+  },
+  "A Coin Return board (coins and relay) is installed (": {
+   "where": "settings/payphone"
+  },
+  "the Coin Return board": {
+   "where": "settings/payphone"
+  },
+  "Use these settings": {
+   "where": "settings/payphone"
+  },
+  "For this phone": {
+   "where": "settings/payphone"
+  },
+  "Keypad (DTMF). Wired to Analog Redial, the keypad's tones are heard like any phone's.": {
+   "where": "settings/payphone"
+  },
+  "Ringing": {
+   "where": "settings/payphone"
+  },
+  "Whatever ringer is fitted: many payphones have none, and a smart board may be set not to ring. Try the ring test on the Diagnostics tab.": {
+   "where": "settings/payphone"
+  },
+  "Coins": {
+   "where": "settings/payphone"
+  },
+  "the phone's coin switches, read by the Coin Return board": {
+   "where": "settings/payphone"
+  },
+  "Coin relay": {
+   "where": "settings/payphone"
+  },
+  "fired by the Coin Return board, at {0}-{1} V set by its shunts": {
+   "where": "settings/payphone"
+  },
+  "Coin Return board": {
+   "where": "settings/payphone"
+  },
+  "needed: <1>installed</1> (live readings and tests on the <2>Bring-up</2> pane)": {
+   "where": "settings/payphone"
+  },
+  "Measured on": {
+   "where": "settings/payphone"
+  },
+  "GTE / Quadrum {0}B style with an HD550002C coin relay (the project's first phone): relay pulse {1} ms, swap off, shunts <1>J14 + J7 ({2} V)</1> (set on the coin board itself). In the phone the relay needs {3} V (it moves at {4} V on the bench, without the levers). After a fire its lever stays down, and the relay can't fire again, until the next coin pushes it up; a lever that won't come back needs cleaning and oiling. Swap is off for this phone. Check the direction on the Bring-up pane: this is one phone, and yours may be wired the other way.": {
+   "where": "settings/payphone"
+  },
+  "Set by this choice": {
+   "where": "settings/payphone"
+  },
+  "coin tones off, coin required on, and the Coin Return board's pulse and swap as measured": {
+   "where": "settings/payphone"
+  },
+  "<1>tested</1> on one phone (the GTE / Quadrum style set); other phones haven't been tried": {
+   "where": "settings/payphone"
+  },
+  "Hidden for this phone type: Coin tones. <1>Show all settings</1>": {
+   "where": "settings/payphone"
+  },
+  "Coin required": {
+   "where": "settings/payphone"
+  },
+  "Ask for a coin before a call": {
+   "where": "settings/payphone"
+  },
+  "Price of a call, cents": {
+   "where": "settings/payphone"
+  },
+  "Repeat the message every": {
+   "where": "settings/payphone"
+  },
+  "seconds": {
+   "where": "settings/payphone"
+  },
+  "Every dial code is free (or tick the ones that are, in the Free column of the Dial Codes tab)": {
+   "where": "settings/payphone"
+  },
+  "Lifting the handset plays the message below instead of dial tone until the coins add up to the price. Calls (the other line, VoIP, Bluetooth, other boards) always need the credit, and use it up when they're placed. Credit is cleared when the handset goes down.": {
+   "where": "settings/payphone"
+  },
+  "Message after a coin": {
+   "where": "settings/payphone"
+  },
+  "Play a message after each coin": {
+   "where": "settings/payphone"
+  },
+  "{0} c coin plays": {
+   "where": "settings/payphone"
+  },
+  "the message below": {
+   "where": "settings/payphone"
+  },
+  "A coin with no clip of its own plays the general message at the bottom. A message plays only while the handset is up and the line is waiting for a coin or on dial tone, not during dialing or a call, so lift the handset to hear it. What each coin says is edited in the Coin sounds card below.": {
+   "where": "settings/payphone"
+  },
+  "Any other coin: <1/>": {
+   "where": "settings/payphone"
+  },
+  "Coin sounds": {
+   "where": "settings/payphone"
+  },
+  "What the phone says for each coin. Edit a phrase and save it; the command under each box then makes the audio.": {
+   "where": "settings/payphone"
+  },
+  "{0} c (nickel)": {
+   "where": "settings/payphone"
+  },
+  "{0} c (dime)": {
+   "where": "settings/payphone"
+  },
+  "{0} c (quarter)": {
+   "where": "settings/payphone"
+  },
+  "What happens to the coins": {
+   "where": "settings/payphone"
+  },
+  "Coins dropped during a pickup": {
+   "where": "settings/payphone"
+  },
+  "are collected when the call is answered": {
+   "where": "settings/payphone"
+  },
+  "are held until the handset goes down": {
+   "where": "settings/payphone"
+  },
+  "are collected as each one drops": {
+   "where": "settings/payphone"
+  },
+  "If the handset goes down without an answered call, the coins are": {
+   "where": "settings/payphone"
+  },
+  "returned": {
+   "where": "settings/payphone"
+  },
+  "collected if one of the board's codes was used, else returned": {
+   "where": "settings/payphone"
+  },
+  "collected": {
+   "where": "settings/payphone"
+  },
+  "Hold at most": {
+   "where": "settings/payphone"
+  },
+  "coins ({0} = no limit); at that many they are": {
+   "where": "settings/payphone"
+  },
+  "at once": {
+   "where": "settings/payphone"
+  },
+  "<1>Answered</1> means a call this phone placed was picked up. When the handset goes down, held coins are collected if a call was answered, and otherwise returned or collected as chosen above: a wrong number, no answer or a busy line is not an answered call, and nor are the board's own codes, like {0} (the middle choice charges for those, unless the code is ticked Free). A coin dropped with the handset down is always returned at once. Whether the Coin Return board really fires its relay is Bench test mode on the Bring-up pane: with that on, this only decides what the log says.": {
+   "where": "settings/payphone"
+  },
+  "Collect and return": {
+   "where": "settings/payphone"
+  },
+  "Method": {
+   "where": "settings/payphone"
+  },
+  "Green box tones": {
+   "where": "settings/payphone"
+  },
+  "Both (tones + board)": {
+   "where": "settings/payphone"
+  },
+  "<1>None:</1> coins are counted and logged but not collected or returned.<br><2>Green box tones:</2> sends {0}+{1} Hz tone bursts down the phone line. Works with older phones (~{2}s–{3}s) whose totalizer has an intact tone decoder. No extra hardware — just tip and ring. One burst = collect, two = return.<br><3>Coin Return board:</3> fires the coin relay electrically over I2C. Works with any phone. Requires the Coin Return board connected to J11.<br><4>Both:</4> sends green box tones and fires the Coin Return board.": {
+   "where": "settings/payphone"
+  },
+  "<1>Which phones use which method?</1> Three-slot phones (WE {0}G) and early single-slot phones respond to green box tones. ACTS-era single-slot phones (WE {1}D, {2}D2) need the Coin Return board for DC voltage control; try “Both” to see if the phone also responds to tones. COCOT phones (Protel, Elcotel) need their controller bypassed. A phone with no coin mechanism needs “None.”": {
+   "where": "settings/payphone"
+  },
+  "<1>Danger, high voltage:</1> the Coin Return board makes up to {0} V DC and can injure or kill. Only use it if you have experience with high-voltage electronics, and read the <2>safety documentation</2> first.": {
+   "where": "settings/payphone"
+  },
+  "It reads the phone's coin switches and fires its coin relay to collect or return the coins, over I2C ({0}x39 and {1}x48). The <1>Bring-up</1> pane, next to Settings, walks through a new board, and a phone it hasn't met, step by step.": {
+   "where": "settings/payphone"
+  },
+  "A Coin Return board is connected": {
+   "where": "settings/payphone"
+  },
+  "Collect and return are the wrong way round (swap them)": {
+   "where": "settings/payphone"
+  },
+  "Relay pulse, ms": {
+   "where": "settings/payphone"
+  },
+  "Coin {0} input is worth, cents ({1}: not a coin, just logged)": {
+   "where": "settings/payphone"
+  },
+  "The relay fires by itself as set under What happens to the coins. Bench test mode (Bring-up tab) overrides that while you test.": {
+   "where": "settings/payphone"
+  },
+  "The live readings and the Collect, Return and HV test buttons are on the <1>Bring-up</1> tab. Coins from its switches count on its line, and coin tones are ignored there (the switches see the same coins).": {
+   "where": "settings/payphone"
+  },
+  "Showing every setting. <1>Show only this phone's</1>": {
+   "where": "settings/payphone&sub=all"
+  },
+  "Coin tones <1>untested</1>": {
+   "where": "settings/payphone&sub=all"
+  },
+  "Listen for coin tones on the line": {
+   "where": "settings/payphone&sub=all"
+  },
+  "A payphone with a working totalizer sends a tone down the line for each coin: {0} and {1} Hz together, one beep for a nickel, two for a dime, five short ones for a quarter. This hears them at dial tone or while it asks for coins, not during a call. Many phones converted for home use don't send them any more; drop a coin and watch the log. Tones it hears but can't place show in the log as not recognized.": {
+   "where": "settings/payphone&sub=all"
+  },
+  "other phones dial this": {
+   "where": "settings/voip"
+  },
+  "Line {0} is a payphone, so it uses phone codes first: the server can't see the coins.": {
+   "where": "settings/voip"
+  },
+  "<1>Display Name</1>: something that identifies this board, e.g. \"payphone Line {0}\" — same purpose as the <2/> line in the Asterisk path: so this extension doesn't look like an anonymous number if you're running more than one of these boards.": {
+   "where": "settings/voip"
+  },
+  "The module is in its idle mode with its radio off (about {0} mA). Turn Bluetooth on to pair or use a phone; the setting is kept across reboots.": {
+   "where": "settings/bluetooth"
+  },
+  "(none)": {
+   "where": "settings/bluetooth"
+  },
+  "Greyed out because the companion board isn't responding yet — check the UART wiring (GPIO16/{0}, crossed TX/RX) once it's connected.": {
+   "where": "settings/bluetooth"
+  },
+  "not detected — inserted & FAT-formatted?": {
+   "where": "settings/hardware"
+  },
+  "{0} MB / {1} MB": {
+   "where": "settings/hardware"
+  },
+  "<1>Last automatic check:</1> Dec {0} {1}: up to date (v{2}, beta channel)": {
+   "where": "settings/hardware"
+  },
+  "Now: <1>one phone line + microSD card</1>": {
+   "where": "settings/hardware"
+  },
+  "Awake — loading this page woke it from {0} s in low-power; sleeps again in {1} min": {
+   "where": "settings/hardware"
+  },
+  "Time in low-power": {
+   "where": "settings/hardware"
+  },
+  "{0} h {1} min ({2}% of uptime), {3} times since boot": {
+   "where": "settings/hardware"
+  },
+  "Upload with <1/> or <2/>. <3/> and <4/> are never auto-deleted to make room for recordings — only explicit deletes (below) remove them. Prompt/clip uploads always go to internal flash (so pulling the card mid-use can't take dial tone or the operator message with it) — only {0} recordings prefer the card.": {
+   "where": "settings/storage"
+  },
+  "Configured for a microSD card, but none is currently mounted. If a card is inserted, this usually means the last mount attempt failed (wiring, or a failing card — check the activity/boot log for the exact error), or it was just inserted and hasn't been picked up yet — rechecked automatically every couple of seconds. Reload this page in a moment, or force an immediate retry below.": {
+   "where": "settings/storage"
+  },
+  "Retry mount": {
+   "where": "settings/storage"
+  },
+  "Storage files ({0} files)": {
+   "where": "settings/storage"
+  },
+  "{0} MB / {1} MB used. When it's full, the oldest recording is removed to make room; uploaded clips never are.": {
+   "where": "settings/storage"
+  },
+  "<1>Payphone coin prompts</1>: {0} files, {1} kB (installed by the board) <2>show the files</2>": {
+   "where": "settings/storage"
+  },
+  "<1>Number words</1>: {0} files, {1} kB (installed by the board) <2>show the files</2>": {
+   "where": "settings/storage"
+  },
+  "<1>Scavenger hunt clips</1>: {0} files, {1} kB (installed by the board) <2>show the files</2>": {
+   "where": "settings/storage"
+  },
+  "Saved ring frequency: Line {0}: <1/> Hz <2/>": {
+   "where": "settings/diag"
+  },
+  "off (records to internal flash: room for about {0}; a <1>microSD card</1> holds {1} minutes)": {
+   "where": "settings/diag"
+  },
+  "t, waited {0} ms for memory)": {
+   "where": "settings/diag"
+  },
+  "{0}h ago: Automatic update: up to date (v{1})": {
+   "where": "status"
+  },
+  "{0}h ago: Line {1}: call ended": {
+   "where": "status"
+  },
+  "{0} kB <1>flash</1>": {
+   "where": "settings/dialcodes"
+  },
+  "J5 outputs": {
+   "where": "settings/dialcodes"
+  },
+  "Not available: J5 is set to the microSD card, which uses these pins (Settings -> Hardware -> Board hardware: choose \"Pin outputs\").": {
+   "where": "settings/dialcodes"
+  },
+  "A one-line board with no microSD card has four spare pins, <1>GPIO18–{0}</1>, wired to header J5. Dial a code and one of them goes high for a few seconds (or toggles): switch a relay or a MOSFET, sound a buzzer, flash a light. The output is <2>{1} V</2> and only a few mA, so drive a solenoid or a lock through a relay or a MOSFET, not straight from the pin.": {
+   "where": "settings/dialcodes"
+  },
+  "{0} V will often switch a {1} V relay <1>module</1> (one with its own transistor or optocoupler), but check yours: a bare relay coil needs a transistor, and some modules switch on a <2>low</2> input, so a \"high\" pin would turn those off. The pins float until the first code fires after a restart, so if the input must stay off, add a {2} kΩ resistor from it to ground.": {
+   "where": "settings/dialcodes"
+  },
+  "Not active: J5 is set to the microSD card, which uses these pins (Settings -> Hardware -> Board hardware: choose \"Pin outputs\"). The codes below are saved and start working when this changes.": {
+   "where": "settings/dialcodes"
+  },
+  "Household": {
+   "where": "settings/voip"
+  },
+  "Get a one-time code to send to someone you want in this circle": {
+   "where": "settings/voip"
+  },
+  "Invite": {
+   "where": "settings/voip"
+  },
+  "Leave this circle: you and its members can no longer call each other": {
+   "where": "settings/voip"
+  },
+  "Leave": {
+   "where": "settings/voip"
+  },
+  "Unticked, the others don't see this board in their list. It can still call them, and they can still call its number if they know it.": {
+   "where": "settings/voip"
+  },
+  "Show this board's numbers to this circle": {
+   "where": "settings/voip"
+  },
+  "Needs a Bluetooth module on the board. Choose the one you fitted in <1>Hardware → Board hardware</1> and reboot: that turns Bluetooth on.": {
+   "where": "settings/bluetooth"
+  },
+  "None chosen.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Incoming calls ring the phone.</1> Anything that rings through the paired device's Bluetooth headset rings the bell here: cell calls, and usually FaceTime, WhatsApp, Zoom and similar apps too. Lift the handset to answer, hang up to end the call.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Dial out: {0}, then area code + number.</1> Dial {1} like you would for an outside line on a work phone: the dial tone pulses a few times, then goes back to steady. Dial the ten digits (e.g. {2}, then {3}-{4}-{5}) and the call goes out through the paired phone as soon as the last digit is dialed. The leading {6} keeps real numbers apart from this phone's own short codes, so {7} still records a message. Dial codes can't start with {8} for this reason.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Everything else keeps working.</1> With a phone connected but no call up, picking up still gives dial tone and all the usual dial codes.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Calls placed on the paired phone</1> can be moved to this handset: pick up (or already be off-hook) once the call's audio is routed to Bluetooth.": {
+   "where": "settings/bluetooth"
+  },
+  "<1>Two devices</1> can be connected at once; answer and hang-up go to whichever one has the call.": {
+   "where": "settings/bluetooth"
+  },
+  "Not supported: music playback controls, dialing out on line {0}, and numbers that aren't {1} + {2} digits ({3}-digit local or international). Bluetooth audio is always wired to line {4}.": {
+   "where": "settings/bluetooth"
+  },
+  "Module configuration": {
+   "where": "settings/bluetooth"
+  },
+  "Audio output settings": {
+   "where": "settings/bluetooth"
+  },
+  "unknown": {
+   "where": "settings/bluetooth"
+  },
+  "A factory BM64 sends audio out over I2S to an external DAC, which this board doesn't use — it taps the module's analog output instead, so audio stays silent until a few EEPROM bytes are corrected. This checks them and fixes any that are wrong. Bluetooth drops for about {0} seconds and a paired phone will need to reconnect.": {
+   "where": "settings/bluetooth"
+  },
+  "Check and repair module configuration": {
+   "where": "settings/bluetooth"
+  },
+  "A code that does nothing on the board except play the OK tone and tell Home Assistant it was dialed (the <1>dial</1> event, over MQTT or the webhook on this tab). Turn on a light, start a scene, open the {name}. Works on every board.": {
+   "where": "settings/home"
+  },
+  "<1>Last automatic check:</1> Dec {0} {1}: up to date (v{2})": {
+   "where": "settings/hardware"
+  },
+  "J5 (GPIO18-{0}) is used for": {
+   "where": "settings/hardware"
+  },
+  "A second phone line": {
+   "where": "settings/hardware"
+  },
+  "A microSD card (one phone line)": {
+   "where": "settings/hardware"
+  },
+  "Pin outputs (one phone line, no microSD)": {
+   "where": "settings/hardware"
+  },
+  "J5 carries one of three things: a <1>second phone line</1> (J5 shunts on, second AG1171 fitted), the <2>microSD card</2> (shunts off), or four <3>pin outputs</3> for dial codes (shunts off, no card; set them up on Dial Codes). Choosing a Bluetooth module turns Bluetooth on; None turns it off. Firmware can't see what's fitted, so a wrong answer here drives real hardware as the wrong thing — please double-check before changing it": {
+   "where": "settings/hardware"
+  },
+  "Commands for this board: <1>SMD5</1>, {0} MB flash.": {
+   "where": "settings/diag"
+  },
+  "Burp": {
+   "where": "status"
+  },
+  "Ring of Fire": {
+   "where": "status"
+  },
+  "{0} MB <1>microSD</1>": {
+   "where": "settings/dialcodes"
+  },
+  "Clips use <1>{0} kB</1> of internal flash ({1} MB free) and <2>{2} MB</2> of the microSD card ({3} GB free). Built-in clips are part of the firmware and use none. New uploads take {4} kB a second (half a minute: {5} kB). An old MP3 can fail to play when the board is short of memory: <3>edit</3> → <4>Convert file</4> fixes it.": {
+   "where": "settings/dialcodes"
+  },
+  "Hunt": {
+   "where": "settings/hunt"
+  },
+  "Found so far": {
+   "where": "settings/hunt"
+  },
+  "not started, {0} of {1}": {
+   "where": "settings/hunt"
+  },
+  "This phone is part of a scavenger hunt set up on <1>payphone</1>. To change the hunt, <2>open it on payphone</2>, then press <3>Send to the other phones</3> there.": {
+   "where": "settings/hunt"
+  },
+  "No step happens on this phone.": {
+   "where": "settings/hunt"
+  },
+  "Start over now (every phone)": {
+   "where": "settings/hunt"
+  },
+  "Leave this hunt": {
+   "where": "settings/hunt"
+  },
+  "phone": {
+   "where": "settings/voip"
+  },
+  "Needs a V5 board": {
+   "where": "settings/bluetooth"
+  },
+  "Bluetooth needs a <1>V5 (SMD5) board</1> with the BM64 companion board. On a V4 (SMD4) or older board it means serious hand modification: wiring the BM64 module's power, both audio directions and its UART to this board, plus a spare GPIO for its power button.": {
+   "where": "settings/bluetooth"
+  },
+  "Awake — loading this page woke it from {0} min in low-power; sleeps again in {1} min": {
+   "where": "settings/hardware"
+  },
+  "{0} MB free for future use (more/bigger partitions, ...)": {
+   "where": "settings/hardware"
+  },
+  "Panasonic": {
+   "where": "settings/storage"
+  },
+  "auth expired": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "left AP": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "{0}-way handshake timeout": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "beacon timeout (signal lost)": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "AP not found": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "auth failed": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "handshake timeout": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "connection failed": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "no connected samples yet": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "none recorded": {
+   "where": "settings/diag",
+   "js": true
+  },
+  "Summary": {
+   "where": "settings/diag"
+  },
+  "loading...": {
+   "where": "settings/diag"
+  },
+  "Access points": {
+   "where": "settings/diag"
+  },
+  "Disconnects": {
+   "where": "settings/diag"
+  },
+  "Download CSV": {
+   "where": "settings/diag"
+  },
+  "Clear": {
+   "where": "settings/diag"
+  },
+  "Commands for this board: <1>SMD4</1>, {0} MB flash.": {
+   "where": "settings/diag"
+  }
+ }
+}
