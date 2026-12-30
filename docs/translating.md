@@ -1,6 +1,6 @@
 # Translating the web pages
 
-The board's web pages can be shown in another language. French is the first one, and it is a draft: corrections are welcome, and so are new languages.
+The board's web pages can be shown in another language. French and Italian are the first two, and both are drafts: corrections are welcome, and so are new languages.
 
 You don't need to build firmware or know how to program to fix a translation. A translation is one text file.
 
@@ -29,7 +29,7 @@ A translation file is a list of pairs, English on the left and the translation o
 }
 ```
 
-The files are in [`firmware/assets/i18n/`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/firmware/assets/i18n): `fr.json` for French, and so on, named by the two-letter language code.
+The files are in [`firmware/assets/i18n/`](https://github.com/InaccurateLabs/Analog-Redial/tree/main/firmware/assets/i18n): `fr.json` for French, `it.json` for Italian, and so on, named by the two-letter language code.
 
 ## Fixing a translation
 
@@ -91,6 +91,6 @@ In the firmware, a value inside a sentence (a name, an address, a file name) sho
 
 The weather report, the speaking clock and the built-in messages (operator, answering machine, timer, alarm, wrong number) are spoken from the voice pack, one file per language. When you change the language, the page asks whether to download its voice pack too; Download again on the Weather report card (Settings → Timer, alarm & weather) does the same later. The board takes the pack in its language if the project has one, and the English one otherwise. Messages you recorded or wrote yourself are never replaced.
 
-French is the first (`firmware/assets/weather/weather_fr.pak`, voice `ff_siwis`). The sentences are in `firmware/bringup/gen_weather_pack.py`, in the table `PHRASES_FR`: one short text per clip, with the same clip names as English. The board joins clips in a fixed order ("Today," + sky + "with a high of" + number + ...), so write each text to sound right in that order; a clip a language doesn't need can be left empty. To fix a wording, change the text there and open a pull request, or just tell us the better sentence. To add a language, copy the table, pick a [Kokoro voice](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) for it, add both to `LANGS`, and run `./gen_weather_pack.py --lang <code>`.
+French (`firmware/assets/weather/weather_fr.pak`, voice `ff_siwis`) and Italian (`weather_it.pak`, voice `if_sara`) are the first two. The sentences are in `firmware/bringup/gen_weather_pack.py`, in the tables `PHRASES_FR` and `PHRASES_IT`: one short text per clip, with the same clip names as English. The board joins clips in a fixed order ("Today," + sky + "with a high of" + number + ...), so write each text to sound right in that order; a clip a language doesn't need can be left empty. To fix a wording, change the text there and open a pull request, or just tell us the better sentence. To add a language, copy the table, pick a [Kokoro voice](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) for it, add both to `LANGS`, and run `./gen_weather_pack.py --lang <code>`.
 
 Text typed into the web pages (your own operator message, a dial code's spoken text) is spoken by the number server, if you use one, in the board's language when the server has a voice for it.

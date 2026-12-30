@@ -44,6 +44,8 @@
 !weather/weather_en.json
 !weather/weather_fr.pak
 !weather/weather_fr.json
+!weather/weather_it.pak
+!weather/weather_it.json
 # Web page translations (docs/translating.md): boards fetch <lang>.json from GitHub.
 !i18n/
 !i18n/*.json
