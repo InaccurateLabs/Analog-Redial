@@ -15,7 +15,7 @@ Before running:
     and on (Settings -> Hardware -> Board hardware, and Settings -> Bluetooth).
   - A phone on line 0 with the handset lifted (or a ~600 ohm load across tip
     and ring), so the line carries audio. Better: the bench's test fixture on
-    line 0 through the line-test adapter (--fixture-port): it plays the far-end
+    line 0 through a phone test board (--fixture-port): it plays the far-end
     phone, so both tones take the real call path instead of the leakage across
     the line chip, which depends on what's plugged in.
   - Bluetooth on on this Mac. `brew install blueutil` once.
@@ -251,9 +251,9 @@ def main() -> int:
         if out_dev is None or in_dev is None:
             print("  the Mac's audio devices: " + ", ".join(d["name"] for d in sd.query_devices()))
 
-        # The audio only flows with line 0 off-hook: a lifted handset, or the line-test adapter.
+        # The audio only flows with line 0 off-hook: a lifted handset, or the phone test board's relay closed.
         if not offhook(con, 0):
-            msg = "line 0 is on-hook, so it carries no audio: lift the handset of the phone on line 0, or plug in the line-test adapter"
+            msg = "line 0 is on-hook, so it carries no audio: lift the handset of the phone on line 0, or connect the phone test board"
             results += [("Mac to board", False, msg), ("board to Mac", False, msg)]
             if not args.keep_paired and addr:
                 blueutil("--disconnect", addr)
@@ -273,7 +273,7 @@ def main() -> int:
                 c.is_alive(10)
                 c.send("testmode 1")
                 c.send(f"silence {l}")
-            print(f"Far end: the test fixture's line {fline}, through the line-test adapter")
+            print(f"Far end: the test fixture's line {fline}, through the phone test board")
         con.send("bt401_dac on")
         try:
             # ---- Mac -> board ----
