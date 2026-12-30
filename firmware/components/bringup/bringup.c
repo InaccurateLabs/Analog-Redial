@@ -2367,6 +2367,14 @@ static int cmd_auxpin(int argc, char **argv)
     printf("auxpin %d (%s): %d\n", id, l, auxpins_level(id));
     return 0;
 }
+
+/* codec_upset: reset the codec the way a supply dip does, to see es8388_check() mend it. */
+static int cmd_codec_upset(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    printf("codec_upset: %s\n", esp_err_to_name(es8388_upset()));
+    return 0;
+}
 #endif /* CONFIG_BRINGUP_BENCH_FIXTURE */
 
 static int cmd_bt401_state(int argc, char **argv)
@@ -2677,6 +2685,7 @@ void bringup_console_start(void)
     register_cmd("toneout", "Play a sine on a line: toneout <hz> <ms> [line] [amp]", cmd_toneout);
 #if CONFIG_BRINGUP_BENCH_FIXTURE
     register_cmd("auxpin", "Spare output pins (J10 on v6): auxpin [<id> <0|1> | <id> dial <digits>]", cmd_auxpin);
+    register_cmd("codec_upset", "Reset the codec behind the driver's back, to test the repair", cmd_codec_upset);
 #endif
     register_cmd("bt401_state", "BT401: show decoded link/call/name state", cmd_bt401_state);
     register_cmd("bt401_dial", "BT401: place a call: bt401_dial <number>", cmd_bt401_dial);

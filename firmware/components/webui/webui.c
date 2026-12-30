@@ -667,6 +667,7 @@ static char *build_status_json(void)
         board_restart_stats_t rs;
         board_restart_stats_get(&rs);
         jw_num(j, "restarts_brownout", (double)rs.brownouts);
+        jw_num(j, "codec_repairs", es8388_repairs());
         jw_bool(j, "power_warning", rs.power_warning);
         jw_bool(j, "jitter_buffer_suggested", rtp_jitter_buffer_suggested());
     }

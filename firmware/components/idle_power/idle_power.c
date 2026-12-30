@@ -4,6 +4,7 @@
 #include "board_pins.h"
 #include "board.h"
 #include "ag1170.h"
+#include "es8388.h"
 #include "telephony.h"
 #include "wifi.h"
 #include "nvs_flash.h"
@@ -264,6 +265,20 @@ static void wake_fully(int num_lines)
     s_wake_reason_web = false;
 }
 
+/* The codec can lose its settings while we run (es8388_check()). Looked at the moment a line comes into use,
+ * ringing included, so it's mended before anyone listens, and every 5 s so the log says when it happened. */
+#define CODEC_CHECK_MS        5000
+#define CODEC_CHECK_FAILED_MS 60000
+static void check_codec(int64_t now, bool idle)
+{
+    static int64_t s_next_us;
+    static bool    s_was_idle = true;
+    bool in_use_now = s_was_idle && !idle;
+    s_was_idle = idle;
+    if (now < s_next_us && !in_use_now) return;
+    s_next_us = now + (es8388_check() == ESP_OK ? CODEC_CHECK_MS : CODEC_CHECK_FAILED_MS) * 1000LL;
+}
+
 static void idle_power_task(void *arg)
 {
     const TickType_t period = pdMS_TO_TICKS(TICK_MS);
@@ -273,6 +288,7 @@ static void idle_power_task(void *arg)
         int64_t now = esp_timer_get_time();
 
         audio_allow_pause(s_cfg.pause_audio && all_lines_idle(num_lines));
+        check_codec(now, all_lines_idle(num_lines));
         tidy_storage_when_idle(now);
 
         /* Web UI activity (or anything else that pings us) counts as "not
