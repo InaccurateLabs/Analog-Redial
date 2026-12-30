@@ -1250,7 +1250,9 @@ static const char *voice_pack_lang(void)
     return lang;
 }
 
-static int append_language_options(char *out, size_t cap, int off, const char *cur)
+/* can_get: the page can fetch a language that isn't on the board yet (the header menu: it goes to
+ * Settings -> General -> Language, which downloads it). The Wi-Fi setup page can't: no internet there. */
+static int append_language_options(char *out, size_t cap, int off, const char *cur, bool can_get)
 {
     for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
         bool selected = strcmp(UI_LANGUAGES[i].code, cur) == 0;
@@ -1258,9 +1260,9 @@ static int append_language_options(char *out, size_t cap, int off, const char *c
         off = appendf(out, cap, off,
             "<option value=\"%s\"%s%s>%s %s%s</option>",
             UI_LANGUAGES[i].code, selected ? " selected" : "",
-            (available || selected) ? "" : " disabled",
+            available || selected ? "" : can_get ? " data-get=\"1\"" : " disabled",
             UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
-            available ? "" : " \xe2\x80\x94 not translated yet");
+            available ? "" : can_get ? " \xe2\x80\x94 download" : " \xe2\x80\x94 not on this board yet");
     }
     return off;
 }
@@ -1573,9 +1575,11 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         PILL_GITHUB_PATH, PILL_DISCORD_PATH);
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/language_set\" class=\"langpick\"><input type=\"hidden\" name=\"voice\">"
-        "<select name=\"lang\" data-vp=\"%s\" onchange=\"this.form.voice.value=rdVoice(this)?'1':'';this.form.submit()\" "
+        "<select name=\"lang\" data-vp=\"%s\" onchange=\"if(this.options[this.selectedIndex].getAttribute('data-get')){"
+        "location.href='/settings?tab=general&get='+this.value+'#language';return;}"
+        "this.form.voice.value=rdVoice(this)?'1':'';this.form.submit()\" "
         "title=\"Language\" data-notr>", voice_pack_lang());
-    off = append_language_options(buf, cap, off, cur_lang);
+    off = append_language_options(buf, cap, off, cur_lang, true);
     off = appendf(buf, cap, off,
         "</select></form>"
         "<button type=\"button\" id=\"themebtn\" class=\"themebtn\" onclick=\"rdTheme()\">"
@@ -1835,7 +1839,7 @@ static esp_err_t wifi_setup_page(httpd_req_t *req)
     {
         char cur[8];
         board_language_get(cur, sizeof(cur));
-        append_language_options(lang_opts, sizeof(lang_opts), 0, cur);
+        append_language_options(lang_opts, sizeof(lang_opts), 0, cur, false);
     }
     const char *lang_label = i18n_str("wifisetup.language", "Language");
     const char *password_placeholder = i18n_str("general.wifi.password_placeholder",
@@ -2643,6 +2647,10 @@ static const char LANG_CARD_JS[] =
     "f.slice(0,2).arrayBuffer().then(function(h){var b=new Uint8Array(h);"
     "if(b[0]==0x1f&&b[1]==0x8b)return put(code,f);return f.text().then(function(t){check(t);return put(code,f);});})"
     ".catch(function(e){say('Failed: '+e.message);});};"
+    /* Sent here by the header menu for a language that isn't on the board: fetch it straight away. */
+    "var g=/[?&]get=([a-z][a-z])(&|$)/.exec(location.search);"
+    "if(g){$('lgsel').value=g[1];history.replaceState(null,'','/settings?tab=general#language');"
+    "if($('lgsel').value==g[1])$('lgget').click();}"
     "var d=$('lgdbg');try{d.checked=localStorage.getItem('trdebug')=='1';}catch(e){}"
     "d.onchange=function(){try{if(d.checked)localStorage.setItem('trdebug','1');else{localStorage.removeItem('trdebug');"
     "localStorage.removeItem('trmiss');}}catch(e){}location.reload();};"
@@ -2662,7 +2670,7 @@ static int append_language_card(char *buf, size_t cap, int off)
         off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s %s%s</option>", UI_LANGUAGES[i].code,
                       strcmp(UI_LANGUAGES[i].code, cur) == 0 ? " selected" : "",
                       UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
-                      ui_language_available(UI_LANGUAGES[i].code) ? "" : " (not on this board)");
+                      ui_language_available(UI_LANGUAGES[i].code) ? "" : " (not on this board yet)");
     }
     off = appendf(buf, cap, off,
         "</select></label>"
