@@ -409,6 +409,9 @@ static void post_event(const in_evt_t *e, uint32_t wait_ms)
 }
 static void ag_cb(const ag1170_event_t *ev, void *ctx)
 {
+    /* Test mode: the injected hook state is the line's state, so the real handset and dial are ignored
+     * (telephony_test_set_enabled() brings the lines back in step with them when it ends). */
+    if (s_test_enabled) return;
     in_evt_t e = { .line = ev->line, .digit = 0 };
     switch (ev->type) {
         case AG1170_EV_OFFHOOK: e.type = IN_OFFHOOK; break;
@@ -4385,9 +4388,19 @@ esp_err_t telephony_start(void)
 /* ---- test/verification injection (host DVT harness) ---- */
 void telephony_test_set_enabled(bool on)
 {
+    if (on == s_test_enabled) return;
+    /* Entering: every handset counts as down until one is injected, so a line whose real handset is up hangs up.
+     * Leaving: each line goes back to what its real handset says. Either way the FSM hears about the change. */
     s_test_enabled = on;
-    if (!on) {
-        for (int i = 0; i < NLINES; i++) s_test_offhook[i] = false;
+    for (int i = 0; i < NLINES_ACTIVE; i++) {
+        bool real = ag1170_is_offhook(i);
+        bool was = on ? real : s_test_offhook[i];
+        bool now = on ? false : real;
+        s_test_offhook[i] = false;
+        if (was != now) {
+            in_evt_t e = { .line = i, .type = now ? IN_OFFHOOK : IN_ONHOOK, .digit = 0 };
+            post_event(&e, 50);
+        }
     }
     ESP_LOGW(TAG, "TEST MODE %s%s", on ? "ENABLED" : "disabled",
              on ? " (hook/digit injection active)" : "");
