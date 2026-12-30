@@ -6,7 +6,7 @@
 
 From a board that arrives from the fab with its surface-mount parts on to a board ready to flash. It's the [v6 build](build-v6.md) with these differences:
 
-- **Wired Ethernet is an option:** a 2×4 header (J5) and a small [adapter board](#7-the-ethernet-adapter-optional) with a W5500 module on it.
+- **Wired Ethernet is an option:** a 2×4 socket (J5) and a small [adapter board](#7-the-ethernet-adapter-optional) with a W5500 module on it.
 - **The fab can fit more for you:** the 470 µF capacitors, the TVS diode and the DC jack have footprints that take a surface-mount part or a through-hole one.
 - **3-wire phones:** a place for a bell capacitor on each line (C29, C30).
 - **Tip and Ring pins** beside each phone jack, for wiring a phone without a plug.
@@ -20,7 +20,7 @@ From a board that arrives from the fab with its surface-mount parts on to a boar
 | Choice | Options |
 |--------|---------|
 | **Lines** | one (line 0) or two: the second line needs U3, J8 and C17, with nothing else to set |
-| **Ethernet (J5)** | fit the header and build the adapter if you want a wired connection. Without them the board uses Wi-Fi, as v6 does |
+| **Ethernet (J5)** | fit the socket and build the adapter if you want a wired connection. Without them the board uses Wi-Fi, as v6 does |
 | **Extra I/O (J10)** | fit it if you'll use the pin outputs |
 | **Accessory header (J11)** | fit it for the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) or another I²C add-on |
 | **3-wire phone** | fit C30 (line 0) or C29 (line 1) only if your phone needs a bell capacitor ([step 7](#step-7-c30-and-c29-bell-capacitors-3-wire-phones-only)) |
@@ -52,7 +52,7 @@ Links for the parts v7 shares with earlier boards are in the [parts list](bom.md
 | **C17** | 470 µF 16 V, as C16 | 1 | two lines | line 1, polarized. Skip if the fab fitted it |
 | **D12** | P6KE82**A** (through-hole) or SMBJP6KE82A (SMD) TVS diode | 1 | optional, recommended | line protection, polarized. Skip if the fab fitted it |
 | **J1** | DC barrel jack, 5.5 × 2.1 mm through-hole, or DC-050-20 (SMD) | 1 | optional, recommended | Skip if the fab fitted it |
-| **J5** | 2×4 pin header, male, 2.54 mm | 1 | Ethernet | takes the adapter board |
+| **J5** | 2×4 socket, female, 2.54 mm | 1 | Ethernet | takes the adapter board's pins. A socket here leaves no bare 5 V pins on the board |
 | **J10** | JST XH 7-pin, vertical, **B7B-XH-A** | 1 | extra I/O | mates with an XHP-7 housing and SXH-001T-P0.6 crimps |
 | **J11** | JST XH 5-pin, right-angle, **S5B-XH-A** | 1 | payphone / I²C add-ons | mates with XHP-5. Pin 1 is +5 V ([pinout](hardware-smd7.md#8-j11-ic-accessory-header)) |
 | **J2** | 1×8 pin header, 2.54 mm | 1 | optional | for the Bluetooth board; pin 1 is 3.3 V |
@@ -142,7 +142,7 @@ Step 1 (JP2, JP3) must be done first. No pin has to be removed from the clone.
 
 ### Step 4: headers and the DC jack (all optional)
 
-- **J5**, 2×4 pins, for the Ethernet adapter. Long pins up, short pins through the board. **It must stand straight**, because the adapter plugs down onto it: solder one pin, check it from two sides, then do the rest.
+- **J5**, a 2×4 socket, for the Ethernet adapter. **It must stand straight**, because the adapter plugs down into it: solder one pin, check it from two sides, then do the rest.
 - **J2**, 1×8 pins, for the BT401 Bluetooth board. Pin 1 matches the silkscreen and carries **3.3 V**. Pin 4 is labelled "15" on the board but isn't connected.
 - **J1**, the DC jack, if the fab didn't fit it. The through-hole jack has chunky pins, so use a hot iron and give the solder a moment to flow into the slots.
 - **J10**, 7 pins, extra I/O. The holes take either a standard 2.54 mm pin header or the JST XH header (B7B-XH-A).
@@ -150,11 +150,11 @@ Step 1 (JP2, JP3) must be done first. No pin has to be removed from the clone.
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/photo-placeholder.svg" alt="J5, the 2×4 Ethernet header, fitted on a v7 board"></td>
+    <td width="50%"><img src="pics/build-v7/16-finished.jpg" alt="A v7 board with J5, a black 2×4 socket, at the right-hand end below the ESP32 module"></td>
     <td width="50%"><img src="pics/build-v6/v6_dc_jack.jpg" alt="DC jack and connectors on a v6 board"></td>
   </tr>
   <tr>
-    <td align="center">J5 fitted, at the bottom right (<code>pics/build-v7/04-j5.jpg</code>)</td>
+    <td align="center">J5, the black 2×4 socket at the right-hand end</td>
     <td align="center">DC jack, J11 (white, beside the module) and J2 (black) on a v6</td>
   </tr>
 </table>
@@ -199,7 +199,7 @@ Nothing plugged into the phone jacks, J5 or J11 yet.
 - Measure +5 V and 3.3 V (J10 pins 1 and 6): both within a few percent. On the DC jack, +5 V reads a few tenths of a volt below the supply.
 - Then plug in a phone. It does nothing yet: there's no firmware.
 
-![A finished v7 board](assets/photo-placeholder.svg) *A finished v7 board (`pics/build-v7/16-finished.jpg`)*
+![A finished one-line v7 board: the module, U4, J9 and J5 fitted by hand; the 470 µF capacitors and the DC jack placed by the fab](pics/build-v7/16-finished.jpg) *A finished one-line v7 board. On this one the fab fitted the 470 µF capacitors, D12 and the DC jack*
 
 ## 7. The Ethernet adapter (optional)
 
@@ -208,30 +208,43 @@ The adapter is a small board, [`W5500_adapter_board_v1`](https://github.com/Inac
 <table>
   <tr>
     <td width="50%"><img src="pics/build-v7/w5500_adapter_top.png" alt="The adapter from above: the two rows of module holes at the top and bottom, and an arrow showing the RJ45 port faces right"></td>
-    <td width="50%"><img src="pics/build-v7/w5500_adapter_bottom.png" alt="The adapter's underside: the 2×4 socket J1, the regulator U2 and the small parts"></td>
+    <td width="50%"><img src="pics/build-v7/w5500_adapter_bottom.png" alt="The adapter's underside: the 2×4 position J1, the regulator U2 and the small parts"></td>
   </tr>
   <tr>
     <td align="center">Top: the module goes here, its RJ45 port the way the arrow points</td>
-    <td align="center">Underside: the 2×4 socket (J1) and the surface-mount parts</td>
+    <td align="center">Underside: J1 (drawn with a socket; fit pins) and the surface-mount parts</td>
   </tr>
 </table>
 
 | Ref | Part | Qty | Notes |
 |-----|------|-----|-------|
 | **U1** | W5500 module: WIZnet **WIZ850io**, or a clone with the same two rows of 6 pins | 1 | on the top |
-| **J1** | 2×4 socket, female, 2.54 mm | 1 | on the **underside** |
+| **J1** | 2×4 pin header, male, 2.54 mm | 1 | on the **underside**, pins pointing down |
 | | 1×6 socket, female, 2.54 mm | 2 | optional, to plug the module in instead of soldering it |
 | U2, C1, C2, C4, C5, R1 | regulator and small parts | | surface-mount, on the underside: placed by the fab. Values and part numbers are in the [adapter's README](https://github.com/InaccurateLabs/Analog-Redial/blob/main/Ethernet/W5500_adapter_board_v1/README.md) |
 
 1. **Check your module against the board first.** Sellers' pin drawings are often seen from below. The first pin of each row is GND, which beeps to the RJ45's metal shell: those two pins go in the square holes.
-2. **Solder J1 on the underside**, opening facing down. The easy way to get it straight is to plug it onto J5 and set the adapter on top.
+2. **Solder J1 on the underside**, pins pointing down (the top says "Pins go DOWN"). The easy way to get it straight is to plug the header into J5 and set the adapter on top.
+
+![The adapter's underside as it arrives: U2, the capacitors and R1 placed by the fab](pics/build-v7/w5500-adapter-underside.jpg) *The adapter's underside as it arrives*
 3. **Solder the module (or its two sockets) on the top**, RJ45 facing the way the arrow points.
+
+<table>
+  <tr>
+    <td width="50%"><img src="pics/build-v7/w5500-module-and-adapter.jpg" alt="A finished adapter with its W5500 module, beside a bare adapter board"></td>
+    <td width="50%"><img src="pics/build-v7/w5500-adapter-soldered.jpg" alt="The underside of a finished adapter: the module's two rows of pins soldered, and the 2×4 pins pointing down"></td>
+  </tr>
+  <tr>
+    <td align="center">A finished adapter, beside a bare board</td>
+    <td align="center">Its underside: the module's pins soldered, J1's pins pointing down</td>
+  </tr>
+</table>
 4. With the meter, check that J1's 5V and GND pins aren't shorted, and that the module's 3V3 and GND pins aren't either.
-5. **Turn the power off**, then plug the adapter onto J5. The RJ45 faces off the right-hand end of the main board, and the adapter's edge lines up with the board's edge. "5V" on the adapter goes to "5V" on J5. **Turned round, or shifted by a row, it would short the 5 V supply or put 5 V on the ESP32's pins,** so look before you power it.
+5. **Turn the power off**, then plug the adapter into J5. The RJ45 faces off the right-hand end of the main board, and the adapter's edge lines up with the board's edge. "5V" on the adapter goes to "5V" on J5. **Turned round, or shifted by a row, it would short the 5 V supply or put 5 V on the ESP32's pins,** so look before you power it.
 
 The adapter sits over the right-hand side of the ESP32 module and the inner end of J11, and covers the module's right-hand button. Check that nothing on its underside touches the module or J11.
 
-![The Ethernet adapter on J5 of a v7 board](assets/photo-placeholder.svg) *The adapter on J5 (`pics/build-v7/17-ethernet.jpg`)*
+![The Ethernet adapter plugged into J5 of a v7 board, its RJ45 port facing off the right-hand end](pics/build-v7/17-ethernet.jpg) *The adapter on J5*
 
 ## 8. Flash it and check it
 

@@ -48,9 +48,15 @@ The full schematic is a one-page PDF: **[v7 schematic (PDF)](https://github.com/
 
 ![v7 schematic](pics/smd7_schematic.png)
 
-**The board in 3D, from above** (from KiCad; J5 is the 2×4 header at the bottom right):
+**The board in 3D, from above** (from KiCad; J5 is the 2×4 position at the bottom right):
 
 ![v7 PCB, 3D view from above](pics/V7_board_top.png)
+
+**A built board** (one line), without and with the Ethernet adapter:
+
+![A finished one-line v7 board](pics/build-v7/16-finished.jpg)
+
+![The same board with the Ethernet adapter on J5](pics/build-v7/17-ethernet.jpg)
 
 ## 1. Board overview
 
@@ -110,7 +116,7 @@ The full schematic is a one-page PDF: **[v7 schematic (PDF)](https://github.com/
 
 The ESP32-C6 has no Ethernet of its own, so Ethernet comes from a **W5500** chip on a small, cheap module with the RJ45 socket on it. The module sits on a small [adapter board](https://github.com/InaccurateLabs/Analog-Redial/tree/main/Ethernet/W5500_adapter_board_v1) that plugs down onto J5 with the RJ45 facing off the board's right-hand end. The adapter makes its own 3.3 V from J5's 5 V, so the W5500's ~130 mA never loads the board's regulators.
 
-2×4 header, 2.54 mm:
+2×4, 2.54 mm (a socket on the board, pins on the adapter):
 
 | Pin | Signal | | Pin | Signal |
 |-----|--------|---|-----|--------|
