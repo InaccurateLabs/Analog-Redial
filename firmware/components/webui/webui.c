@@ -15968,7 +15968,9 @@ static esp_err_t send_update_notice(httpd_req_t *req)
  * the call's audio and took 15 s to arrive. Free memory checked when the request comes in can't
  * see that coming, so a call alone is enough. JSON, static files and the favicon still answer. */
 #define PAGE_MIN_FREE   (28 * 1024)
-#define PAGE_MIN_BLOCK  (12 * 1024)
+/* The largest single buffer a page asks for is 8.2 KB. This was 12 KB, and a board with 48 KB free in
+ * pieces of 10 KB (after a download restarted the web server) then showed the waiting page for ever. */
+#define PAGE_MIN_BLOCK  (9 * 1024)
 /* "Load it anyway" on the waiting page lasts until the next call starts: pages open during this one, as long as
  * memory is above the limits. Those stay: on a two-line board, pages opened one after another during a call
  * took free memory from 45 KB to 6 KB (2026-12-28). */
