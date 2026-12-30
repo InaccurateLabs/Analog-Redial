@@ -4,13 +4,13 @@
 >
 > Before ordering (also noted on the schematic): change R17 from 100 kΩ to 10 kΩ (the Ethernet pull-up value that was tested), move the Ethernet header J5 to a better spot, then export fresh fab files from the PCB.
 
-The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md).
+The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md). Assembly: [Build a v7 board](../../../docs/build-v7.md).
 
 v7 is v6.1 with small changes: the same board outline, footprint and main features (two phone lines, microSD, the TCA9534A expander U6, the J11 I²C accessory header, DC-jack protection). It's a new version number, not v6.x, because pins move (microSD card-detect, the first line's PD, J10, GPIO15): it needs its own firmware build, and v6 firmware must not run on it (see Firmware).
 
 ## What changes from v6.1
 
-- **Ethernet header J5** (2×4, 2.54 mm) for a W5500 module on a small carrier board, which holds its own 5 V → 3.3 V regulator and sticks off the board's right-hand end. The microSD card's SPI lines are shared; the Ethernet chip-select is GPIO15.
+- **Ethernet header J5** (2×4, 2.54 mm) for a W5500 module on a small [adapter board](../../../Ethernet/W5500_adapter_board_v1/), which holds its own 5 V → 3.3 V regulator and lines up with the board's right-hand end, the RJ45 facing outward. The microSD card's SPI lines are shared; the Ethernet chip-select is GPIO15.
 
   | Pin | Signal | | Pin | Signal |
   |---|---|---|---|---|

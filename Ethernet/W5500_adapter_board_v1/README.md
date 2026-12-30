@@ -1,8 +1,8 @@
 # W5500 adapter board v1
 
-> ⛔ **Laid out, not built or tested yet.** Check U1's footprint against your module before ordering (see [Before ordering](#before-ordering)).
+> **Built and working on the first v7 board** (100 Mbit/s). Only one has been tried, so check U1's footprint against your module before ordering (see [Before ordering](#before-ordering)).
 
-A small carrier that adds wired Ethernet to Analog Redial **v7**. It holds a W5500 Ethernet module (a WIZnet **WIZ850io** or one of its clones: the small board with an RJ45 and two rows of 6 pins), plugs onto the main board's Ethernet header **J5**, and sticks off the main board's right-hand end so the RJ45 is reachable from the edge.
+A small carrier that adds wired Ethernet to Analog Redial **v7**. It holds a W5500 Ethernet module (a WIZnet **WIZ850io** or one of its clones: the small board with an RJ45 and two rows of 6 pins), plugs onto the main board's Ethernet header **J5**, and lines up with the main board's right-hand end, with the RJ45 facing outward. Build steps: [Build a v7 board, section 7](../../docs/build-v7.md#7-the-ethernet-adapter-optional).
 
 ## How it works
 
