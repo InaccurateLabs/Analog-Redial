@@ -49,7 +49,8 @@ static const char *TAG = "weather";
 /* Free memory and block above which the voice pack downloads with the web page still running. */
 #define ROOMY_FREE       (68 * 1024)
 #define ROOMY_BLOCK      (40 * 1024)
-#define MAX_RESUMES      40                       /* voice pack: times a broken download is picked up again */
+#define MAX_RESUMES      12                       /* voice pack: resumes in a row that bring no data before giving up */
+#define MAX_ATTEMPTS     400                      /* and connections in all (a 1.7 MB pack at one record each is about 100) */
 #define JSON_MAX         4096
 #define INDEX_MAX        8192
 #define CHUNK            2048
@@ -441,9 +442,13 @@ static const char *install(const char *base)
      * the middle of the download can split the block it would have used: the connection then fails
      * partway (seen on the payphone, 2026-12-22, at 60 to 380 KB). So a broken connection is opened
      * again where it stopped (an HTTP range request); the checksum covers the joined pieces. */
+    uint32_t last_total = 0;
+    int stalled = 0;   /* resumes in a row that brought nothing: a big pack may need many that do */
     for (int attempt = 0; !err && total < size; attempt++) {
         if (attempt > 0) {
-            if (attempt > MAX_RESUMES) { err = "the download stopped early: try again"; break; }
+            stalled = total > last_total ? 0 : stalled + 1;
+            last_total = total;
+            if (stalled > MAX_RESUMES || attempt > MAX_ATTEMPTS) { err = "the download stopped early: try again"; break; }
             ESP_LOGW(TAG, "voice pack: connection lost at %u KB (%u KB free, largest block %u KB): resuming",
                      (unsigned)(total / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                      (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
