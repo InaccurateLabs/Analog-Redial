@@ -68,7 +68,7 @@ Under **Settings → General → Language → For translators**:
 2. Translate as much as you like. A partly translated file works: the rest stays English.
 3. Send a pull request.
 
-The language list on the board (Italian, German, French, Spanish) is set in the firmware. For a language that isn't on it, open an issue and we'll add it.
+The menus offer the languages that have a translation (French and Italian so far). The Language card under Settings → General also lists German and Spanish, marked "no translation yet", so a translator can pick one and try a file. For any other language, open an issue and we'll add it to the list.
 
 ## For developers
 

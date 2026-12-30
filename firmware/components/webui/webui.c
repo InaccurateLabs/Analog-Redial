@@ -1197,13 +1197,15 @@ static const nav_tab_t NAV_TABS[] = {
  * forgetting to add it here just means that language doesn't show in the
  * picker yet (safe, obvious gap) -- board_language_set() itself still
  * accepts any code via the console/API either way. */
-typedef struct { const char *code; const char *flag; const char *name; } ui_lang_t;
+/* ready: the project has a translation for it (firmware/assets/i18n/<code>.json), so the menus offer it.
+ * The others show only on the Language card, where a translator tries a file, or once a file is on the board. */
+typedef struct { const char *code; const char *flag; const char *name; bool ready; } ui_lang_t;
 static const ui_lang_t UI_LANGUAGES[] = {
-    { "en", "\xf0\x9f\x87\xba\xf0\x9f\x87\xb8", "English" },
-    { "it", "\xf0\x9f\x87\xae\xf0\x9f\x87\xb9", "Italiano" },
-    { "de", "\xf0\x9f\x87\xa9\xf0\x9f\x87\xaa", "Deutsch" },
-    { "fr", "\xf0\x9f\x87\xab\xf0\x9f\x87\xb7", "Fran\xc3\xa7""ais" },
-    { "es", "\xf0\x9f\x87\xaa\xf0\x9f\x87\xb8", "Espa\xc3\xb1ol" },
+    { "en", "\xf0\x9f\x87\xba\xf0\x9f\x87\xb8", "English", true },
+    { "it", "\xf0\x9f\x87\xae\xf0\x9f\x87\xb9", "Italiano", true },
+    { "de", "\xf0\x9f\x87\xa9\xf0\x9f\x87\xaa", "Deutsch", false },
+    { "fr", "\xf0\x9f\x87\xab\xf0\x9f\x87\xb7", "Fran\xc3\xa7""ais", true },
+    { "es", "\xf0\x9f\x87\xaa\xf0\x9f\x87\xb8", "Espa\xc3\xb1ol", false },
 };
 #define UI_LANGUAGES_N (sizeof(UI_LANGUAGES) / sizeof(UI_LANGUAGES[0]))
 
@@ -1257,6 +1259,7 @@ static int append_language_options(char *out, size_t cap, int off, const char *c
     for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
         bool selected = strcmp(UI_LANGUAGES[i].code, cur) == 0;
         bool available = ui_language_available(UI_LANGUAGES[i].code);
+        if (!UI_LANGUAGES[i].ready && !available && !selected) continue;   /* nothing to download for it yet */
         off = appendf(out, cap, off,
             "<option value=\"%s\"%s%s>%s %s%s</option>",
             UI_LANGUAGES[i].code, selected ? " selected" : "",
@@ -2631,7 +2634,12 @@ static const char LANG_CARD_JS[] =
     ".then(function(z){return fetch('/media/i18n_'+code+'.json',{method:'POST',body:z});})"
     ".then(function(r){if(!r.ok)throw new Error(r.status==401?'sign in first':'the board refused it ('+r.status+')');"
     "return fetch('/language_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'lang='+code+(vo?'&voice=1':'')});})"
-    ".then(function(){say('Done.');if(vo)location.href='/settings?tab=clock#weather';else location.reload();});}"
+    ".then(function(){if(!vo){say('Done.');location.reload();return;}"
+    /* The board pauses its pages while the voice pack downloads: stay here, say so, and reload when it is done. */
+    "say('Translation saved. Now downloading the voice pack: this takes 2 to 3 minutes, and the pages of the board "
+    "pause meanwhile. Leave this page open: it reloads when the download is done.');"
+    "var n=0,t=setInterval(function(){n++;fetch('/api/weather',{cache:'no-store'}).then(function(r){return r.json();})"
+    ".then(function(j){if(j.pack!=2&&n>2){clearInterval(t);location.reload();}}).catch(function(){});},5000);});}"
     "function check(t){var j=JSON.parse(t);if(!j||typeof(j.strings||j)!='object')throw new Error('not a translation file');}"
     "$('lgget').onclick=function(){var code=$('lgsel').value;"
     "if(code=='en'){say('English is built in.');return;}"
@@ -2670,7 +2678,8 @@ static int append_language_card(char *buf, size_t cap, int off)
         off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s %s%s</option>", UI_LANGUAGES[i].code,
                       strcmp(UI_LANGUAGES[i].code, cur) == 0 ? " selected" : "",
                       UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
-                      ui_language_available(UI_LANGUAGES[i].code) ? "" : " (not on this board yet)");
+                      ui_language_available(UI_LANGUAGES[i].code) ? "" :
+                      UI_LANGUAGES[i].ready ? " (not on this board yet)" : " (no translation yet)");
     }
     off = appendf(buf, cap, off,
         "</select></label>"
