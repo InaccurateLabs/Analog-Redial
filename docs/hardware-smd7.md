@@ -2,7 +2,7 @@
 
 # Board reference: v7
 
-> **v7 is designed but not built yet, and there's no firmware for it yet. Don't order it.** The schematic and PCB are finished: the layout is routed and passes KiCad's design-rule and schematic checks ([KiCad project](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v7)). Until a v7 has been built and tested, build a [v6](hardware-smd6.md).
+> **v7 is being brought up: the first board is built and runs its own firmware build (`smd7`), with Ethernet working. It isn't fully tested, so don't order it yet.** The schematic and PCB are in the ([KiCad project](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v7)). Until v7 is tested, build a [v6](hardware-smd6.md).
 
 v7 is the v6.1 board with **wired Ethernet** added, a few pins moved to make room for it, and some changes that make it easier to build and to use with more phones. It has the same outline (115 × 54 mm), the same mounting holes and the same main parts as v6: two phone lines, the microSD card, the TCA9534A expander U6, the J11 I²C accessory header and the DC-jack protection. Everything not listed here works as on v6: see the [v6 reference](hardware-smd6.md), and the [v5 reference](hardware-smd5.md) for the codec, the SLIC wiring and the power tree.
 
@@ -160,9 +160,15 @@ As on v6: USB-C (the DevKit's port) or a regulated **5-6 V** into the DC jack, d
 
 ## 10. Firmware
 
-**There's no v7 firmware yet**; it comes once a v7 has been built. **Don't run v6 firmware on a v7.** The v6 build drives GPIO7 as line 0's PD, which on v7 is the card-detect switch, and it never sets U6 P4, so line 0 isn't powered up and down properly.
+v7 has its own firmware build, **`smd7`** (16 MB modules only). Build it with `idf.py -B build.smd7 -D SDKCONFIG="build.smd7/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smd7.defaults" set-target esp32c6`, then `idf.py -B build.smd7 build`, or use `flash_board.py --board smd7` for a board's first flash. **Don't run v6 firmware on a v7.** The v6 build drives GPIO7 as line 0's PD, which on v7 is the card-detect switch, and it never sets U6 P4, so line 0 isn't powered up and down properly.
 
-The v7 build will differ from v6's in four ways: line 0's PD on U6 P4, card-detect on GPIO7 with the internal pull-up, GPIO15 left alone unless Ethernet is turned on, and no BM64 option. Ethernet support (the W5500 driver) comes with it, on 16 MB modules only.
+The v7 build differs from v6's in these ways:
+
+- Line 0's PD is U6 P4, driven like line 1's (an input while the SLIC runs, low to power it down). The expander starts at boot even on a one-line board, since line 0 needs it.
+- Card-detect is GPIO7, with the ESP32's internal pull-up.
+- J10's pin outputs are P5-P7 (three, not four). GPIO3 on J10 isn't used yet.
+- No BM64 option: GPIO15 is the Ethernet chip-select. The BT401 works as on v6.
+- **Ethernet:** at boot the firmware looks for a W5500 on J5. With none, it logs one line and carries on. With one, it brings up a second network link with DHCP and the board's name. While the cable is plugged in, that link carries the board's traffic, and Wi-Fi (if set up) stays connected as a standby. A board on a cable needs no Wi-Fi at all: its setup network closes once Ethernet has an address, and the web UI is at the address the router gave it (or `<name>.local`). The console's `eth` command shows the module, cable, address and which link is in use. The chip is polled every 10 ms (J5 has no interrupt line).
 
 ## 11. Building a v7
 

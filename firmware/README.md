@@ -144,7 +144,8 @@ The default `build/` directory (and its tracked `sdkconfig`) targets v4. Every o
 | v4 (default) | `build/` | `CONFIG_BOARD_TYPE_SMD4` |
 | v2 | `build.smd2/` | `CONFIG_BOARD_TYPE_SMD2` |
 | v5, real MCU module | `build.smd5/` | `CONFIG_BOARD_TYPE_SMD5` |
-| v6 (in progress, not tested on hardware), either MCU module, JP2/JP3 to match | `build.smd6/` | `CONFIG_BOARD_TYPE_SMD6` |
+| v6, either MCU module, JP2/JP3 to match | `build.smd6/` | `CONFIG_BOARD_TYPE_SMD6` |
+| v7 (16 MB modules), with or without the Ethernet module on J5 | `build.smd7/` | `CONFIG_BOARD_TYPE_SMD7` |
 
 Create (or regenerate) a non-default board's build directory with an **explicit `-D SDKCONFIG=`** — leaving it out can silently make `idf.py` write to the *shared root* `sdkconfig` instead of the build directory you asked for:
 

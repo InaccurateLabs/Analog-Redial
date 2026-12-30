@@ -1,6 +1,6 @@
 # Analog Redial v7
 
-> ⛔ **Designed, not built yet: don't order it.** The schematic and PCB are finished: the layout is routed and passes KiCad's design-rule and schematic-parity checks. No v7 has been built or tested, and there's no v7 firmware yet. Build **v6** (`../Analog Redial v6/`) instead.
+> ⛔ **Being brought up: don't order it yet.** The first v7 is built and runs its own firmware build (`smd7`), with Ethernet working; it isn't fully tested. Build **v6** (`../Analog Redial v6/`) instead.
 >
 > Before ordering (also noted on the schematic): change R17 from 100 kΩ to 10 kΩ (the Ethernet pull-up value that was tested), move the Ethernet header J5 to a better spot, then export fresh fab files from the PCB.
 
@@ -35,7 +35,7 @@ v7 is v6.1 with small changes: the same board outline, footprint and main featur
 
 ## Firmware
 
-There's no v7 build yet; it will come once a board is built. **Don't run the v6 (`smd6`) firmware on a v7:** it drives GPIO7 as the first line's PD, which on v7 is the microSD card-detect switch, and it never sets U6 P4, so that line isn't controlled properly. The v7 build needs: the first line's PD on U6 P4, card-detect on GPIO7 (with the internal pull-up), GPIO15 left alone unless Ethernet is turned on, and no BM64.
+v7 has its own build, `smd7` (see the board reference's Firmware section). **Don't run the v6 (`smd6`) firmware on a v7:** it drives GPIO7 as the first line's PD, which on v7 is the microSD card-detect switch, and it never sets U6 P4, so that line isn't controlled properly. The v7 build needs: the first line's PD on U6 P4, card-detect on GPIO7 (with the internal pull-up), GPIO15 left alone unless Ethernet is turned on, and no BM64.
 
 ## Files
 

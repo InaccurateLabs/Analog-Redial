@@ -219,7 +219,7 @@ static int cmd_v6check(int argc, char **argv)
             }
         }
         for (int n = 0; n < LINE_EXP_SPARE_N; n++) line_exp_set_spare(n, was[n]);
-        if (!bad) v6_line("PASS", "J10 P4-P7: each pin drives high and low on its own");
+        if (!bad) v6_line("PASS", "J10 P%d-P7: each pin drives high and low on its own", BOARD_EXP_BIT_SPARE0);
     } else if (!j10) {
         v6_line("INFO", "J10 not tested ('v6check j10' switches P4-P7 for a moment)");
     }
@@ -271,7 +271,7 @@ static int cmd_board_info(int argc, char **argv)
     printf("pcb_recorded: %s\n", recorded[0] ? recorded : "-");
     /* What the bus says, whatever this build is for: v6 has U6 at 0x38. */
     int v6 = board_looks_like_v6();
-    printf("pcb_hw: %s\n", v6 < 0 ? "-" : v6 ? "v6 (expander at 0x38)" : "not v6");
+    printf("pcb_hw: %s\n", v6 < 0 ? "-" : v6 ? "v6 or v7 (expander at 0x38)" : "not v6");
     printf("firmware: %s\n", esp_app_get_description()->version);
     printf("lines: %d\n", BOARD_NUM_LINES);
     printf("i2c: SDA=%d SCL=%d\n", BOARD_I2C_SDA, BOARD_I2C_SCL);
