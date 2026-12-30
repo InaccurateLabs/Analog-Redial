@@ -1,5 +1,6 @@
 /* weather.c -- see weather.h. */
 #include "weather.h"
+#include "payphone.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -235,24 +236,100 @@ static const char *const FIXED[] = {
     "operator", "operator_2line", "record_prompt", "am_greeting", "wrong_number", "timer_prompt", "timer_done",
     "alarm_prompt", "alarm_done", "msg_none", "msg_menu", "msg_next", "msg_menu_last", "jenny", "wifi_setup",
     "point", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "coin_deposit", "coin_thanks", "coin_nickel", "coin_dime", "coin_quarter",
 };
 #define FIXED_N (sizeof(FIXED) / sizeof(FIXED[0]))
 static struct { uint32_t off, len; } s_fixed[FIXED_N];
 static bool s_fixed_any;
 
-static bool pack_alt(const char *name, char *alt_name, size_t alt_len, player_seg_t *seg)
+/* The payphone's "please deposit" with the board's own price in it: "coin_dep" <number> "coin_cents".
+ * Looked up once per price. */
+static struct { uint32_t off, len; } s_dep[3];
+static int s_dep_price = -1;      /* the price s_dep was looked up for */
+
+static bool index_lookup(const char *idx, const char *name, uint32_t *off, uint32_t *len);
+
+static size_t deposit_segs(player_seg_t *segs)
 {
-    if (!s_fixed_any || s_st.pack != WEATHER_PACK_READY) return false;
+    int price = payphone_cfg().price_cents;
+    if (price != s_dep_price) {
+        char num[8];
+        snprintf(num, sizeof(num), "n%d", price);
+        const char *want[3] = { "coin_dep", num, "coin_cents" };
+        memset(s_dep, 0, sizeof(s_dep));
+        char *idx = read_index();
+        if (!idx) return 0;
+        for (int i = 0; i < 3; i++) {
+            uint32_t o, l;
+            if (index_lookup(idx, want[i], &o, &l)) { s_dep[i].off = o; s_dep[i].len = l; }
+        }
+        free(idx);
+        s_dep_price = price;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (!s_dep[i].len) return 0;      /* a price past the pack's numbers: the general message */
+        segs[i] = (player_seg_t){ .off = s_dep[i].off, .len = s_dep[i].len, .gap_ms = i < 2 ? 60 : 0 };
+    }
+    return 3;
+}
+
+/* The language of a clip a speech server made, from the voice named in its tag ("redial-tts
+ * voice=if_sara ..."; a Kokoro voice's first letter is its language). "" for anything else: a
+ * recording, or a file of the user's from elsewhere. */
+static const char *own_clip_lang(const char *name)
+{
+    storage_reader_t rd = { 0 };
+    if (storage_read_open(name, &rd) != ESP_OK) return "";
+    char h[160];
+    size_t n = storage_read_chunk(&rd, h, sizeof(h));
+    storage_read_close(&rd);
+    static const char KEY[] = "redial-tts voice=";
+    for (size_t i = 0; i + sizeof(KEY) <= n; i++) {
+        if (memcmp(h + i, KEY, sizeof(KEY) - 1) != 0) continue;
+        switch (h[i + sizeof(KEY) - 1]) {
+        case 'a': case 'b': return "en";
+        case 'f': return "fr";
+        case 'i': return "it";
+        case 'e': return "es";
+        default:  return "";
+        }
+    }
+    return "";
+}
+
+/* The table's entry for `name` if the pack's version is the one to play, else -1. A copy of the user's
+ * comes first when it is a recording or speaks the pack's language; one a speech server spoke in another
+ * language gives way (it is still there, and is heard again with a pack in its own language). */
+static int pack_clip(const char *name)
+{
+    if (!s_fixed_any || s_st.pack != WEATHER_PACK_READY) return -1;
     size_t n = strlen(name);
-    if (n < 5 || strcmp(name + n - 4, ".wav") != 0) return false;
+    if (n < 5 || strcmp(name + n - 4, ".wav") != 0) return -1;
     for (size_t i = 0; i < FIXED_N; i++) {
         if (strlen(FIXED[i]) != n - 4 || strncmp(FIXED[i], name, n - 4) != 0) continue;
-        if (!s_fixed[i].len) return false;
-        *seg = (player_seg_t){ .off = s_fixed[i].off, .len = s_fixed[i].len, .gap_ms = 0 };
-        snprintf(alt_name, alt_len, "%s", WEATHER_PACK_NAME);
-        return true;
+        if (!s_fixed[i].len) return -1;
+        if (storage_has_own(name)) {
+            const char *l = own_clip_lang(name);
+            if (!l[0] || strcmp(l, s_st.pack_lang) == 0) return -1;
+        }
+        return (int)i;
     }
-    return false;
+    return -1;
+}
+
+bool weather_pack_speaks(const char *name) { return pack_clip(name) >= 0; }
+
+static size_t pack_alt(const char *name, char *alt_name, size_t alt_len, player_seg_t *segs)
+{
+    int i = pack_clip(name);
+    if (i < 0) return 0;
+    snprintf(alt_name, alt_len, "%s", WEATHER_PACK_NAME);
+    if (strcmp(name, PAYPHONE_DEPOSIT_CLIP) == 0) {
+        size_t n = deposit_segs(segs);
+        if (n) return n;
+    }
+    segs[0] = (player_seg_t){ .off = s_fixed[i].off, .len = s_fixed[i].len, .gap_ms = 0 };
+    return 1;
 }
 
 /* Is the file still there (or back)? The Storage tab, a card swap or an upload can change that behind
@@ -295,6 +372,7 @@ static void pack_check(void)
     }
     bool any = false;
     s_fixed_any = false;   /* nothing plays from the table while it is rewritten */
+    s_dep_price = -1;
     for (size_t i = 0; i < FIXED_N; i++) {
         char key[24];
         snprintf(key, sizeof(key), "f_%s", FIXED[i]);

@@ -83,6 +83,9 @@ void weather_set_busy_hook(bool (*busy)(void));
 esp_err_t weather_remove_pack(void);
 /* Looks again whether the pack file is there (the Storage tab can delete it): cheap, for the weather card. */
 void weather_pack_recheck(void);
+/* True if the pack's version of the built-in prompt `name` ("operator.wav") is what plays, in the pack's
+ * language: the board has no copy of its own, or one a speech server spoke in another language. */
+bool weather_pack_speaks(const char *name);
 void weather_pack_changed(void);   /* the pack file was written by something else: check it again */
 
 /* Fetches the forecast now, in the background. */

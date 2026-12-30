@@ -2543,7 +2543,8 @@ static void handle_action(int line, const dialplan_action_t *a)
             /* A two-line board's built-in prompt also mentions 321 (call the
              * other phone); an uploaded or generated operator.wav wins. */
             const char *op = "operator.wav";
-            if (board_hw_config_get().num_lines >= 2 && !storage_has_own(op)) op = "operator_2line.wav";
+            if (board_hw_config_get().num_lines >= 2 &&
+                (!storage_has_own(op) || weather_pack_speaks(op))) op = "operator_2line.wav";
             esp_err_t pe = player_play(line, op, clip_done_cb, NULL);
             if (pe != ESP_OK && op[8] == '_') { op = "operator.wav"; pe = player_play(line, op, clip_done_cb, NULL); }
             if (pe == ESP_OK) {

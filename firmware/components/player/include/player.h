@@ -65,10 +65,12 @@ typedef struct {
     uint16_t gap_ms;
 } player_seg_t;
 
-/* A stand-in for a clip the board has no copy of its own of (only the built-in English one, or none):
- * the hook may name another file and the piece of it to play instead. The voice pack (weather.h) uses it
- * to speak the built-in prompts in its own language. Asked on every plain play; must be quick. */
-typedef bool (*player_alt_fn)(const char *name, char *alt_name, size_t alt_len, player_seg_t *seg);
+/* A stand-in for a clip: the hook may name another file and the pieces of it (up to PLAYER_ALT_SEGS, their
+ * number returned; 0 = play the clip itself). The voice pack (weather.h) uses it to speak the board's own
+ * prompts in its language, and decides which copies of the user's come first. Asked on every plain play;
+ * must be quick. */
+#define PLAYER_ALT_SEGS 3
+typedef size_t (*player_alt_fn)(const char *name, char *alt_name, size_t alt_len, player_seg_t *segs);
 void player_set_alt(player_alt_fn fn);
 
 /* Like player_play(), but plays only the listed pieces of the file, in order,

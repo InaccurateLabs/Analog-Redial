@@ -3085,6 +3085,9 @@ static int regen_build(regen_item_t *it, int max)
     char expanded[PROMPT_TEXT_MAX + 64];
     for (size_t i = 0; i < np; i++) {
         if (!is_wav_name(list[i].name) || !list[i].text[0]) continue;
+        /* A text from before the language changed, whose message the voice pack now speaks: read by the new
+         * language's voice it would come out wrong and replace the pack's. An edited text is made. */
+        if (weather_pack_speaks(list[i].name) && !prompts_text_pending(&list[i])) continue;
         expand_prompt_vars(list[i].text, expanded, sizeof(expanded));
         regen_add(it, &n, max, list[i].name, expanded, true);
     }
@@ -4135,6 +4138,9 @@ static int append_prompt_field_rows(char *buf, size_t cap, int off, const char *
                      : "Up to date with the generated audio.")
         : (text[0] ? ""   /* the built-in text, shown as it is: nothing to flag */
                    : "No text set — this clip stays silent/skipped until generated.");
+    if (weather_pack_speaks(clip_name))
+        status = "The voice pack's own message plays now, in its language. To use your own words, write them here in "
+                 "that language and generate the audio.";
 
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/prompt_text_set\" class=\"settings-form\">"

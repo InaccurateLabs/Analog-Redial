@@ -677,6 +677,9 @@
   "Up to date with the generated audio. Type <1/> to say this board's name.": {
    "where": "settings/phone"
   },
+  "The voice pack's own message plays now, in its language. To use your own words, write them here in that language and generate the audio. Type <1/> to say this board's name.": {
+   "where": "settings/phone"
+  },
   "Save text": {
    "where": "settings/phone"
   },

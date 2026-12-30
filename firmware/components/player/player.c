@@ -543,13 +543,14 @@ static esp_err_t play_start(int line, const char *storage_name, player_done_cb_t
                             bool chained, uint16_t lead_in_ms, const player_seg_t *segs, size_t nsegs)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES) return ESP_ERR_INVALID_ARG;
-    /* A built-in prompt the user hasn't replaced may be spoken from the voice pack, in its language. */
+    /* The board's own prompts may be spoken from the voice pack, in its language. */
     char alt[STORAGE_MAX_NAME];
-    player_seg_t alt_seg;
-    if (!segs && s_alt && s_alt(storage_name, alt, sizeof(alt), &alt_seg) && !storage_has_own(storage_name)) {
+    player_seg_t alt_segs[PLAYER_ALT_SEGS];
+    size_t alt_n = !segs && s_alt ? s_alt(storage_name, alt, sizeof(alt), alt_segs) : 0;
+    if (alt_n) {
         storage_name = alt;
-        segs = &alt_seg;
-        nsegs = 1;
+        segs = alt_segs;
+        nsegs = alt_n;
     }
     /* A clip that was told to stop may still be winding down: its reader can be inside a storage
      * read that takes 200 ms or more, longer than the callers' own waits. Give it time to go,

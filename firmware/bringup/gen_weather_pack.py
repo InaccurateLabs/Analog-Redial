@@ -24,7 +24,8 @@ Clip names are the same in every language: a language changes what a clip says, 
 when it is played, so its texts are written to make a sentence in the board's fixed
 order (clk_local, then clk_time; a clip a language doesn't need is "", a short silence).
 "n1f" is the feminine "one" the clock says before hour, minute and second, and "f_<name>"
-replaces the built-in clip <name>.wav.
+replaces the board's prompt <name>.wav (unless the user recorded their own, or made one in this language).
+"coin_dep" and "coin_cents" go around the payphone's price.
 
 so the board stores a single file (its file lists stop at 100 entries) and plays
 pieces of it. weather_en.json gives the pack's size and SHA-256; the board checks
@@ -206,6 +207,14 @@ PHRASES_FR = {
     "f_wifi_setup": "Configuration Wi-Fi. Le téléphone redémarre avec son propre réseau Wi-Fi. Rejoignez-le depuis un "
                     "téléphone ou un ordinateur, puis ouvrez cent quatre-vingt-douze, point, cent soixante-huit, "
                     "point, quatre, point, un, dans un navigateur.",
+    # The payphone: "coin_dep" <the price> "coin_cents", or f_coin_deposit for a price past the numbers.
+    "coin_dep": "Veuillez insérer",
+    "coin_cents": "centimes.",
+    "f_coin_deposit": "Veuillez insérer des pièces.",
+    "f_coin_thanks": "Merci.",
+    "f_coin_nickel": "J'ai faim !",
+    "f_coin_dime": "Miam miam.",
+    "f_coin_quarter": "Merci.",
     "f_point": "point",
     **{f"f_{i}": w for i, w in enumerate(
         ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf"])},
@@ -309,6 +318,14 @@ PHRASES_IT = {
     "f_wifi_setup": "Configurazione Wi-Fi. Il telefono si riavvia con una propria rete Wi-Fi. Collegatevi a quella rete "
                     "da un telefono o da un computer, poi aprite centonovantadue, punto, centosessantotto, "
                     "punto, quattro, punto, uno, in un browser.",
+    # The payphone: "coin_dep" <the price> "coin_cents", or f_coin_deposit for a price past the numbers.
+    "coin_dep": "Inserite",
+    "coin_cents": "centesimi.",
+    "f_coin_deposit": "Inserite le monete, per favore.",
+    "f_coin_thanks": "Grazie.",
+    "f_coin_nickel": "Ho fame!",
+    "f_coin_dime": "Gnam gnam.",
+    "f_coin_quarter": "Grazie.",
     "f_point": "punto",
     **{f"f_{i}": w for i, w in enumerate(
         ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove"])},

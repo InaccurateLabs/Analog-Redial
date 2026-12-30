@@ -225,6 +225,7 @@
   "Default greeting": "Annuncio predefinito",
   "Spoken prompt text": "Testo del messaggio parlato",
   "Up to date with the generated audio. Type <1/> to say this board's name.": "Aggiornato rispetto all'audio generato. Scrivi <1/> per far dire il nome di questa scheda.",
+  "The voice pack's own message plays now, in its language. To use your own words, write them here in that language and generate the audio. Type <1/> to say this board's name.": "In questo momento si sente il messaggio del pacchetto vocale, nella sua lingua. Per usare parole tue, scrivile qui in quella lingua e genera l'audio. Scrivi <1/> per far dire il nome di questa scheda.",
   "Save text": "Salva testo",
   "Save the text, have your VoIP server speak it, and store the audio here": "Salva il testo, fallo pronunciare dal tuo server VoIP e conserva qui l'audio",
   "Save & generate on server": "Salva e genera sul server",
