@@ -2376,11 +2376,15 @@ static int cmd_codec_upset(int argc, char **argv)
     return 0;
 }
 
-/* web_starve <1|0>: the web server stopped with no memory to start again (1), and the memory back (0). */
+/* web_starve <1|2|0>: the web server stopped with no memory to start again (1; 2 = and without checking first),
+ * and the memory back (0). */
 void webui_bench_starve(bool on);   /* webui.c, bench builds only */
 static int cmd_web_starve(int argc, char **argv)
 {
-    webui_bench_starve(argc > 1 && atoi(argv[1]));
+    extern bool g_bench_skip_check;
+    int mode = argc > 1 ? atoi(argv[1]) : 0;
+    g_bench_skip_check = mode == 2;
+    webui_bench_starve(mode != 0);
     printf("web_starve: largest free block %u\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     return 0;
 }

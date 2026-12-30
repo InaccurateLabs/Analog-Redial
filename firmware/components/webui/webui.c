@@ -16103,6 +16103,12 @@ static esp_err_t post_guard(httpd_req_t *req)
  * Deliberately no ESP_LOGx on the way to the restart: if logging is what's
  * stuck, a log call here would hang the watchdog as well. The reason crosses
  * the restart in RTC memory and is logged properly on the next boot. */
+#ifdef CONFIG_AUDIO_CONVERT_MP3
+#define HTTPD_STACK  32768
+#else
+#define HTTPD_STACK  16384
+#endif
+#define HTTPD_START_BLOCK (HTTPD_STACK + 256)   /* one free block this big, or webui_start() doesn't try */
 #define WD_PERIOD_MS 20000
 #define WD_WAIT_MS   5000
 #define WD_MISSES    4
@@ -16131,7 +16137,17 @@ static volatile bool         s_retry_ok;
 static void server_retry_task(void *arg)
 {
     (void)arg;
+    /* The echo cancellers of idle lines hold some 15 KB each, and may have taken it back in the very place
+     * the server's stack was: they lend it for a moment. */
+    bool lent = net_job_begin(0);
+    if (lent && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= HTTPD_START_BLOCK) {
+        net_job_end();
+        lent = false;
+    }
+    bool freed = lent && aec_release_buffers();
     s_retry_ok = webui_start() == ESP_OK;
+    if (freed) aec_restore_buffers();
+    if (lent) net_job_end();
     ESP_LOGI(TAG, "watchdog: starting the web server again %s (%u bytes of stack to spare)",
              s_retry_ok ? "worked" : "failed", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     xTaskNotifyGive(s_retry_waiter);
@@ -16243,9 +16259,29 @@ bool webui_resume(void)
     return err == ESP_OK;
 }
 
+/* httpd_start() opens its sockets first and leaves them open when its task can't be created (ESP-IDF v5.2.8),
+ * so every later try would fail with "address in use" until a restart. Nothing else uses these two ports. */
+static void close_leaked_sockets(uint16_t server_port, uint16_t ctrl_port)
+{
+    for (int fd = LWIP_SOCKET_OFFSET; fd < LWIP_SOCKET_OFFSET + CONFIG_LWIP_MAX_SOCKETS; fd++) {
+        struct sockaddr_storage a;
+        socklen_t len = sizeof(a);
+        if (getsockname(fd, (struct sockaddr *)&a, &len) != 0) continue;
+        uint16_t port = ntohs(a.ss_family == AF_INET6 ? ((struct sockaddr_in6 *)&a)->sin6_port
+                                                      : ((struct sockaddr_in *)&a)->sin_port);
+        int type = 0, listening = 0;
+        socklen_t tl = sizeof(type), ll = sizeof(listening);
+        getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &tl);
+        getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &listening, &ll);
+        if ((port == server_port && type == SOCK_STREAM && listening) || (port == ctrl_port && type == SOCK_DGRAM))
+            close(fd);
+    }
+}
+
 #if CONFIG_BRINGUP_BENCH_FIXTURE
 /* Bench build only: stop the server as a download does and hold so much memory that it can't start again,
  * until called with false. Leaves the rest to the watchdog. */
+bool g_bench_skip_check;   /* web_starve 2: let httpd_start() itself run out of memory */
 void webui_bench_starve(bool on)
 {
     static void *hog[24];
@@ -16324,7 +16360,7 @@ esp_err_t webui_start(void)
      * REAL cost of MP3 support on this hardware (a permanent +24KB on the
      * one always-running httpd task), not the ~23KB flash delta -- see
      * audio_convert's Kconfig help text. */
-    config.stack_size = 32768;
+    config.stack_size = HTTPD_STACK;
 #else
     /* 8 KB was sized for SPIFFS-only traversal (see the comment above this
      * block). Confirmed live (2026-08ish): the Dial Codes tab, back when it
@@ -16348,22 +16384,26 @@ esp_err_t webui_start(void)
      * exposure hasn't gone away, just the one array-heavy trigger for it.
      * 16 KB is a generous, cheap (one-time, single always-running task)
      * margin against that -- no reason to walk it back now. */
-    config.stack_size = 16384;
+    config.stack_size = HTTPD_STACK;
 #endif
 
     httpd_handle_t server = NULL;
-    /* Only with room for the task's stack: httpd_start() opens the listening socket first and, when the task
-     * can't be created, leaves it open (ESP-IDF v5.2.8), so every later try fails with "address in use" until
-     * a restart. The 2 KB on top is what it allocates itself before the stack. */
+    /* Only with room for the task's stack. Keep the margin small: with 2 KB on top, 17.9 KB free was refused
+     * and the board restarted for nothing (2026-12-29). If it fails after all, close_leaked_sockets(). */
     size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (largest < config.stack_size + 2048) {
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+    extern bool g_bench_skip_check;
+    if (g_bench_skip_check) largest = HTTPD_START_BLOCK;
+#endif
+    if (largest < HTTPD_START_BLOCK) {
         ESP_LOGW(TAG, "web server not started: the largest free block is %u bytes, it needs %u",
-                 (unsigned)largest, (unsigned)(config.stack_size + 2048));
+                 (unsigned)largest, (unsigned)HTTPD_START_BLOCK);
         return ESP_ERR_NO_MEM;
     }
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "httpd_start failed: %s", esp_err_to_name(err));
+        if (err == ESP_ERR_HTTPD_TASK) close_leaked_sockets(config.server_port, config.ctrl_port);
         return err;
     }
     s_server = server;
