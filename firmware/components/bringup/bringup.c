@@ -2375,6 +2375,15 @@ static int cmd_codec_upset(int argc, char **argv)
     printf("codec_upset: %s\n", esp_err_to_name(es8388_upset()));
     return 0;
 }
+
+/* web_starve <1|0>: the web server stopped with no memory to start again (1), and the memory back (0). */
+void webui_bench_starve(bool on);   /* webui.c, bench builds only */
+static int cmd_web_starve(int argc, char **argv)
+{
+    webui_bench_starve(argc > 1 && atoi(argv[1]));
+    printf("web_starve: largest free block %u\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    return 0;
+}
 #endif /* CONFIG_BRINGUP_BENCH_FIXTURE */
 
 static int cmd_bt401_state(int argc, char **argv)
@@ -2686,6 +2695,7 @@ void bringup_console_start(void)
 #if CONFIG_BRINGUP_BENCH_FIXTURE
     register_cmd("auxpin", "Spare output pins (J10 on v6): auxpin [<id> <0|1> | <id> dial <digits>]", cmd_auxpin);
     register_cmd("codec_upset", "Reset the codec behind the driver's back, to test the repair", cmd_codec_upset);
+    register_cmd("web_starve", "Stop the web server and hold its memory (1), or give it back (0)", cmd_web_starve);
 #endif
     register_cmd("bt401_state", "BT401: show decoded link/call/name state", cmd_bt401_state);
     register_cmd("bt401_dial", "BT401: place a call: bt401_dial <number>", cmd_bt401_dial);

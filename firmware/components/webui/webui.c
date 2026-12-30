@@ -16122,6 +16122,32 @@ static void wd_alive_work(void *arg)
 
 #define STUCK_TASK_US (120 * 1000000LL)
 
+/* Starting the server and the log lines that go with it take more stack than the watchdog has: a log line
+ * alone is about 1.8 KB. From the watchdog's own task this crashed the board (2026-12-29, after a voice pack
+ * download). So a task of its own does it, which exists only for as long as it takes. */
+#define RETRY_STACK 4096
+static volatile TaskHandle_t s_retry_waiter;
+static volatile bool         s_retry_ok;
+static void server_retry_task(void *arg)
+{
+    (void)arg;
+    s_retry_ok = webui_start() == ESP_OK;
+    ESP_LOGI(TAG, "watchdog: starting the web server again %s (%u bytes of stack to spare)",
+             s_retry_ok ? "worked" : "failed", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    xTaskNotifyGive(s_retry_waiter);
+    vTaskDelete(NULL);
+}
+
+static bool server_retry(void)
+{
+    s_retry_waiter = xTaskGetCurrentTaskHandle();
+    s_retry_ok = false;
+    if (xTaskCreate(server_retry_task, "web_retry", RETRY_STACK, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS)
+        return false;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    return s_retry_ok;
+}
+
 static void webui_watchdog_task(void *arg)
 {
     (void)arg;
@@ -16153,8 +16179,7 @@ static void webui_watchdog_task(void *arg)
              * want of one free 16 KB block for its stack (memory fragmented by the job that paused
              * it). Try again each period; if it still can't, restart the board once no phone is in
              * use, which gives the memory back. */
-            if (webui_start() == ESP_OK) {
-                esp_rom_printf("webui watchdog: web server started again\n");
+            if (server_retry()) {
                 misses = 0;
             } else if (++misses >= WD_MISSES && telephony_restart_ok()) {
                 esp_rom_printf("webui watchdog: web server can't start again (memory) -- restarting\n");
@@ -16217,6 +16242,22 @@ bool webui_resume(void)
     s_paused = false;
     return err == ESP_OK;
 }
+
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+/* Bench build only: stop the server as a download does and hold so much memory that it can't start again,
+ * until called with false. Leaves the rest to the watchdog. */
+void webui_bench_starve(bool on)
+{
+    static void *hog[24];
+    if (!on) {
+        for (int i = 0; i < 24; i++) { free(hog[i]); hog[i] = NULL; }
+        return;
+    }
+    webui_pause();
+    for (int i = 0; i < 24 && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) > 12000; i++) hog[i] = malloc(8000);
+    s_paused = false;
+}
+#endif
 
 esp_err_t webui_start(void)
 {
@@ -16311,6 +16352,15 @@ esp_err_t webui_start(void)
 #endif
 
     httpd_handle_t server = NULL;
+    /* Only with room for the task's stack: httpd_start() opens the listening socket first and, when the task
+     * can't be created, leaves it open (ESP-IDF v5.2.8), so every later try fails with "address in use" until
+     * a restart. The 2 KB on top is what it allocates itself before the stack. */
+    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (largest < config.stack_size + 2048) {
+        ESP_LOGW(TAG, "web server not started: the largest free block is %u bytes, it needs %u",
+                 (unsigned)largest, (unsigned)(config.stack_size + 2048));
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "httpd_start failed: %s", esp_err_to_name(err));
