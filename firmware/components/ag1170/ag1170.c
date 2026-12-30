@@ -494,7 +494,10 @@ esp_err_t ag1170_init(const ag1170_config_t *cfg)
         ESP_LOGI(TAG, "line %d rings at %u Hz", line, s_ls[line].line_ring_hz);
     }
 
-    BaseType_t ok = xTaskCreate(monitor_task, "ag1170", 2048, NULL,
+    /* 4096: idle it uses about 320 B, but answering a ringing line stops the ring from this task, and that
+     * (with its log line) took 2.1 KB when measured through the phone test board. At 2048 every answered
+     * ring overflowed the stack and restarted the board (2026-12-18 to 2026-12-29). */
+    BaseType_t ok = xTaskCreate(monitor_task, "ag1170", 4096, NULL,
                                 configMAX_PRIORITIES - 4, &s_task);
     if (ok != pdPASS) {
         ESP_LOGE(TAG, "monitor task create failed");
