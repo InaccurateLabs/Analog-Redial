@@ -939,6 +939,8 @@ const char *voip_prov_hello_status(void) { return s_hello_status; }
 static bool (*s_web_pause)(void);
 static bool (*s_web_resume)(void);
 void voip_prov_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
+static bool (*s_line_busy)(void);
+void voip_prov_set_busy_hook(bool (*busy)(void)) { s_line_busy = busy; }
 
 static void hello_task(void *arg)
 {
@@ -948,6 +950,12 @@ static void hello_task(void *arg)
         s_hello_try_us = esp_timer_get_time();
         snprintf(s_hello_status, sizeof(s_hello_status), "Waiting for another download to finish");
         s_hello_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
+    if (s_line_busy && s_line_busy()) {      /* a handset went up while this waited its turn */
+        net_job_end();
+        s_hello_running = false;             /* s_hello_try_us untouched: the next tick looks again */
         vTaskDelete(NULL);
         return;
     }
@@ -1003,6 +1011,9 @@ static void hello_tick(void *arg)
         (s_hello_ok_us < s_unreg_since_us || now - s_hello_ok_us >= (int64_t)HELLO_UNREG_GAP_S * 1000000))
         due = true;
     if (!due) return;
+    /* Not while a phone is in use, even for a dial tone or a message: the handshake stops storage reads
+     * for seconds at a time, which is heard as gaps. The next tick looks again. */
+    if (s_line_busy && s_line_busy()) return;
     if (s_hello_try_us && s_hello_try_us != s_hello_ok_us &&
         now - s_hello_try_us < (int64_t)HELLO_RETRY_S * 1000000) return;
 

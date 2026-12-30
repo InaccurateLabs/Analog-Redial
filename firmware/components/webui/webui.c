@@ -16884,6 +16884,7 @@ esp_err_t webui_start(void)
         autoupdate_set_web_hooks(webui_pause, webui_resume);
         weather_set_web_hooks(webui_pause, webui_resume);
         weather_set_busy_hook(telephony_in_use);
+        voip_prov_set_busy_hook(telephony_in_use);
         voip_prov_set_web_hooks(webui_pause, webui_resume);
     }
 
