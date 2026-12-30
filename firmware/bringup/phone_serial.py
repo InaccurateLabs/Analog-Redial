@@ -142,6 +142,24 @@ class PhoneConsole:
             lines.append(stripped)
         return lines
 
+    def forget(self) -> None:
+        """Drop whatever the board has printed so far (before a listen())."""
+        assert self._ser is not None
+        self._ser.reset_input_buffer()
+
+    def listen(self, timeout_s: float, until: "re.Pattern | str | None" = None) -> str:
+        """What the board prints by itself (its log), with no command sent: read
+        for timeout_s, or until the pattern `until` is found. Returns the text."""
+        assert self._ser is not None
+        pat = re.compile(until) if isinstance(until, str) else until
+        deadline = time.time() + timeout_s
+        buf = ""
+        while time.time() < deadline:
+            buf += self._ser.read(256).decode("utf-8", errors="replace")
+            if pat and pat.search(_clean(buf)):
+                break
+        return _clean(buf)
+
     def is_alive(self, timeout_s: float = 2.0) -> bool:
         """True if the REPL answers an empty line with a prompt. Sends a
         newline every second: one sent while the board is still booting is

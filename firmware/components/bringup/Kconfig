@@ -1,0 +1,15 @@
+menu "Bring-up console"
+
+config BRINGUP_BENCH_FIXTURE
+    bool "Bench fixture build: the auxpin console command"
+    default n
+    help
+        For the board that drives a phone test board on a production bench,
+        not for a phone exchange in use. Adds the console command `auxpin`,
+        which sets the spare output pins (J10 on v6) and rotary-dials with
+        one, so a bench script can lift, hang up and dial the lines of a
+        board under test through relays. Leave off: released images don't
+        have it. Build with sdkconfig.fixture.defaults in a build folder of
+        its own (build.smd6_fixture).
+
+endmenu

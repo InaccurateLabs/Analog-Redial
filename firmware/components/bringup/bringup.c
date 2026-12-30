@@ -2308,6 +2308,67 @@ static int cmd_toneout(int argc, char **argv)
     return 0;
 }
 
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+/* Bench fixture builds only (Kconfig BRINGUP_BENCH_FIXTURE, sdkconfig.fixture.defaults): not in released images.
+ * auxpin: the spare output pins (auxpins.h: J10 P4-P7 on v6, GPIO18-21 on a one-line board) from the console.
+ *   auxpin                      every pin and its level
+ *   auxpin <id> <0|1>           drive it low or high and leave it there
+ *   auxpin <id> dial <digits>   rotary-dial with it: the pin must be high; each digit is that many 60 ms low /
+ *                               40 ms high pulses (0 = ten), 800 ms apart, and the pin ends high
+ * For the phone test board (a relay across each line, closed while its pin is high: high = handset lifted), so a
+ * bench script can lift, hang up and rotary-dial the phone lines of a board under test. No RAM beyond the stack. */
+#define AUXDIAL_BREAK_MS 60
+#define AUXDIAL_MAKE_MS  40
+#define AUXDIAL_GAP_MS   800
+static int cmd_auxpin(int argc, char **argv)
+{
+    char why[120], l[16];
+    int ids[AUXPINS_COUNT];
+    size_t n = auxpins_list(ids, AUXPINS_COUNT);
+    if (!auxpins_usable(why, sizeof(why))) { printf("auxpin: %s\n", why); return 1; }
+    if (argc < 3) {
+        for (size_t i = 0; i < n; i++)
+            printf("auxpin %d (%s): %d\n", ids[i], auxpins_label(ids[i], l, sizeof(l)), auxpins_level(ids[i]));
+        if (argc == 2) printf("usage: auxpin [<id> <0|1> | <id> dial <digits>]\n");
+        return argc == 2;
+    }
+    int id = atoi(argv[1]);
+    if (!auxpins_valid(id)) { printf("auxpin: %d isn't one of this board's spare pins\n", id); return 1; }
+    auxpins_label(id, l, sizeof(l));
+    if (!strcmp(argv[2], "dial")) {
+        if (argc < 4 || strspn(argv[3], "0123456789") != strlen(argv[3]) || !argv[3][0]) {
+            printf("usage: auxpin <id> dial <digits>\n"); return 1;
+        }
+        if (!auxpins_level(id)) { printf("auxpin: %s is low (handset down): set it high before dialing\n", l); return 1; }
+        /* The driver logs every change; that would stretch the pulses. */
+        esp_log_level_t was = esp_log_level_get("auxpins");
+        esp_log_level_set("auxpins", ESP_LOG_WARN);
+        esp_err_t err = ESP_OK;
+        for (const char *p = argv[3]; *p && err == ESP_OK; p++) {
+            int pulses = *p == '0' ? 10 : *p - '0';
+            TickType_t t = xTaskGetTickCount();
+            for (int k = 0; k < pulses && err == ESP_OK; k++) {
+                err = auxpins_set(id, false);
+                vTaskDelayUntil(&t, pdMS_TO_TICKS(AUXDIAL_BREAK_MS));
+                esp_err_t e2 = auxpins_set(id, true);      /* always back high, even after an error */
+                if (err == ESP_OK) err = e2;
+                vTaskDelayUntil(&t, pdMS_TO_TICKS(AUXDIAL_MAKE_MS));
+            }
+            vTaskDelay(pdMS_TO_TICKS(AUXDIAL_GAP_MS));
+        }
+        esp_log_level_set("auxpins", was);
+        if (err != ESP_OK) { printf("auxpin: %s: %s\n", l, esp_err_to_name(err)); return 1; }
+        printf("auxpin: dialed %s on %s\n", argv[3], l);
+        return 0;
+    }
+    if (strcmp(argv[2], "0") && strcmp(argv[2], "1")) { printf("usage: auxpin [<id> <0|1> | <id> dial <digits>]\n"); return 1; }
+    esp_err_t err = auxpins_set(id, argv[2][0] == '1');
+    if (err != ESP_OK) { printf("auxpin: %s: %s\n", l, esp_err_to_name(err)); return 1; }
+    printf("auxpin %d (%s): %d\n", id, l, auxpins_level(id));
+    return 0;
+}
+#endif /* CONFIG_BRINGUP_BENCH_FIXTURE */
+
 static int cmd_bt401_state(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -2614,6 +2675,9 @@ void bringup_console_start(void)
     register_cmd("bt401_dac", "BT401 DAC for the bench test: bt401_dac <auto|on|off>", cmd_bt401_dac);
     register_cmd("tonelevel", "Level of one frequency on a line's mic side: tonelevel <hz> [ms] [line]", cmd_tonelevel);
     register_cmd("toneout", "Play a sine on a line: toneout <hz> <ms> [line] [amp]", cmd_toneout);
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+    register_cmd("auxpin", "Spare output pins (J10 on v6): auxpin [<id> <0|1> | <id> dial <digits>]", cmd_auxpin);
+#endif
     register_cmd("bt401_state", "BT401: show decoded link/call/name state", cmd_bt401_state);
     register_cmd("bt401_dial", "BT401: place a call: bt401_dial <number>", cmd_bt401_dial);
     register_cmd("bt401_selftest", "BT401: check the protocol code on built-in lines", cmd_bt401_selftest);

@@ -1,0 +1,5 @@
+# Layered last, for the bench fixture's own build folder only (the board that
+# drives a phone test board; never released). Adds the `auxpin` console command.
+# Use: idf.py -B build.smd6_fixture -D SDKCONFIG="build.smd6_fixture/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smd6.defaults;sdkconfig.fixture.defaults" set-target esp32c6
+# then: idf.py -B build.smd6_fixture build
+CONFIG_BRINGUP_BENCH_FIXTURE=y

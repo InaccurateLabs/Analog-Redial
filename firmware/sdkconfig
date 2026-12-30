@@ -1952,6 +1952,12 @@ CONFIG_BOARD_TYPE_SMD4=y
 # end of Board configuration
 
 #
+# Bring-up console
+#
+# CONFIG_BRINGUP_BENCH_FIXTURE is not set
+# end of Bring-up console
+
+#
 # Player configuration
 #
 CONFIG_PLAYER_MP3=y
