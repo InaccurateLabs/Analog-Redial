@@ -68,7 +68,7 @@ Under **Settings → General → Language → For translators**:
 2. Translate as much as you like. A partly translated file works: the rest stays English.
 3. Send a pull request.
 
-The menus offer the languages that have a translation (French and Italian so far). The Language card under Settings → General also lists German and Spanish, marked "no translation yet", so a translator can pick one and try a file. For any other language, open an issue and we'll add it to the list.
+The board offers the languages that have a translation (French and Italian so far). German and Spanish are known to the firmware and appear once their file is on the board (`firmware/bringup/upload_i18n.py de <board>` puts a draft there), which is how to start one of those. For any other language, open an issue and we'll add it to the list.
 
 ## For developers
 

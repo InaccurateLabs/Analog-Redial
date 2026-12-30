@@ -1198,7 +1198,7 @@ static const nav_tab_t NAV_TABS[] = {
  * picker yet (safe, obvious gap) -- board_language_set() itself still
  * accepts any code via the console/API either way. */
 /* ready: the project has a translation for it (firmware/assets/i18n/<code>.json), so the menus offer it.
- * The others show only on the Language card, where a translator tries a file, or once a file is on the board. */
+ * The others show once their file is on the board (upload_i18n.py), which is how a translator starts one. */
 typedef struct { const char *code; const char *flag; const char *name; bool ready; } ui_lang_t;
 static const ui_lang_t UI_LANGUAGES[] = {
     { "en", "\xf0\x9f\x87\xba\xf0\x9f\x87\xb8", "English", true },
@@ -2675,11 +2675,11 @@ static int append_language_card(char *buf, size_t cap, int off)
         "onsubmit=\"this.voice.value=rdVoice(this.lang)?'1':''\"><input type=\"hidden\" name=\"voice\">"
         "<label>Language of these pages <select name=\"lang\" id=\"lgsel\" data-vp=\"%s\" data-notr>", voice_pack_lang());
     for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
+        bool here = ui_language_available(UI_LANGUAGES[i].code), sel = strcmp(UI_LANGUAGES[i].code, cur) == 0;
+        if (!UI_LANGUAGES[i].ready && !here && !sel) continue;   /* no translation to get yet */
         off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s %s%s</option>", UI_LANGUAGES[i].code,
-                      strcmp(UI_LANGUAGES[i].code, cur) == 0 ? " selected" : "",
-                      UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
-                      ui_language_available(UI_LANGUAGES[i].code) ? "" :
-                      UI_LANGUAGES[i].ready ? " (not on this board yet)" : " (no translation yet)");
+                      sel ? " selected" : "", UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
+                      here ? "" : " (not on this board yet)");
     }
     off = appendf(buf, cap, off,
         "</select></label>"
@@ -10519,7 +10519,38 @@ static esp_err_t language_set_handler(httpd_req_t *req)
     char voice[4] = "";
     if (form_field(body, "voice", voice, sizeof(voice)) && voice[0] == '1' && !weather_pack_blocker()) {
         weather_install(NULL);
-        return redirect_to(req, "/settings?tab=clock#weather");
+        /* The board's pages pause for the download a moment from now, so a normal page would arrive without
+         * its style sheet or not at all (seen on a payphone: a bare page). This one needs nothing more from
+         * the board: it waits, asks now and then whether the download is over, and goes back when it is. */
+        char back[128] = "", safe[128] = "/settings?tab=general";
+        if (httpd_req_get_hdr_value_str(req, "Referer", back, sizeof(back)) == ESP_OK) {
+            const char *path = strstr(back, "://");
+            path = path ? strchr(path + 3, '/') : NULL;
+            size_t k = 0;
+            for (; path && path[k] && k < sizeof(safe) - 1; k++) {
+                char c = path[k];
+                if (!(isalnum((unsigned char)c) || strchr("/?=&_.-#", c))) { k = 0; break; }
+            }
+            if (path && k) { memcpy(safe, path, k); safe[k] = '\0'; }
+        }
+        char html[1300];
+        int n = snprintf(html, sizeof(html),
+            "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<title>Voice pack</title>"
+            "<style>body{font:16px system-ui,sans-serif;max-width:34em;margin:3em auto;padding:0 1em}</style>"
+            "<h1>Downloading the voice pack</h1>"
+            "<p>The language is changed. The board is now downloading the voice pack for it, so the spoken "
+            "messages match. This takes 2 to 3 minutes, and the board's pages pause meanwhile.</p>"
+            "<p>Leave this page open: it goes back by itself when the download is done. Lifting a phone pauses "
+            "the download until you hang up.</p><p id=\"vw\">Waiting...</p>"
+            "<script>(function(){var n=0,t0=Date.now(),w=document.getElementById('vw');"
+            "setInterval(function(){n++;w.textContent='Waiting... '+Math.round((Date.now()-t0)/1000)+' s';"
+            "fetch('/api/weather',{cache:'no-store'}).then(function(r){return r.json();})"
+            ".then(function(j){if(j.pack!=2&&n>2)location.replace('%s');}).catch(function(){});},5000);})();</script>",
+            safe);
+        httpd_resp_set_type(req, "text/html; charset=utf-8");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        return httpd_resp_send(req, html, n);
     }
 
     /* Reachable from the header picker on every page, not just Settings ->
