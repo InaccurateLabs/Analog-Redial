@@ -11,6 +11,7 @@
 #pragma once
 
 #include "dtmf_test.h"
+#include "pulse_test.h"
 #include "payphone.h"
 #include "board.h"
 #include "esp_err.h"
@@ -260,6 +261,33 @@ telephony_dtmf_test_status_t telephony_dtmf_test_status(void);
 /* NULL until a test has finished. */
 const dtmf_test_result_t *telephony_dtmf_test_result(void);
 const char *telephony_dtmf_test_report_name(void);
+
+/* Rotary dial test: one at a time, on a line sitting on dial tone. Silences the
+ * dial tone and keeps that line's digits from the dial plan while the user
+ * dials each digit asked for (see pulse_test.h). Hanging up ends it. */
+typedef enum {
+    TEL_PULSE_TEST_IDLE = 0,
+    TEL_PULSE_TEST_RUNNING,
+    TEL_PULSE_TEST_DONE,
+    TEL_PULSE_TEST_STOPPED,
+} telephony_pulse_test_state_t;
+
+typedef struct {
+    telephony_pulse_test_state_t state;
+    int line;
+    int digit;       /* the digit to dial now */
+    int idx, total;
+} telephony_pulse_test_status_t;
+
+/* ESP_ERR_INVALID_STATE if the line isn't on dial tone or a test is running. */
+esp_err_t telephony_pulse_test_start(int line);
+void telephony_pulse_test_skip(void);
+void telephony_pulse_test_stop(void);
+telephony_pulse_test_status_t telephony_pulse_test_status(void);
+/* NULL until a test has finished. */
+const pulse_test_result_t *telephony_pulse_test_result(void);
+/* Saves and applies a line's dial pulse limits; NULL goes back to the standard ones. */
+esp_err_t telephony_pulse_timing_set(int line, const pulse_timing_t *t);
 
 /* The line's touch-tone limits. _set saves and applies; NULL goes back to the standard ones. */
 dtmf_tuning_t telephony_dtmf_tuning(int line);

@@ -6910,6 +6910,45 @@ static int append_restarts_card(char *buf, size_t cap, int off)
 }
 
 
+/* The rotary dial test card's script. RT_ (the strings) is written just before it. */
+static const char PULSE_TEST_JS[] =
+"var rdT=0,rdLast='';"
+"function rdEl(i){return document.getElementById(i);}"
+"function rdShow(i,on){rdEl(i).hidden=!on;}"
+"function rdLine(){return +rdEl('rdline').value;}"
+"function rdPost(b){return fetch('/test/pulse',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b})"
+".then(function(r){return r.json();}).then(function(d){if(d.ok){if(b=='action=save')rdLast='saved';rdPoll();}"
+"else rdEl('rdmsg').textContent=d.reason=='mem'?RD.mem:d.reason=='onhook'?RD.pickup:RD.busy;return d;})"
+".catch(function(){rdEl('rdmsg').textContent=RD.unreach;});}"
+"function rdStart(){rdShow('rdres',false);rdShow('rdlog',false);rdEl('rdmsg').textContent='';rdLast='';rdPost('action=start&line='+rdLine());}"
+"function rdCopy(){var t=rdEl('rdlog'),ok=false;t.hidden=false;t.focus();t.select();t.setSelectionRange(0,t.value.length);"
+"try{ok=!!t.value&&document.execCommand('copy');}catch(e){}rdEl('rdmsg').textContent=ok?RD.copied:RD.nocopy;}"
+"function rdLim(t){return RD.lim.replace('%1',t.min).replace('%2',t.max).replace('%3',t.gap);}"
+"function rdRows(d){var b=rdEl('rdtab');b.textContent='';d.steps.forEach(function(k){var r=b.insertRow(),w=k.d||10;"
+"[k.d,!k.n?RD.skipped:k.cur,!k.n?'-':k.rec,k.ok?k.bmin+'-'+k.bmax+' ms':k.n?RD.miss:'-']"
+".forEach(function(t,i){var c=r.insertCell();c.textContent=t;if(i==1&&k.n&&k.cur!=w)c.style.fontWeight='700';});});}"
+"function rdSummary(d){var s='Rotary dial test report\\nFirmware: '+d.fw+'\\nResult: '+d.verdict+'\\nPhone (make, model, country): \\n\\n';"
+"s+='breaks '+d.bmin+'-'+d.bmax+' ms (avg '+d.bavg+'), makes '+d.mmin+'-'+d.mmax+' ms (avg '+d.mavg+'), '+(d.pps/10)+' pulses/s, break '+d.pct+'%, bounce up to '+d.bounce+' ms\\n';"
+"s+='limits in use: '+rdLim(d.cur)+'\\nrecommended:   '+rdLim(d.rec)+'\\n\\ndigit breaks counted recommended pulse-ms\\n';"
+"d.steps.forEach(function(k){s+=k.d+' '+k.n+' '+k.cur+' '+k.rec+' '+(k.ok?k.bmin+'-'+k.bmax:'-')+'\\n';});return s;}"
+"function rdDone(d){rdRows(d);rdShow('rdres',true);rdShow('rdsave',d.can_save);"
+"var m=d.verdict=='good'?RD.good:d.verdict=='tuned'?RD.tuned:d.verdict=='slow'?RD.slow:RD.unclear;"
+"if(!d.can_save&&rdLast=='saved')m=RD.saved;rdEl('rdmsg').textContent=m;"
+"rdEl('rdsum').textContent=d.good?RD.sum.replace('%1',d.bmin+'-'+d.bmax).replace('%2',d.mmin+'-'+d.mmax).replace('%3',d.pps/10)"
+".replace('%4',rdLim(d.cur)).replace('%5',rdLim(d.rec)):'';"
+"var s=rdSummary(d);rdEl('rdlog').value=s;"
+"rdEl('rdissue').href='https://github.com/InaccurateLabs/Analog-Redial/issues/new?title='+encodeURIComponent('Rotary dial test report ('+d.verdict+')')+'&body='+encodeURIComponent(s);}"
+"function rdPoll(){clearTimeout(rdT);fetch('/api/pulse_test').then(function(r){return r.json();}).then(function(d){"
+"var run=d.state=='running';rdShow('rdkey',run);rdShow('rdskip',run);rdShow('rdstop',run);rdShow('rdstart',!run);"
+"var l=rdLine();rdShow('rdstd',!!d.tuned[l]&&!run);"
+"if(run){rdEl('rdbig').textContent=d.digit;rdEl('rdstep').textContent=RD.step.replace('%1',d.step).replace('%2',d.total);"
+"rdEl('rdmsg').textContent='';rdLast=rdLast||'run';}"
+"else if(d.state=='done'){rdDone(d);}"
+"else if(d.state=='stopped'&&rdLast=='run'){rdEl('rdmsg').textContent=RD.stopped;rdLast='';}"
+"else if(d.tuned[l]&&!rdEl('rdmsg').textContent){rdEl('rdmsg').textContent=RD.std.replace('%1',rdLim(d.lim[l]));}"
+"if(run)rdT=setTimeout(rdPoll,250);}).catch(function(){rdT=setTimeout(rdPoll,1000);});}"
+"rdEl('rdline').addEventListener('change',function(){rdEl('rdmsg').textContent='';rdPoll();});rdPoll();</script>";
+
 /* The touch-tone test card's script. DT (the strings) is written just before it. */
 static const char DTMF_TEST_JS[] =
 "var dtT=0,dtLast='';"
@@ -8574,6 +8613,72 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         i18n_str("diag.test.dtmf_copied", "Log copied. Paste it into an email or a GitHub issue."),
         i18n_str("diag.test.dtmf_nocopy", "Could not copy automatically: select everything in the box above and copy it."));
     off = appendf(buf, cap, off, "%s", DTMF_TEST_JS);
+
+    /* --- rotary dial test --- */
+    off = appendf(buf, cap, off,
+        "<div class=\"card\"><h2>%s</h2><div class=\"settings-form\">"
+        "<p class=\"hint\">%s</p>"
+        "<div class=\"toolbar sub\">"
+        "<select id=\"rdline\">%s</select>"
+        "<button type=\"button\" id=\"rdstart\" onclick=\"rdStart()\">%s</button>"
+        "<button type=\"button\" id=\"rdskip\" hidden onclick=\"rdPost('action=skip')\">%s</button>"
+        "<button type=\"button\" id=\"rdstop\" hidden onclick=\"rdPost('action=stop')\">%s</button></div>"
+        "<div id=\"rdkey\" aria-live=\"polite\" hidden style=\"margin:.6em 0\"><span>%s</span> "
+        "<b id=\"rdbig\" style=\"font-size:2.6em;line-height:1;margin-left:.2em\"></b> "
+        "<span id=\"rdstep\" class=\"hint\"></span></div>"
+        "<p class=\"hint\" id=\"rdmsg\" aria-live=\"polite\"></p>"
+        "<div id=\"rdres\" hidden><p class=\"hint\" id=\"rdsum\"></p>"
+        "<table class=\"mini\"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
+        "<tbody id=\"rdtab\"></tbody></table>"
+        "<div class=\"toolbar sub\">"
+        "<button type=\"button\" id=\"rdsave\" hidden onclick=\"rdPost('action=save')\">%s</button>"
+        "<button type=\"button\" onclick=\"rdCopy()\">%s</button>"
+        "<a class=\"button\" id=\"rdissue\" target=\"_blank\" rel=\"noopener\">%s</a></div>"
+        "<textarea id=\"rdlog\" hidden readonly rows=\"8\" style=\"width:100%%;font-family:monospace;font-size:12px;margin-top:.5em\"></textarea></div>"
+        "<div class=\"toolbar sub\"><button type=\"button\" id=\"rdstd\" hidden onclick=\"rdPost('action=std&line='+rdLine())\">%s</button></div></div></div>",
+        i18n_str("diag.test.pulse_label", "Rotary dial test"),
+        i18n_str("diag.test.pulse_hint",
+                 "For a rotary phone that dials wrong numbers or loses digits. Lift the handset, press "
+                 "Start, and dial each digit shown." HINT_FOLD
+                 "Six digits, about half a minute. Let the dial run back by itself, and wait for the next "
+                 "digit. Nothing gets dialed. It times the dial's pulses and, if the standard limits don't "
+                 "fit, offers limits for this line. Dials differ by country and slow down with age: the "
+                 "report helps more phones work without tuning, and holds only timings and the firmware version." HINT_FOLD_END),
+        tl_opts,
+        i18n_str("diag.test.dtmf_start", "Start"),
+        i18n_str("diag.test.pulse_skip", "Skip this digit"),
+        i18n_str("diag.test.dtmf_stop", "Stop"),
+        i18n_str("diag.test.pulse_dial", "Dial"),
+        i18n_str("diag.test.pulse_col_digit", "Digit"),
+        i18n_str("diag.test.pulse_col_cur", "Counted now"),
+        i18n_str("diag.test.pulse_col_rec", "With these limits"),
+        i18n_str("diag.test.pulse_col_ms", "Pulse length"),
+        i18n_str("diag.test.dtmf_save", "Save for this line"),
+        i18n_str("diag.test.pulse_copy", "Copy report"),
+        i18n_str("diag.test.dtmf_issue", "Post it on GitHub"),
+        i18n_str("diag.test.pulse_std", "Back to standard limits"));
+    off = appendf(buf, cap, off,
+        "<script>var RD={step:'%s',stopped:'%s',good:'%s',tuned:'%s',slow:'%s',unclear:'%s',saved:'%s',busy:'%s',"
+        "mem:'%s',skipped:'%s',miss:'%s',std:'%s',pickup:'%s',unreach:'%s',copied:'%s',nocopy:'%s',sum:'%s',lim:'%s'};",
+        i18n_str("diag.test.pulse_step", "Digit %1 of %2"),
+        i18n_str("diag.test.pulse_stopped", "Test stopped. Hanging up also ends it."),
+        i18n_str("diag.test.pulse_good", "This dial fits the standard limits with room to spare, so there is nothing to change."),
+        i18n_str("diag.test.pulse_tuned", "These limits fit this dial. Save them, then dial a number to check."),
+        i18n_str("diag.test.pulse_slow", "This dial is slower than any setting allows, so some digits may still be lost. It may need cleaning and oiling. Save the limits to get as close as possible, and please send the report."),
+        i18n_str("diag.test.pulse_unclear", "Too few digits came out as dialed to measure this dial. Run the test again, dialing each digit shown, and please send the report if it happens twice."),
+        i18n_str("diag.test.dtmf_saved", "Saved for this line."),
+        i18n_str("diag.test.dtmf_busy", "This line is busy. Hang up, pick up again and wait for dial tone, then press Start."),
+        i18n_str("diag.test.dtmf_mem", "The board is short of memory right now. Try again in a moment."),
+        i18n_str("diag.test.dtmf_skipped", "not tested"),
+        i18n_str("diag.test.pulse_miss", "not as dialed"),
+        i18n_str("diag.test.pulse_tuned_now", "This line is using tuned limits: %1."),
+        i18n_str("diag.test.dtmf_pickup", "Pick up the handset on this line and wait for dial tone, then press Start."),
+        i18n_str("diag.test.dtmf_unreach", "Could not reach the board. Check the connection and try again."),
+        i18n_str("diag.test.pulse_copied", "Report copied. Paste it into an email or a GitHub issue."),
+        i18n_str("diag.test.dtmf_nocopy", "Could not copy automatically: select everything in the box above and copy it."),
+        i18n_str("diag.test.pulse_sum", "This dial: pulses %1 ms long, %2 ms apart, %3 a second. Accepted now: %4. Suggested: %5."),
+        i18n_str("diag.test.pulse_lim", "pulses of %1 to %2 ms, a digit ends after %3 ms"));
+    off = appendf(buf, cap, off, "%s", PULSE_TEST_JS);
 
 
     off = append_callcap_card(buf, cap, off);
@@ -11583,6 +11688,110 @@ static esp_err_t dtmf_test_json_handler(httpd_req_t *req)
             cJSON_AddNumberToObject(o, "rec", kr->pass_rec);
             cJSON_AddNumberToObject(o, "tw", kr->twist_db10);
             cJSON_AddItemToArray(keys, o);
+        }
+    }
+    char *text = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t err = httpd_resp_sendstr(req, text ? text : "{}");
+    free(text);
+    return err;
+}
+
+/* POST /test/pulse -- action=start&line=N, skip, stop, save (the finished test's
+ * recommendation, for its line), or std&line=N (back to the standard limits). */
+static esp_err_t test_pulse_handler(httpd_req_t *req)
+{
+    char body[64], abuf[8] = {0}, lbuf[8] = {0};
+    if (!read_form_body(req, body, sizeof(body))) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body"); return ESP_OK;
+    }
+    form_field(body, "action", abuf, sizeof(abuf));
+    form_field(body, "line", lbuf, sizeof(lbuf));
+    int line = atoi(lbuf);
+    esp_err_t err = ESP_OK;
+    bool onhook = false;
+    if (!strcmp(abuf, "start")) {
+        err = telephony_pulse_test_start(line);
+        onhook = err == ESP_ERR_INVALID_STATE && telephony_state(line) == TEL_IDLE;
+    } else if (!strcmp(abuf, "skip")) {
+        telephony_pulse_test_skip();
+    } else if (!strcmp(abuf, "stop")) {
+        telephony_pulse_test_stop();
+    } else if (!strcmp(abuf, "save")) {
+        const pulse_test_result_t *r = telephony_pulse_test_result();
+        err = r ? telephony_pulse_timing_set(telephony_pulse_test_status().line, &r->recommended) : ESP_ERR_INVALID_STATE;
+    } else if (!strcmp(abuf, "std")) {
+        err = telephony_pulse_timing_set(line, NULL);
+    } else {
+        err = ESP_ERR_INVALID_ARG;
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, err == ESP_OK ? "{\"ok\":true}" :
+                              err == ESP_ERR_NO_MEM ? "{\"ok\":false,\"reason\":\"mem\"}" :
+                              onhook ? "{\"ok\":false,\"reason\":\"onhook\"}" : "{\"ok\":false,\"reason\":\"busy\"}");
+}
+
+static cJSON *pulse_timing_json(const pulse_timing_t *t)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "min", t->min_ms);
+    cJSON_AddNumberToObject(o, "max", t->max_ms);
+    cJSON_AddNumberToObject(o, "gap", t->gap_ms);
+    return o;
+}
+
+static esp_err_t pulse_test_json_handler(httpd_req_t *req)
+{
+    static const char *const STATES[] = { "idle", "running", "done", "stopped" };
+    static const char *const VERDICTS[] = { "good", "tuned", "slow", "unclear" };
+    telephony_pulse_test_status_t st = telephony_pulse_test_status();
+    const pulse_timing_t std = PULSE_TIMING_DEFAULT;
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "state", STATES[st.state]);
+    cJSON_AddNumberToObject(root, "line", st.line);
+    cJSON *tuned = cJSON_AddArrayToObject(root, "tuned"), *lim = cJSON_AddArrayToObject(root, "lim");
+    for (int l = 0; l < board_hw_config_get().num_lines; l++) {
+        pulse_timing_t t = ag1170_pulse_timing(l);
+        cJSON_AddItemToArray(tuned, cJSON_CreateBool(memcmp(&t, &std, sizeof(t)) != 0));
+        cJSON_AddItemToArray(lim, pulse_timing_json(&t));
+    }
+    if (st.state == TEL_PULSE_TEST_RUNNING) {
+        cJSON_AddNumberToObject(root, "digit", st.digit);
+        cJSON_AddNumberToObject(root, "step", st.idx + 1);
+        cJSON_AddNumberToObject(root, "total", st.total);
+    }
+    const pulse_test_result_t *r = telephony_pulse_test_result();
+    if (r) {
+        pulse_timing_t cur = ag1170_pulse_timing(st.line);
+        cJSON_AddStringToObject(root, "verdict", VERDICTS[r->verdict]);
+        cJSON_AddBoolToObject(root, "can_save", r->verdict != PULSE_VERDICT_UNCLEAR &&
+                                                memcmp(&r->recommended, &cur, sizeof(cur)) != 0);
+        cJSON_AddStringToObject(root, "fw", esp_app_get_description()->version);
+        cJSON_AddNumberToObject(root, "good", r->good_steps);
+        cJSON_AddNumberToObject(root, "bmin", r->break_min);
+        cJSON_AddNumberToObject(root, "bmax", r->break_max);
+        cJSON_AddNumberToObject(root, "bavg", r->break_avg);
+        cJSON_AddNumberToObject(root, "mmin", r->make_min);
+        cJSON_AddNumberToObject(root, "mmax", r->make_max);
+        cJSON_AddNumberToObject(root, "mavg", r->make_avg);
+        cJSON_AddNumberToObject(root, "bounce", r->bounce_max);
+        cJSON_AddNumberToObject(root, "pps", r->pps10);
+        cJSON_AddNumberToObject(root, "pct", r->break_pct);
+        cJSON_AddItemToObject(root, "cur", pulse_timing_json(&r->current));
+        cJSON_AddItemToObject(root, "rec", pulse_timing_json(&r->recommended));
+        cJSON *steps = cJSON_AddArrayToObject(root, "steps");
+        for (int k = 0; k < PULSE_TEST_STEPS; k++) {
+            const pulse_test_step_result_t *sr = &r->steps[k];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "d", sr->digit);
+            cJSON_AddNumberToObject(o, "n", sr->breaks);
+            cJSON_AddBoolToObject(o, "ok", sr->good);
+            cJSON_AddNumberToObject(o, "cur", sr->count_cur);
+            cJSON_AddNumberToObject(o, "rec", sr->count_rec);
+            cJSON_AddNumberToObject(o, "bmin", sr->good ? sr->break_min : 0);
+            cJSON_AddNumberToObject(o, "bmax", sr->break_max);
+            cJSON_AddItemToArray(steps, o);
         }
     }
     char *text = cJSON_PrintUnformatted(root);
@@ -16569,6 +16778,8 @@ esp_err_t webui_start(void)
         { .uri = "/test/dtmf",              .method = HTTP_POST, .handler = test_dtmf_handler },
         { .uri = "/api/dtmf_test",          .method = HTTP_GET,  .handler = dtmf_test_json_handler },
         { .uri = "/dtmf_report.txt",        .method = HTTP_GET,  .handler = dtmf_report_handler },
+        { .uri = "/test/pulse",             .method = HTTP_POST, .handler = test_pulse_handler },
+        { .uri = "/api/pulse_test",         .method = HTTP_GET,  .handler = pulse_test_json_handler },
         { .uri = "/ring_freq",              .method = HTTP_POST, .handler = ring_freq_handler },
         { .uri = "/api/weather",            .method = HTTP_GET,  .handler = weather_json_handler },
         { .uri = "/api/ring_test",          .method = HTTP_GET,  .handler = ring_test_json_handler },

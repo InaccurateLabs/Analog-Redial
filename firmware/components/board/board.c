@@ -1090,22 +1090,21 @@ esp_err_t board_aec_on_set(int line, uint8_t version)
     return err;
 }
 
-bool board_dtmf_tuning_get(int line, void *out, size_t len)
+static bool line_blob_get(const char *key, void *out, size_t len)
 {
     nvs_handle_t h;
     if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
     size_t got = len;
-    esp_err_t err = nvs_get_blob(h, (line == 1) ? "dtmf_t1" : "dtmf_t0", out, &got);
+    esp_err_t err = nvs_get_blob(h, key, out, &got);
     nvs_close(h);
     return err == ESP_OK && got == len;
 }
 
-esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len)
+static esp_err_t line_blob_set(const char *key, const void *data, size_t len)
 {
     nvs_handle_t h;
     esp_err_t err = nvs_open(BOARD_NAME_NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
-    const char *key = (line == 1) ? "dtmf_t1" : "dtmf_t0";
     if (data) {
         err = nvs_set_blob(h, key, data, len);
     } else {
@@ -1115,6 +1114,26 @@ esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len)
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     return err;
+}
+
+bool board_dtmf_tuning_get(int line, void *out, size_t len)
+{
+    return line_blob_get((line == 1) ? "dtmf_t1" : "dtmf_t0", out, len);
+}
+
+esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len)
+{
+    return line_blob_set((line == 1) ? "dtmf_t1" : "dtmf_t0", data, len);
+}
+
+bool board_pulse_timing_get(int line, void *out, size_t len)
+{
+    return line_blob_get((line == 1) ? "pulse_t1" : "pulse_t0", out, len);
+}
+
+esp_err_t board_pulse_timing_set(int line, const void *data, size_t len)
+{
+    return line_blob_set((line == 1) ? "pulse_t1" : "pulse_t0", data, len);
 }
 
 uint8_t board_ring_hz_get(int line)

@@ -25,6 +25,7 @@ typedef struct {
     int     pulse_count;
     int64_t last_pulse_end_us;
     bool    counting_digit;
+    pulse_timing_t pt;   /* this line's dial: ag1170_set_pulse_timing() */
 
     /* Whether ag1170_set_power() last commanded this line's PD run (true) or
      * powered it down (false). SHK is meaningless while false -- the AG1171's
@@ -53,6 +54,8 @@ static ag1170_config_t s_cfg;
 static ag1170_event_cb s_cb;
 static void           *s_cb_ctx;
 static TaskHandle_t    s_task;
+static volatile ag1170_edge_cb s_edge_cb;
+static void *volatile  s_edge_ctx;
 
 /* How many lines are actually populated as SLICs, cached from
  * board_hw_config_get() once at init (NVS read; not something to repeat
@@ -255,6 +258,25 @@ bool ag1170_is_counting_digit(int line)
     return s_ls[line].counting_digit;
 }
 
+pulse_timing_t ag1170_pulse_timing(int line)
+{
+    if (line < 0 || line >= BOARD_NUM_LINES) return PULSE_TIMING_DEFAULT;
+    return s_ls[line].pt;
+}
+
+void ag1170_set_pulse_timing(int line, const pulse_timing_t *t)
+{
+    if (line < 0 || line >= BOARD_NUM_LINES || (t && !pulse_timing_valid(t))) return;
+    /* Three separate 16-bit stores: the line task may decode one pulse with a mix, once. */
+    s_ls[line].pt = t ? *t : (pulse_timing_t){ s_cfg.pulse_break_min_ms, s_cfg.pulse_break_max_ms, s_cfg.interdigit_ms };
+}
+
+void ag1170_set_edge_cb(ag1170_edge_cb cb, void *ctx)
+{
+    if (cb) { s_edge_ctx = ctx; s_edge_cb = cb; }
+    else    { s_edge_cb = NULL; }
+}
+
 /* ---- per-line ring cadence service ---- */
 static void service_ring(int line, int64_t now)
 {
@@ -332,6 +354,8 @@ static void service_hook(int line, int64_t now)
                 ESP_LOGD(TAG, "line %d SHK %s (prev level held %lld ms)", line,
                          raw ? "make (loop closed)" : "break (loop open)",
                          (long long)(held_us / 1000));
+                ag1170_edge_cb ecb = s_edge_cb;
+                if (ecb && ls->offhook_reported) ecb(line, raw, (uint32_t)(held_us / 1000), s_edge_ctx);
 
                 if (old_level == 0 /*on-hook*/ && raw == 1 /*off-hook*/) {
                     /* loop just reclosed: was it a dial pulse? Needs both
@@ -354,18 +378,18 @@ static void service_hook(int line, int64_t now)
                      * wide enough that pulse_break_min_ms=15 rejects the
                      * former with plenty of margin on both sides. */
                     if (ls->offhook_reported &&
-                        (held_us / 1000) >= s_cfg.pulse_break_min_ms &&
-                        (held_us / 1000) <= s_cfg.pulse_break_max_ms) {
+                        (held_us / 1000) >= ls->pt.min_ms &&
+                        (held_us / 1000) <= ls->pt.max_ms) {
                         ls->pulse_count++;
                         ls->last_pulse_end_us = now;
                         ls->counting_digit = true;
                         ESP_LOGD(TAG, "line %d pulse #%d (break was %lld ms, %u..%u)",
                                  line, ls->pulse_count, (long long)(held_us / 1000),
-                                 s_cfg.pulse_break_min_ms, s_cfg.pulse_break_max_ms);
-                    } else if (ls->offhook_reported && (held_us / 1000) < s_cfg.pulse_break_min_ms) {
+                                 ls->pt.min_ms, ls->pt.max_ms);
+                    } else if (ls->offhook_reported && (held_us / 1000) < ls->pt.min_ms) {
                         ESP_LOGD(TAG, "line %d ignored sub-minimum break (%lld ms < %u -- "
                                       "dial-start contact bounce, not a pulse)",
-                                 line, (long long)(held_us / 1000), s_cfg.pulse_break_min_ms);
+                                 line, (long long)(held_us / 1000), ls->pt.min_ms);
                     }
                 }
             }
@@ -406,11 +430,11 @@ static void service_hook(int line, int64_t now)
     /* digit completion (quiet after a pulse train, still off-hook) */
     if (ls->offhook_reported && ls->counting_digit && ls->level == 1 &&
         ls->pulse_count > 0 &&
-        ((now - ls->last_pulse_end_us) / 1000) >= s_cfg.interdigit_ms) {
+        ((now - ls->last_pulse_end_us) / 1000) >= ls->pt.gap_ms) {
         int digit = ls->pulse_count % 10; /* 10 pulses => 0 */
         ESP_LOGD(TAG, "line %d DIGIT %d (%d pulses, quiet %lld ms >= %u)", line,
                  digit, ls->pulse_count,
-                 (long long)((now - ls->last_pulse_end_us) / 1000), s_cfg.interdigit_ms);
+                 (long long)((now - ls->last_pulse_end_us) / 1000), ls->pt.gap_ms);
         ls->pulse_count = 0;
         ls->counting_digit = false;
         emit(line, AG1170_EV_DIGIT, digit);
@@ -492,6 +516,13 @@ esp_err_t ag1170_init(const ag1170_config_t *cfg)
         config_line_gpio(line);
         s_ls[line].line_ring_hz = board_ring_hz_get(line);
         ESP_LOGI(TAG, "line %d rings at %u Hz", line, s_ls[line].line_ring_hz);
+    }
+    for (int line = 0; line < BOARD_NUM_LINES; line++) {
+        pulse_timing_t t;
+        bool saved = board_pulse_timing_get(line, &t, sizeof(t)) && pulse_timing_valid(&t);
+        ag1170_set_pulse_timing(line, saved ? &t : NULL);
+        if (saved) ESP_LOGI(TAG, "line %d dial pulses: %u-%u ms, digit ends after %u ms (tuned)",
+                            line, t.min_ms, t.max_ms, t.gap_ms);
     }
 
     /* 3072: idle it uses about 320 B, but lifting a ringing phone stops the ring from this task, and that (with

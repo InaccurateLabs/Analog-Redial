@@ -397,6 +397,11 @@ esp_err_t board_ring_hz_set(int line, uint8_t hz);
 bool      board_dtmf_tuning_get(int line, void *out, size_t len);
 esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len);
 
+/* ---- Rotary dial pulse limits, per line ----
+ * Saved by the rotary dial test, the same way (pulse_timing_t, ag1170's). */
+bool      board_pulse_timing_get(int line, void *out, size_t len);
+esp_err_t board_pulse_timing_set(int line, const void *data, size_t len);
+
 /* ---- Speaker (earpiece) drive level, per line ----
  * ES8388 LOUT1VOL/ROUT1VOL convention (see es8388.h / the bring-up `spkamp`
  * command): 0 = mute, 33 = 0 dB, 1 dB/step, 63 = max. Persisted so a level

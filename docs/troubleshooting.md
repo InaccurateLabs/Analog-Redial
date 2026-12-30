@@ -50,9 +50,21 @@ The setting belongs to the line, not the phone. A normal phone plugged into that
 
 ## Dialing goes wrong
 
-- **Digits come out wrong on a rotary phone:** run `pulsemon` on the console and dial. It shows each pulse and its timing, which shows up a dirty or slow dial.
+- **Digits come out wrong, or get lost, on a rotary phone:** run the [rotary dial test](#rotary-dial-test). (On the console, `pulsemon` shows each pulse and its timing as you dial.)
 - **Touch-tone digits aren't recognized:** run the [touch-tone test](#touch-tone-test).
 - **A code does something unexpected:** look it up in Settings → Dial Codes. The Status page also lists what happened recently, including misdials.
+
+### Rotary dial test
+
+Dials differ by country, and they slow down with age. The board counts a pulse when the dial opens the line for 15 to 120 ms; a slower dial (some European phones run at 125 ms or more) loses digits.
+
+1. Go to **Settings → Diagnostics → Rotary dial test** and choose the line. Lift the handset and press **Start**. The dial tone stops and nothing gets dialed.
+2. Dial each digit shown (3, 6, 9, 0, 1, 0), letting the dial run back by itself, and wait for the next one. **Skip this digit** moves on.
+3. The result shows how long this dial's pulses are, and for each digit how many pulses the board counts now and how many it would with the suggested limits.
+4. If it suggests limits, press **Save for this line**, then dial a number to check. **Back to standard limits** undoes it.
+5. **Copy report** or **Post it on GitHub** sends in the timings (no Wi-Fi details or serial number), with the phone's make, model and country if you add them. Reports are how the standard limits get better for everyone.
+
+If it says the dial is slower than any setting allows, the dial needs cleaning and oiling: no setting can tell such long pulses from hanging up.
 
 ### Touch-tone test
 
