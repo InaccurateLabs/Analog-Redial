@@ -3794,14 +3794,18 @@
   "<1/>, -{0} dBm (excellent)": {
    "where": "status"
   },
-  "Get the translation fetches the file for the chosen language from the project on GitHub. Text with no translation yet stays English. The language also picks the dial tone region (Settings, Phone) unless that is set by hand. For spoken messages in the same language, press Download again on the Weather report card (Settings, Timer, alarm & weather): its voice pack also speaks the clock and the built-in messages. Found a mistake? Corrections are welcome: see Translating in the project's documentation.": {
-   "where": "settings/general"
-  },
   "A code that does nothing on the board except play the OK tone and tell Home Assistant it was dialed (the <1>dial</1> event, over MQTT or the webhook on this tab). Turn on a light, start a scene, open the garage. Works on every board.": {
    "where": "settings/home"
   },
   "This voice pack isn't in the language of these pages. Press Download again to get the pack for your language, if the project has one: the weather, the clock and the built-in messages are then spoken in it.": {
    "where": "settings/clock"
+  },
+  "Get the translation fetches the file for the chosen language from the project on GitHub. Text with no translation yet stays English. The language also picks the dial tone region (Settings, Phone) unless that is set by hand. Changing the language offers to download its voice pack too, which speaks the weather, the clock and the built-in messages; later, Download again on the Weather report card (Settings, Timer, alarm & weather) does the same. Found a mistake? Corrections are welcome: see Translating in the project's documentation.": {
+   "where": "settings/general"
+  },
+  "Also download the voice pack for this language, so the spoken messages (operator, weather, clock) are in it too? About 2 MB. If the project has none for this language yet, the English one is used.": {
+   "where": "status",
+   "js": true
   }
  }
 }

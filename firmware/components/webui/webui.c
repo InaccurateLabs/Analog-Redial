@@ -1241,6 +1241,15 @@ static bool ui_language_available(const char *code)
  * board are shown but disabled (greyed out), so it's clear they exist but
  * would change nothing -- except the one currently selected, which stays
  * enabled so the form still submits a valid value. */
+/* The language the spoken messages are in: the voice pack's, or English with none installed. */
+static const char *voice_pack_lang(void)
+{
+    static char lang[4];
+    weather_status_t st = weather_status();
+    snprintf(lang, sizeof(lang), "%s", st.pack == WEATHER_PACK_READY && st.pack_lang[0] ? st.pack_lang : "en");
+    return lang;
+}
+
 static int append_language_options(char *out, size_t cap, int off, const char *cur)
 {
     for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
@@ -1313,6 +1322,10 @@ static const char THEME_JS[] =
     "var c=document.documentElement.getAttribute('data-theme');"
     "b.textContent=c=='light'?'\u2600 Light':c=='dark'?'\u263e Dark':'\u25d0 Auto';"
     "b.title=c?'Theme: '+c+' (click to change)':'Theme follows this device (click to change)';}"
+    /* Asked when the language is changed to one the voice pack isn't in (data-vp = the pack's language). */
+    "function rdVoice(s){return s.value!=s.getAttribute('data-vp')&&confirm('Also download the voice pack for this language, "
+    "so the spoken messages (operator, weather, clock) are in it too? About 2 MB. If the project has none for this "
+    "language yet, the English one is used.');}"
     "function rdTheme(){var r=document.documentElement,c=r.getAttribute('data-theme'),"
     "n=c=='light'?'dark':c=='dark'?'':'light';"
     "if(n)r.setAttribute('data-theme',n);else r.removeAttribute('data-theme');"
@@ -1559,8 +1572,9 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"%s\"/></svg>Discord</a>",
         PILL_GITHUB_PATH, PILL_DISCORD_PATH);
     off = appendf(buf, cap, off,
-        "<form method=\"POST\" action=\"/language_set\" class=\"langpick\">"
-        "<select name=\"lang\" onchange=\"this.form.submit()\" title=\"Language\" data-notr>");
+        "<form method=\"POST\" action=\"/language_set\" class=\"langpick\"><input type=\"hidden\" name=\"voice\">"
+        "<select name=\"lang\" data-vp=\"%s\" onchange=\"this.form.voice.value=rdVoice(this)?'1':'';this.form.submit()\" "
+        "title=\"Language\" data-notr>", voice_pack_lang());
     off = append_language_options(buf, cap, off, cur_lang);
     off = appendf(buf, cap, off,
         "</select></form>"
@@ -2604,7 +2618,7 @@ static int append_mqtt_card(char *buf, size_t cap, int off)
 #define I18N_BASE_URL "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/main/firmware/assets/i18n/"
 
 static const char LANG_CARD_JS[] =
-    "<script>(function(){var $=function(i){return document.getElementById(i);},m=$('lgmsg');"
+    "<script>(function(){var $=function(i){return document.getElementById(i);},m=$('lgmsg'),vo=false;"
     "function say(t){m.textContent=t;}"
     "function put(code,bl){say('Saving it on the board...');"
     "return bl.slice(0,2).arrayBuffer().then(function(h){var b=new Uint8Array(h);"
@@ -2612,11 +2626,12 @@ static const char LANG_CARD_JS[] =
     "return new Response(bl.stream().pipeThrough(new CompressionStream('gzip'))).blob();})"
     ".then(function(z){return fetch('/media/i18n_'+code+'.json',{method:'POST',body:z});})"
     ".then(function(r){if(!r.ok)throw new Error(r.status==401?'sign in first':'the board refused it ('+r.status+')');"
-    "return fetch('/language_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'lang='+code});})"
-    ".then(function(){say('Done.');location.reload();});}"
+    "return fetch('/language_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'lang='+code+(vo?'&voice=1':'')});})"
+    ".then(function(){say('Done.');if(vo)location.href='/settings?tab=clock#weather';else location.reload();});}"
     "function check(t){var j=JSON.parse(t);if(!j||typeof(j.strings||j)!='object')throw new Error('not a translation file');}"
     "$('lgget').onclick=function(){var code=$('lgsel').value;"
     "if(code=='en'){say('English is built in.');return;}"
+    "vo=rdVoice($('lgsel'));"
     "say('Fetching it from GitHub...');"
     "fetch('" I18N_BASE_URL "'+code+'.json',{cache:'no-store'}).then(function(r){"
     "if(r.status==404)throw new Error('there is no translation for this language yet');"
@@ -2640,8 +2655,9 @@ static int append_language_card(char *buf, size_t cap, int off)
     board_language_get(cur, sizeof(cur));
     off = appendf(buf, cap, off,
         "<div class=\"card\" id=\"language\"><h2>Language</h2>"
-        "<form method=\"POST\" action=\"/language_set\" class=\"settings-form\">"
-        "<label>Language of these pages <select name=\"lang\" id=\"lgsel\" data-notr>");
+        "<form method=\"POST\" action=\"/language_set\" class=\"settings-form\" "
+        "onsubmit=\"this.voice.value=rdVoice(this.lang)?'1':''\"><input type=\"hidden\" name=\"voice\">"
+        "<label>Language of these pages <select name=\"lang\" id=\"lgsel\" data-vp=\"%s\" data-notr>", voice_pack_lang());
     for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
         off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s %s%s</option>", UI_LANGUAGES[i].code,
                       strcmp(UI_LANGUAGES[i].code, cur) == 0 ? " selected" : "",
@@ -2663,7 +2679,7 @@ static int append_language_card(char *buf, size_t cap, int off)
         "The pages are translated in your browser, from a file kept on the board.",
         "Get the translation fetches the file for the chosen language from the project on GitHub. "
         "Text with no translation yet stays English. The language also picks the dial tone region "
-        "(Settings, Phone) unless that is set by hand. For spoken messages in the same language, press Download again on the Weather report card (Settings, Timer, alarm & weather): its voice pack also speaks the clock and the built-in messages. "
+        "(Settings, Phone) unless that is set by hand. Changing the language offers to download its voice pack too, which speaks the weather, the clock and the built-in messages; later, Download again on the Weather report card (Settings, Timer, alarm & weather) does the same. "
         "Found a mistake? Corrections are welcome: see Translating in the project's documentation.");
     off = appendf(buf, cap, off, "%s</div>", LANG_CARD_JS);
     return off;
@@ -10480,6 +10496,14 @@ static esp_err_t language_set_handler(httpd_req_t *req)
         return ESP_OK;
     }
     board_language_set(lang);
+
+    /* The page asked whether to fetch the voice pack in this language too, and the answer was yes:
+     * start it and show its progress. */
+    char voice[4] = "";
+    if (form_field(body, "voice", voice, sizeof(voice)) && voice[0] == '1' && !weather_pack_blocker()) {
+        weather_install(NULL);
+        return redirect_to(req, "/settings?tab=clock#weather");
+    }
 
     /* Reachable from the header picker on every page, not just Settings ->
      * General, so bounce back to wherever it was actually used. */
