@@ -10,7 +10,7 @@ You don't need to build firmware or know how to program to fix a translation. A 
 2. Pick the language and press **Get the translation**. The board fetches the file from this project on GitHub, keeps it, and switches to it.
 3. Press it again later to pick up corrections.
 
-Text that has no translation yet stays in English. Spoken prompts (the operator, the weather report, the clock) are English for now.
+Text that has no translation yet stays in English. Spoken messages have their own file, the voice pack: see [Spoken messages](#spoken-messages) below.
 
 ## How it works
 
@@ -86,3 +86,11 @@ The language list on the board (Italian, German, French, Spanish) is set in the 
 `firmware/bringup/upload_i18n.py fr <board>` puts your local `fr.json` on a board.
 
 In the firmware, a value inside a sentence (a name, an address, a file name) should be wrapped in `<span class="v">` or `<code>`, so the sentence around it stays the same for every board and can be translated. An element with the attribute `data-notr` is never translated. The script is `firmware/components/webui/tr.js`, and its header describes exactly how a text is looked up.
+
+## Spoken messages
+
+The weather report, the speaking clock and the built-in messages (operator, answering machine, timer, alarm, wrong number) are spoken from the voice pack, one file per language. On the board, set the language, then press Download again on the Weather report card (Settings → Timer, alarm & weather): the board takes the pack in its language if the project has one, and the English one otherwise. Messages you recorded or wrote yourself are never replaced.
+
+French is the first (`firmware/assets/weather/weather_fr.pak`, voice `ff_siwis`). The sentences are in `firmware/bringup/gen_weather_pack.py`, in the table `PHRASES_FR`: one short text per clip, with the same clip names as English. The board joins clips in a fixed order ("Today," + sky + "with a high of" + number + ...), so write each text to sound right in that order; a clip a language doesn't need can be left empty. To fix a wording, change the text there and open a pull request, or just tell us the better sentence. To add a language, copy the table, pick a [Kokoro voice](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) for it, add both to `LANGS`, and run `./gen_weather_pack.py --lang <code>`.
+
+Text typed into the web pages (your own operator message, a dial code's spoken text) is spoken by the number server, if you use one, in the board's language when the server has a voice for it.

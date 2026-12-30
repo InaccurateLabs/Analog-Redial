@@ -110,11 +110,13 @@ class ProvisionerTest(unittest.TestCase):
     def fake_tts(self):
         """A stand-in for redial_tts.py: echoes the text inside a fake WAV."""
         seen = []
+        langs = self.tts_langs = []
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 seen.append(body["text"])
+                langs.append(body.get("lang"))
                 if body["text"] == "fail":
                     data, ctype, code = b'{"error":"bad_text","message":"no audio"}', "application/json", 400
                 else:
@@ -127,7 +129,7 @@ class ProvisionerTest(unittest.TestCase):
                 self.wfile.write(data)
 
             def do_GET(self):
-                data = b'{"ok": true, "voice": "af_sarah"}'
+                data = b'{"ok": true, "voice": "af_sarah", "voices": {"en": "af_sarah", "fr": "ff_siwis"}}'
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -200,7 +202,22 @@ class ProvisionerTest(unittest.TestCase):
     def test_tts_voice_is_reported(self):
         self.fake_tts()
         with urllib.request.urlopen(self.url + "/api/v1/info") as r:
-            self.assertEqual(json.load(r)["tts_voice"], "af_sarah")
+            info = json.load(r)
+        self.assertEqual(info["tts_voice"], "af_sarah")
+        self.assertEqual(info["tts_voices"], {"en": "af_sarah", "fr": "ff_siwis"})
+
+    def test_tts_language(self):
+        self.fake_tts()
+        self.assertEqual(self.post_raw("/api/v1/tts", {"text": "bonjour", "lang": "fr"})[0], 200)
+        self.assertEqual(self.post_raw("/api/v1/tts", {"text": "hello"})[0], 200)
+        self.assertEqual(self.tts_langs, ["fr", "en"])
+        status, _, body = self.post_raw("/api/v1/tts", {"text": "x", "lang": "../x"})
+        self.assertEqual((status, json.loads(body)["error"]), (400, "bad_lang"))
+        # The same words in two languages are two clips, in parts too.
+        a = self.post_raw("/api/v1/tts", {"text": "taxi", "lang": "fr", "start": 0, "length": 16})
+        b = self.post_raw("/api/v1/tts", {"text": "taxi", "start": 0, "length": 16})
+        self.assertEqual((a[0], b[0]), (200, 200))
+        self.assertEqual(self.tts_langs[-2:], ["fr", "en"])
 
     def test_tts_board_token_and_revoked_key(self):
         self.fake_tts()

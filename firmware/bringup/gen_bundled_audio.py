@@ -28,10 +28,10 @@ PEAK_DB = -0.5
 
 PROMPTS = {  # name -> (text, format)
     # The board name can't be baked in: these say the default name, "phone".
-    "operator.wav": ("Operator. To leave a message, dial 2 1 1. Or dial 8 4 6 for a timer. "
+    "operator.wav": ("Operator. To leave a message, dial 2 1 1. Or dial 8 5 2 for a timer. "
                      "For other features and settings, refer to phone dot local.", "ulaw"),
     "operator_2line.wav": ("Operator. To call the other phone, dial 3 2 1. To leave a message, dial 2 1 1. "
-                           "Or dial 8 4 6 for a timer. For other features and settings, refer to phone dot local.", "ulaw"),
+                           "Or dial 8 5 2 for a timer. For other features and settings, refer to phone dot local.", "ulaw"),
     "record_prompt.wav": ("Record your message after the beep, then hang up.", "ulaw"),
     "am_greeting.wav": ("Leave a message after the beep.", "ulaw"),
     # Plays after the three-tone intercept sound (synthesized in the firmware, components/tones).

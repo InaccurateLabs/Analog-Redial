@@ -56,6 +56,15 @@ class TtsAudioTest(unittest.TestCase):
         self.assertEqual(tts.speakable("Dial 2-1-1, or 8-6-7-5-3-0-9. Well-known."),
                          "Dial 2 1 1, or 8 6 7 5 3 0 9. Well-known.")
 
+    def test_languages(self):
+        self.assertEqual([tts.kokoro_lang(v) for v in ("af_sarah", "bf_emma", "ff_siwis", "ef_dora", "if_sara")],
+                         ["en-us", "en-gb", "fr-fr", "es", "it"])
+        r = tts.Renderer(None, "bf_emma", voices={"fr": "ff_other"}, load=False)
+        self.assertEqual((r.voice_for("en"), r.voice_for(None), r.voice_for("fr"), r.voice_for("es")),
+                         ("bf_emma", "bf_emma", "ff_other", "ef_dora"))
+        with self.assertRaises(ValueError):
+            r.voice_for("de")
+
     def test_clean_text(self):
         self.assertEqual(tts.clean_text("  Hi\x00 there\n\n now "), "Hi there now")
 

@@ -608,9 +608,6 @@
   "The pages are translated in your browser, from a file kept on the board.": {
    "where": "settings/general"
   },
-  "Get the translation fetches the file for the chosen language from the project on GitHub. Text with no translation yet stays English. The language also picks the dial tone region (Settings, Phone) unless that is set by hand. Spoken prompts are not translated yet. Found a mistake? Corrections are welcome: see Translating in the project's documentation.": {
-   "where": "settings/general"
-  },
   "Hz, three short pulses, then continuous": {
    "where": "settings/phone",
    "js": true
@@ -3661,9 +3658,6 @@
   "Check and repair module configuration": {
    "where": "settings/bluetooth"
   },
-  "A code that does nothing on the board except play the OK tone and tell Home Assistant it was dialed (the <1>dial</1> event, over MQTT or the webhook on this tab). Turn on a light, start a scene, open the {name}. Works on every board.": {
-   "where": "settings/home"
-  },
   "<1>Last automatic check:</1> Dec {0} {1}: up to date (v{2})": {
    "where": "settings/hardware"
   },
@@ -3796,6 +3790,18 @@
   },
   "Commands for this board: <1>SMD4</1>, {0} MB flash.": {
    "where": "settings/diag"
+  },
+  "<1/>, -{0} dBm (excellent)": {
+   "where": "status"
+  },
+  "Get the translation fetches the file for the chosen language from the project on GitHub. Text with no translation yet stays English. The language also picks the dial tone region (Settings, Phone) unless that is set by hand. For spoken messages in the same language, press Download again on the Weather report card (Settings, Timer, alarm & weather): its voice pack also speaks the clock and the built-in messages. Found a mistake? Corrections are welcome: see Translating in the project's documentation.": {
+   "where": "settings/general"
+  },
+  "A code that does nothing on the board except play the OK tone and tell Home Assistant it was dialed (the <1>dial</1> event, over MQTT or the webhook on this tab). Turn on a light, start a scene, open the garage. Works on every board.": {
+   "where": "settings/home"
+  },
+  "This voice pack isn't in the language of these pages. Press Download again to get the pack for your language, if the project has one: the weather, the clock and the built-in messages are then spoken in it.": {
+   "where": "settings/clock"
   }
  }
 }

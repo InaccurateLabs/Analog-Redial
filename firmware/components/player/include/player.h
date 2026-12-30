@@ -65,6 +65,12 @@ typedef struct {
     uint16_t gap_ms;
 } player_seg_t;
 
+/* A stand-in for a clip the board has no copy of its own of (only the built-in English one, or none):
+ * the hook may name another file and the piece of it to play instead. The voice pack (weather.h) uses it
+ * to speak the built-in prompts in its own language. Asked on every plain play; must be quick. */
+typedef bool (*player_alt_fn)(const char *name, char *alt_name, size_t alt_len, player_seg_t *seg);
+void player_set_alt(player_alt_fn fn);
+
 /* Like player_play(), but plays only the listed pieces of the file, in order,
  * as one playback: one lead-in, one done_cb at the end, and player_stop()
  * stops all of it. For a voice pack that keeps many short clips in one WAV

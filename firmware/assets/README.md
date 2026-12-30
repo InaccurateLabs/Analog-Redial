@@ -7,7 +7,7 @@ The files listed in `BUNDLED_AUDIO` in `firmware/main/CMakeLists.txt` — **`ope
 
 ## What's shipped by default
 
-**`operator.wav`** — "Operator. To leave a message, dial 2 1 1. Or dial 8 4 6 for a timer. For other features and settings, refer to phone dot local." Dial `0` to hear it.
+**`operator.wav`** — "Operator. To leave a message, dial 2 1 1. Or dial 8 5 2 for a timer. For other features and settings, refer to phone dot local." Dial `0` to hear it.
 
 **`operator_2line.wav`** — the same with "To call the other phone, dial 3 2 1." first; a two-line board plays it instead, unless an `operator.wav` has been uploaded or generated on the board. Both say the default board name, "phone"; the web UI's text box uses `{{boardname}}`, so "Update spoken audio" makes one with the board's own name.
 

@@ -288,9 +288,13 @@ def _ensure_kokoro(auto_install: bool):
     return _KOKORO
 
 
+# A Kokoro voice's first letter says what language it speaks: ff_siwis is French.
+KOKORO_LANG = {"a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi", "i": "it", "p": "pt-br"}
+
+
 def speak_kokoro(kokoro, text: str, voice: str, out_wav: Path) -> None:
     import soundfile as sf
-    lang = "en-gb" if voice.startswith("b") else "en-us"
+    lang = KOKORO_LANG.get(voice[:1], "en-us")
     import re
     text = re.sub(r"(?<=\d)-(?=\d)", " ", text)   # read 2-1-1 as digits, not "two dash one"
     samples, rate = kokoro.create(text, voice=voice, speed=1.0, lang=lang)

@@ -33,6 +33,7 @@ typedef struct {
     bool        synced;
     /* Telephony task only. */
     bool        voice_ok;    /* every clip the sentences use is in the pack */
+    bool        fem_one;     /* the pack has "n1f", the "one" said before hour, minute and second (French "une") */
     uint32_t    num_off[CLK_NUMS], word_off[CLK_WORDS];
     uint16_t    num_len[CLK_NUMS], word_len[CLK_WORDS];
     int64_t     mark_s;      /* the beep the current sentence is for */
@@ -86,10 +87,14 @@ static bool scan_cb(const char *name, uint32_t off, uint32_t len, void *ctx)
 {
     clk_t *c = ctx;
     uint16_t l = len > 0xFFFF ? 0xFFFF : (uint16_t)len;
+    if (!strcmp(name, "n1f")) {   /* every "one" the clock says comes before a feminine word */
+        c->num_off[1] = off; c->num_len[1] = l; c->fem_one = true;
+        return true;
+    }
     if (name[0] == 'n' && name[1] >= '0' && name[1] <= '9') {
         char *end;
         long v = strtol(name + 1, &end, 10);
-        if (!*end && v >= 0 && v < CLK_NUMS) { c->num_off[v] = off; c->num_len[v] = l; }
+        if (!*end && v >= 0 && v < CLK_NUMS && !(v == 1 && c->fem_one)) { c->num_off[v] = off; c->num_len[v] = l; }
         return true;
     }
     char t[16];

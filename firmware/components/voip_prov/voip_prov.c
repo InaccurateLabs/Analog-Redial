@@ -271,7 +271,12 @@ static esp_err_t server_offset(long *offset, char *resp, size_t resp_len)
     cJSON *j = cJSON_Parse(resp);
     cJSON *tts = cJSON_GetObjectItem(j, "tts");
     s_tts = cJSON_IsBool(tts) ? cJSON_IsTrue(tts) : 0;
+    /* The voice for this board's language: "tts_voices" maps language to voice. A server that
+     * doesn't send it speaks English only, which leaves the voice empty for another language. */
     cJSON *voice = cJSON_GetObjectItem(j, "tts_voice");
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strcmp(lang, "en") != 0) voice = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "tts_voices"), lang);
     snprintf(s_tts_voice, sizeof(s_tts_voice), "%s", cJSON_IsString(voice) ? voice->valuestring : "");
     cJSON *t = cJSON_GetObjectItem(j, "server_time");
     esp_err_t err = cJSON_IsNumber(t) ? ESP_OK : ESP_FAIL;
@@ -1141,6 +1146,9 @@ static char *tts_body(const char *text, size_t start)
     cJSON *j = cJSON_CreateObject();
     if (!j) return NULL;
     cJSON_AddStringToObject(j, "text", text);
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strcmp(lang, "en") != 0) cJSON_AddStringToObject(j, "lang", lang);
     cJSON_AddNumberToObject(j, "start", (double)start);
     cJSON_AddNumberToObject(j, "length", TTS_PART_BYTES);
     char *body = cJSON_PrintUnformatted(j);

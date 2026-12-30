@@ -221,6 +221,33 @@ static bool index_lookup(const char *idx, const char *name, uint32_t *off, uint3
 
 static void pack_check(void);
 
+/* The clips built into the firmware (the .wav files in assets) that a pack in another language can replace: it
+ * carries them as "f_<name>". Where each is in the pack, kept from pack_check() so that playing a
+ * prompt costs no read of the index: 8 bytes each, all zero for an English pack. */
+static const char *const FIXED[] = {
+    "operator", "operator_2line", "record_prompt", "am_greeting", "wrong_number", "timer_prompt", "timer_done",
+    "alarm_prompt", "alarm_done", "msg_none", "msg_menu", "msg_next", "msg_menu_last", "jenny", "wifi_setup",
+    "point", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+};
+#define FIXED_N (sizeof(FIXED) / sizeof(FIXED[0]))
+static struct { uint32_t off, len; } s_fixed[FIXED_N];
+static bool s_fixed_any;
+
+static bool pack_alt(const char *name, char *alt_name, size_t alt_len, player_seg_t *seg)
+{
+    if (!s_fixed_any || s_st.pack != WEATHER_PACK_READY) return false;
+    size_t n = strlen(name);
+    if (n < 5 || strcmp(name + n - 4, ".wav") != 0) return false;
+    for (size_t i = 0; i < FIXED_N; i++) {
+        if (strlen(FIXED[i]) != n - 4 || strncmp(FIXED[i], name, n - 4) != 0) continue;
+        if (!s_fixed[i].len) return false;
+        *seg = (player_seg_t){ .off = s_fixed[i].off, .len = s_fixed[i].len, .gap_ms = 0 };
+        snprintf(alt_name, alt_len, "%s", WEATHER_PACK_NAME);
+        return true;
+    }
+    return false;
+}
+
 /* Is the file still there (or back)? The Storage tab, a card swap or an upload can change that behind
  * this module's back. Opening the file is all it takes; the full check only runs if the answer changed. */
 void weather_pack_recheck(void)
@@ -230,6 +257,12 @@ void weather_pack_recheck(void)
     bool there = storage_read_open(WEATHER_PACK_NAME, &rd) == ESP_OK;
     if (there) storage_read_close(&rd);
     if (there != (s_st.pack == WEATHER_PACK_READY)) pack_check();
+}
+
+/* The file was replaced (an upload under the pack's name): read it again. */
+void weather_pack_changed(void)
+{
+    if (s_st.pack != WEATHER_PACK_INSTALLING) pack_check();
 }
 
 static void pack_check(void)
@@ -245,7 +278,25 @@ static void pack_check(void)
     }
     uint32_t mo, ml;
     bool no_clock = idx && !index_lookup(idx, "clk_at_tone", &mo, &ml);   /* the first clock word (timeclock) */
+    char lang[4] = "en";
+    const char *lp = idx ? strstr(idx, "\n#lang ") : NULL;
+    if (lp) {
+        lp += 7;
+        size_t k = 0;
+        while (k < sizeof(lang) - 1 && lp[k] >= 'a' && lp[k] <= 'z') { lang[k] = lp[k]; k++; }
+        if (k) lang[k] = '\0';
+    }
+    bool any = false;
+    s_fixed_any = false;   /* nothing plays from the table while it is rewritten */
+    for (size_t i = 0; i < FIXED_N; i++) {
+        char key[24];
+        snprintf(key, sizeof(key), "f_%s", FIXED[i]);
+        s_fixed[i].off = s_fixed[i].len = 0;
+        if (idx && index_lookup(idx, key, &mo, &ml)) { s_fixed[i].off = mo; s_fixed[i].len = ml; any = true; }
+    }
+    s_fixed_any = any;
     taskENTER_CRITICAL(&s_lock);
+    memcpy(s_st.pack_lang, lang, sizeof(s_st.pack_lang));
     if (s_st.pack != WEATHER_PACK_INSTALLING) {
         s_st.pack = idx ? WEATHER_PACK_READY : WEATHER_PACK_MISSING;
         s_st.pack_bytes = size;
@@ -323,10 +374,20 @@ static const char *install(const char *base)
     if (why) return why;
     bool to_sd = storage_cap_bytes_internal() < INTERNAL_MIN_CAP;
 
+    /* The pack in the board's language if the project has one, else the English one. */
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strlen(lang) != 2) snprintf(lang, sizeof(lang), "en");
     char url[200];
-    snprintf(url, sizeof(url), "%sweather_en.json", base);
+    snprintf(url, sizeof(url), "%sweather_%s.json", base, lang);
     int status;
     char *mj = get_small(url, &status);
+    if (!mj && status == 404 && strcmp(lang, "en") != 0) {
+        ESP_LOGI(TAG, "no voice pack in '%s': taking the English one", lang);
+        snprintf(lang, sizeof(lang), "en");
+        snprintf(url, sizeof(url), "%sweather_en.json", base);
+        mj = get_small(url, &status);
+    }
     if (!mj) {
         static char e[64];
         snprintf(e, sizeof(e), "couldn't get the pack's description (HTTP %d)", status);
@@ -366,7 +427,7 @@ static const char *install(const char *base)
                            : storage_write_begin_local(WEATHER_PACK_NAME, size, &w);
     if (werr != ESP_OK) return "couldn't start writing the pack to storage";
 
-    snprintf(url, sizeof(url), "%sweather_en.pak", base);
+    snprintf(url, sizeof(url), "%sweather_%s.pak", base, lang);
     uint8_t *buf = malloc(CHUNK);
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
@@ -745,6 +806,7 @@ void weather_init(void)
 {
     cfg_load();
     pack_check();
+    player_set_alt(pack_alt);
     const esp_timer_create_args_t ta = { .callback = tick, .name = "weather" };
     esp_timer_handle_t t;
     if (esp_timer_create(&ta, &t) == ESP_OK) esp_timer_start_periodic(t, TICK_US);

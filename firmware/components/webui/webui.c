@@ -2663,7 +2663,7 @@ static int append_language_card(char *buf, size_t cap, int off)
         "The pages are translated in your browser, from a file kept on the board.",
         "Get the translation fetches the file for the chosen language from the project on GitHub. "
         "Text with no translation yet stays English. The language also picks the dial tone region "
-        "(Settings, Phone) unless that is set by hand. Spoken prompts are not translated yet. "
+        "(Settings, Phone) unless that is set by hand. For spoken messages in the same language, press Download again on the Weather report card (Settings, Timer, alarm & weather): its voice pack also speaks the clock and the built-in messages. "
         "Found a mistake? Corrections are welcome: see Translating in the project's documentation.");
     off = appendf(buf, cap, off, "%s</div>", LANG_CARD_JS);
     return off;
@@ -3004,9 +3004,9 @@ static const char *operator_default_text(void)
     return board_hw_config_get().num_lines >= 2
         ? i18n_str("operator.default_prompt_2line",
                    "Operator. To call the other phone, dial 3-2-1. To leave a message, dial 2-1-1. "
-                   "Or dial 8-4-6 for a timer. For other features and settings, refer to {{boardname}} dot local.")
+                   "Or dial 8-5-2 for a timer. For other features and settings, refer to {{boardname}} dot local.")
         : i18n_str("operator.default_prompt",
-                   "Operator. To leave a message, dial 2-1-1. Or dial 8-4-6 for a timer. "
+                   "Operator. To leave a message, dial 2-1-1. Or dial 8-5-2 for a timer. "
                    "For other features and settings, refer to {{boardname}} dot local.");
 }
 
@@ -3056,6 +3056,11 @@ static int regen_build(regen_item_t *it, int max)
         regen_add(it, &n, max, list[i].name, expanded, true);
     }
     free(list);
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    /* In another language the built-in texts below would be English read by that language's voice:
+     * those prompts come from the voice pack instead, and only texts the user wrote are made. */
+    if (strcmp(lang, "en") != 0) return n;
     /* Prompts never edited still play the built-in default: make it in the server's voice. */
     expand_prompt_vars(operator_default_text(), expanded, sizeof(expanded));
     regen_add(it, &n, max, "operator.wav", expanded, false);
@@ -3069,9 +3074,7 @@ static int regen_build(regen_item_t *it, int max)
     regen_add(it, &n, max, WIFI_SETUP_CLIP, "Wi-Fi setup. The phone is restarting as its own Wi-Fi network. "
               "Join it from a phone or computer, then open 192 dot 168 dot 4 dot 1 in a browser.", false);
 
-    char lang[8];
-    board_language_get(lang, sizeof(lang));
-    if (strcmp(lang, "en") == 0) {   /* the server's voice is English */
+    {
         regen_add(it, &n, max, "jenny.wav", REGEN_JENNY_TEXT, false);
         char name[12];
         for (int d = 0; d < 10; d++) {
@@ -6574,6 +6577,13 @@ static int append_weather_card(char *buf, size_t cap, int off)
             "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>%s%s%s</span></div>",
             st.pack == WEATHER_PACK_READY ? "installed" : "not installed", size_kb,
             st.pack == WEATHER_PACK_READY ? (st.pack_on_sd ? ", on the microSD card" : ", internal storage") : "");
+        char wlang[8];
+        board_language_get(wlang, sizeof(wlang));
+        if (st.pack == WEATHER_PACK_READY && strcmp(wlang, st.pack_lang) != 0)
+            off = appendf(buf, cap, off,
+                "<p class=\"hint\"><b>This voice pack isn't in the language of these pages. Press Download again "
+                "to get the pack for your language, if the project has one: the weather, the clock and the "
+                "built-in messages are then spoken in it.</b></p>");
         if (st.pack == WEATHER_PACK_READY && st.pack_no_clock)
             off = appendf(buf, cap, off,
                 "<p class=\"hint\"><b>This is the older voice pack: it has no words for the speaking clock "
@@ -6692,8 +6702,8 @@ static esp_err_t weather_json_handler(httpd_req_t *req)
 {
     weather_status_t st = weather_status();
     char json[96];
-    snprintf(json, sizeof(json), "{\"pack\":%d,\"done\":%u,\"size\":%u}", (int)st.pack,
-             (unsigned)st.pack_done, (unsigned)st.pack_bytes);
+    snprintf(json, sizeof(json), "{\"pack\":%d,\"done\":%u,\"size\":%u,\"lang\":\"%s\"}", (int)st.pack,
+             (unsigned)st.pack_done, (unsigned)st.pack_bytes, st.pack_lang);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
 }
@@ -15611,6 +15621,7 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, "ok\n");
         return ESP_OK;
     }
+    if (strcmp(name, WEATHER_PACK_NAME) == 0) weather_pack_changed();   /* a voice pack put there by hand */
 
     /* This is the generic "write any named file to storage" endpoint --
      * gen_prompt.py --upload uses it for prompt/clip WAVs, and

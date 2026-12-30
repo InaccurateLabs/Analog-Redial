@@ -55,6 +55,7 @@ typedef struct {
     uint32_t pack_done;         /* bytes downloaded so far while installing */
     bool     pack_on_sd;
     bool     pack_no_clock;  /* an older pack without the speaking clock's words: download again */
+    char     pack_lang[4];      /* the installed pack's language, "en" unless it says otherwise */
     char     pack_msg[112];     /* the last install's result, "" if none */
     bool     have_forecast;
     time_t   fetched;           /* wall-clock time of the forecast held, 0 = none */
@@ -82,6 +83,7 @@ void weather_set_busy_hook(bool (*busy)(void));
 esp_err_t weather_remove_pack(void);
 /* Looks again whether the pack file is there (the Storage tab can delete it): cheap, for the weather card. */
 void weather_pack_recheck(void);
+void weather_pack_changed(void);   /* the pack file was written by something else: check it again */
 
 /* Fetches the forecast now, in the background. */
 void weather_refresh(void);
