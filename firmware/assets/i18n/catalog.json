@@ -4322,6 +4322,48 @@
   },
   "Thunderstorms with hail,": {
    "where": "added"
+  },
+  "Download the setup script from http://{0}/voip_server_script": {
+   "where": "added"
+  },
+  "Copy it to your Asterisk server: scp voip_setup.sh user@your-asterisk-server:": {
+   "where": "added"
+  },
+  "Run it there: ssh user@your-asterisk-server bash voip_setup.sh": {
+   "where": "added"
+  },
+  "Come back to this page and check the registration status below.": {
+   "where": "added"
+  },
+  "Once the address and key are saved, each line's number is picked here.": {
+   "where": "added"
+  },
+  "We're sorry. The number you dialed is not in service. Please hang up and try again.": {
+   "where": "added"
+  },
+  "Updating all the spoken audio in one go needs the VoIP provisioner: set one up on the Voice over IP tab (its address and your enrollment key), and this button appears. Until then, new prompt text becomes audio with <1/>, or by uploading a WAV.": {
+   "where": "added"
+  },
+  "forecast from Mon {0}": {
+   "where": "added"
+  },
+  "forecast from Tue {0}": {
+   "where": "added"
+  },
+  "forecast from Wed {0}": {
+   "where": "added"
+  },
+  "forecast from Thu {0}": {
+   "where": "added"
+  },
+  "forecast from Fri {0}": {
+   "where": "added"
+  },
+  "forecast from Sat {0}": {
+   "where": "added"
+  },
+  "forecast from Sun {0}": {
+   "where": "added"
   }
  }
 }

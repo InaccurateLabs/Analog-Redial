@@ -1415,6 +1415,20 @@
   "thunderstorms,": "orages,",
   "Thunderstorms,": "Orages,",
   "thunderstorms with hail,": "orages avec grêle,",
-  "Thunderstorms with hail,": "Orages avec grêle,"
+  "Thunderstorms with hail,": "Orages avec grêle,",
+  "Download the setup script from http://{0}/voip_server_script": "Téléchargez le script d'installation depuis http://{0}/voip_server_script",
+  "Copy it to your Asterisk server: scp voip_setup.sh user@your-asterisk-server:": "Copiez-le sur votre serveur Asterisk : scp voip_setup.sh user@your-asterisk-server:",
+  "Run it there: ssh user@your-asterisk-server bash voip_setup.sh": "Exécutez-le sur le serveur : ssh user@your-asterisk-server bash voip_setup.sh",
+  "Come back to this page and check the registration status below.": "Revenez sur cette page et vérifiez l'état de l'inscription ci-dessous.",
+  "Once the address and key are saved, each line's number is picked here.": "Une fois l'adresse et la clé enregistrées, le numéro de chaque ligne se choisit ici.",
+  "We're sorry. The number you dialed is not in service. Please hang up and try again.": "Le numéro que vous avez demandé n'est pas attribué. Veuillez raccrocher et réessayer.",
+  "Updating all the spoken audio in one go needs the VoIP provisioner: set one up on the Voice over IP tab (its address and your enrollment key), and this button appears. Until then, new prompt text becomes audio with <1/>, or by uploading a WAV.": "Mettre à jour tous les messages parlés d'un coup demande le serveur d'inscription VoIP : configurez-le dans l'onglet Voix sur IP (son adresse et votre clé d'inscription) et ce bouton apparaît. En attendant, un nouveau texte devient un message audio avec <1/>, ou en envoyant un fichier WAV.",
+  "forecast from Mon {0}": "prévisions de lundi {0}",
+  "forecast from Tue {0}": "prévisions de mardi {0}",
+  "forecast from Wed {0}": "prévisions de mercredi {0}",
+  "forecast from Thu {0}": "prévisions de jeudi {0}",
+  "forecast from Fri {0}": "prévisions de vendredi {0}",
+  "forecast from Sat {0}": "prévisions de samedi {0}",
+  "forecast from Sun {0}": "prévisions de dimanche {0}"
  }
 }
