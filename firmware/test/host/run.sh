@@ -89,3 +89,7 @@ cp -r "$HERE/shim_storage" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-format-truncation -O1 -Ishim_storage -I. \
    test_storage.c -o run_test_storage
 ./run_test_storage
+W="$HERE/../../assets/weather"
+cp "$HERE/../../components/audio_convert/include/ima_adpcm.h" "$OUT/"
+cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_ima_pack.c -lm -o run_test_ima_pack
+./run_test_ima_pack "$W/weather_fr.pak" "$W/weather_fr_small.pak" "$W/weather_it.pak" "$W/weather_it_small.pak"

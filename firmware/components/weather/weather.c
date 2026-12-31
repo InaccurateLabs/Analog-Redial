@@ -56,7 +56,8 @@ static const char *TAG = "weather";
 #define JSON_MAX         4096
 #define INDEX_MAX        8192
 #define CHUNK            2048
-#define INTERNAL_MIN_CAP (4u * 1024 * 1024)       /* below this (8 MB boards) the pack goes on a card */
+#define INTERNAL_MIN_CAP (4u * 1024 * 1024)       /* below this (8 MB boards) the pack goes on a card, or is the half-size one */
+#define INTERNAL_SMALL_CAP (3u * 512 * 1024)      /* room for the half-size pack and some recordings */
 #define PACK_MIN         (100u * 1024)
 #define PACK_MAX         (4u * 1024 * 1024)
 
@@ -241,6 +242,9 @@ static const char *const FIXED[] = {
 #define FIXED_N (sizeof(FIXED) / sizeof(FIXED[0]))
 static struct { uint32_t off, len; } s_fixed[FIXED_N];
 static bool s_fixed_any;
+static uint8_t s_bytes_per_ms = 8;   /* 8 kHz mu-law; 4 in the half-size pack */
+
+uint32_t weather_pack_bytes_per_ms(void) { return s_bytes_per_ms; }
 
 /* The payphone's "please deposit" with the board's own price in it: "coin_dep" <number> "coin_cents".
  * Looked up once per price. */
@@ -370,6 +374,7 @@ static void pack_check(void)
         while (k < sizeof(lang) - 1 && lp[k] >= 'a' && lp[k] <= 'z') { lang[k] = lp[k]; k++; }
         if (k) lang[k] = '\0';
     }
+    s_bytes_per_ms = idx && strstr(idx, "\n#codec ima4\n") ? 4 : 8;
     bool any = false;
     s_fixed_any = false;   /* nothing plays from the table while it is rewritten */
     s_dep_price = -1;
@@ -395,7 +400,7 @@ static void pack_check(void)
 const char *weather_pack_blocker(void)
 {
     if (storage_cap_bytes_internal() >= INTERNAL_MIN_CAP) return NULL;
-    if (storage_sd_present()) return NULL;
+    if (storage_sd_present() || storage_cap_bytes_internal() >= INTERNAL_SMALL_CAP) return NULL;
     return "This board's internal storage is too small for the voice pack: insert a microSD card "
            "(set up on the Hardware tab).";
 }
@@ -457,19 +462,24 @@ static const char *install(const char *base)
 {
     const char *why = weather_pack_blocker();
     if (why) return why;
-    bool to_sd = storage_cap_bytes_internal() < INTERNAL_MIN_CAP;
+    /* An 8 MB board without a card gets the half-size pack: the same clips, 4 bits a sample. English has
+     * none: its full pack is 1 MB, about what the others are at half size. */
+    bool little = storage_cap_bytes_internal() < INTERNAL_MIN_CAP;
+    bool to_sd = little && storage_sd_present();
 
     /* The pack in the board's language if the project has one, else the English one. */
     char lang[8];
     board_language_get(lang, sizeof(lang));
     if (strlen(lang) != 2) snprintf(lang, sizeof(lang), "en");
+    const char *kind = little && !to_sd && strcmp(lang, "en") != 0 ? "_small" : "";
     char url[200];
-    snprintf(url, sizeof(url), "%sweather_%s.json", base, lang);
+    snprintf(url, sizeof(url), "%sweather_%s%s.json", base, lang, kind);
     int status;
     char *mj = get_small(url, &status);
     if (!mj && status == 404 && strcmp(lang, "en") != 0) {
         ESP_LOGI(TAG, "no voice pack in '%s': taking the English one", lang);
         snprintf(lang, sizeof(lang), "en");
+        kind = "";
         snprintf(url, sizeof(url), "%sweather_en.json", base);
         mj = get_small(url, &status);
     }
@@ -512,7 +522,7 @@ static const char *install(const char *base)
                            : storage_write_begin_local(WEATHER_PACK_NAME, size, &w);
     if (werr != ESP_OK) return "couldn't start writing the pack to storage";
 
-    snprintf(url, sizeof(url), "%sweather_%s.pak", base, lang);
+    snprintf(url, sizeof(url), "%sweather_%s%s.pak", base, lang, kind);
     uint8_t *buf = malloc(CHUNK);
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);

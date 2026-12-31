@@ -3,6 +3,7 @@
 #include "storage.h"
 #include "audio_convert.h"
 #include "g711.h"
+#include "ima_adpcm.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -351,12 +352,14 @@ static void play_task(void *arg)
         audio_wav_info_t wav;
         if (!wav_walk(&rd, &wav) || wav.channels != 1 ||
             !((wav.audio_format == 1 && wav.bits_per_sample == 16) ||
-              (wav.audio_format == 7 && wav.bits_per_sample == 8))) {
+              (wav.audio_format == 7 && wav.bits_per_sample == 8) ||
+              (wav.audio_format == IMA_PACK_FORMAT && wav.bits_per_sample == 4))) {
             ESP_LOGW(TAG, "line %d: '%s' isn't a mono 16-bit PCM or 8-bit u-law WAV",
                      line, a->name);
             goto out;
         }
         bool ulaw = (wav.audio_format == 7);
+        bool ima = (wav.audio_format == IMA_PACK_FORMAT);   /* the half-size voice pack */
         bool need_resample = (wav.sample_rate != audio_sample_rate());
         audio_resampler_t rs;
         int16_t *resampled = NULL;
@@ -408,17 +411,19 @@ static void play_task(void *arg)
         audio_tx_external(line, true);
         uint32_t gaps = audio_ext_underruns(line);
         size_t played = 0;   /* data bytes handed to the line, for where a gap happened */
-        uint32_t bytes_per_s = wav.sample_rate * (ulaw ? 1 : 2);
+        uint32_t bytes_per_s = ima ? wav.sample_rate / 2 : wav.sample_rate * (ulaw ? 1 : 2);
         for (size_t si = 0; si < nsegs && !s_line[line].stop_requested; si++) {
             size_t remaining = seg_bytes(&segs[si], wav.data_bytes);
             if (remaining == 0) continue;
+            ima_state_t ima_st = { 0 };   /* each clip starts afresh */
             if (a->segs && !prefetching && storage_read_seek(&rd, wav.data_offset + segs[si].off) != ESP_OK) break;
             while (remaining > 0 && !s_line[line].stop_requested) {
                 /* u-law: read bytes into the top half, expand to 16-bit in place
-                 * (writing sample i never reaches a byte not yet read). */
-                size_t cap = ulaw ? PLAYBACK_CHUNK_BYTES / 2 : PLAYBACK_CHUNK_BYTES;
+                 * (writing sample i never reaches a byte not yet read). ADPCM the same way,
+                 * from the last quarter: a byte is two samples. */
+                size_t cap = ima ? PLAYBACK_CHUNK_BYTES / 4 : ulaw ? PLAYBACK_CHUNK_BYTES / 2 : PLAYBACK_CHUNK_BYTES;
                 size_t want = (remaining < cap) ? remaining : cap;
-                uint8_t *dst = ulaw ? buf + PLAYBACK_CHUNK_BYTES / 2 : buf;
+                uint8_t *dst = buf + (ima || ulaw ? PLAYBACK_CHUNK_BYTES - cap : 0);
                 size_t got = prefetching ? prefetch_read(&pf, dst, want) : storage_read_chunk(&rd, dst, want);
                 if (got == 0) break; /* short file vs. its own data_bytes header field */
                 remaining -= got;
@@ -432,7 +437,10 @@ static void play_task(void *arg)
                 }
 
                 size_t in_total;
-                if (ulaw) {
+                if (ima) {
+                    ima_decode(&ima_st, dst, got, (int16_t *)buf);
+                    in_total = got * 2;
+                } else if (ulaw) {
                     int16_t *pcm16 = (int16_t *)buf;
                     for (size_t i = 0; i < got; i++) pcm16[i] = ulaw_decode(dst[i]);
                     in_total = got;

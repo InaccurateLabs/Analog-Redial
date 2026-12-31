@@ -127,7 +127,7 @@ static int build_segs(clk_t *c, const struct tm *lt, clk_zone_t z, bool dst, boo
         uint32_t off, len;
         if (!clip_of(c, p.item[i].clip, &off, &len)) return -1;
         c->segs[i] = (player_seg_t){ .off = off, .len = len, .gap_ms = i + 1 < p.n ? p.item[i].gap_ms : 0 };
-        total += (int)(len / 8) + c->segs[i].gap_ms;     /* 8 kHz mu-law: 8 bytes a millisecond */
+        total += (int)(len / weather_pack_bytes_per_ms()) + c->segs[i].gap_ms;
     }
     c->nsegs = p.n;
     return total;

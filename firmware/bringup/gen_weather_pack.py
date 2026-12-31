@@ -422,14 +422,84 @@ def chunk(tag: bytes, body: bytes) -> bytes:
     return tag + struct.pack("<I", len(body)) + body + (b"\0" if len(body) & 1 else b"")
 
 
-def build_pack(clips: dict[str, bytes], lang: str = "en") -> bytes:
+# IMA ADPCM, 4 bits a sample: what the half-size pack for 8 MB boards is stored as. The same tables and
+# steps as components/audio_convert's ima_adpcm.h, which plays it. Each clip starts from zero, low nibble first.
+IMA_STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+            107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+            876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871,
+            5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623,
+            27086, 29794, 32767]
+IMA_INDEX = [-1, -1, -1, -1, 2, 4, 6, 8]
+SMALL_FORMAT = 0xAD04      # the fmt chunk's format tag: ours alone, since standard IMA WAVs are cut into blocks
+
+
+def ulaw_to_pcm(b: int) -> int:
+    b = ~b & 0xFF
+    v = (((b & 0x0F) << 3) + 0x84) << (b >> 4 & 7)
+    return 0x84 - v if b & 0x80 else v - 0x84
+
+
+def ima_encode_all(clips: list[bytes], beam: int = 16) -> list[bytes]:
+    """mu-law clips as 4-bit IMA ADPCM. Choosing each sample's nearest code leaves audible noise, so this keeps
+    the `beam` best code sequences at every sample and takes the best one at the end of the clip: several dB
+    less noise from the same decoder. Clips of similar length are done together, which is what makes it quick."""
+    import numpy as np
+    pcm = np.array([ulaw_to_pcm(b) for b in range(256)], np.int64)
+    steps, moves = np.array(IMA_STEP, np.int64), np.array(IMA_INDEX * 2, np.int64)
+    codes = np.arange(16)
+    sign = np.where(codes & 8, -1, 1)
+    out: list[bytes] = [b""] * len(clips)
+    order = sorted(range(len(clips)), key=lambda k: len(clips[k]))
+    for g in range(0, len(order), 24):
+        group = order[g:g + 24]
+        n, t_max = len(group), max(len(clips[k]) for k in group)
+        want = np.zeros((n, t_max), np.int64)
+        for r, k in enumerate(group):
+            want[r, :len(clips[k])] = pcm[np.frombuffer(clips[k], np.uint8)]
+        rows = np.arange(n)[:, None]
+        pred, index = np.zeros((n, beam), np.int64), np.zeros((n, beam), np.int64)
+        cost = np.full((n, beam), np.inf)
+        cost[:, 0] = 0
+        path = np.zeros((t_max, n, beam), np.uint8)     # the code taken (low nibble) and the state it came from (high)
+        for t in range(t_max):
+            step = steps[index][:, :, None]
+            delta = (step >> 3) + (step * (codes >> 2 & 1)) + ((step >> 1) * (codes >> 1 & 1)) + ((step >> 2) * (codes & 1))
+            p = np.clip(pred[:, :, None] + sign * delta, -32768, 32767)
+            total = (cost[:, :, None] + (p - want[:, t, None, None]) ** 2.0).reshape(n, -1)
+            # The same decoder state reached twice is one state: keep the cheaper, or copies would fill the beam.
+            state = (p * 128 + np.clip(index[:, :, None] + moves, 0, 88)).reshape(n, -1)
+            by = np.lexsort((total, state))
+            ordered = np.take_along_axis(state, by, 1)
+            again = np.zeros_like(ordered, bool)
+            again[:, 1:] = ordered[:, 1:] == ordered[:, :-1]
+            np.put_along_axis(total, by, np.where(again, np.inf, np.take_along_axis(total, by, 1)), 1)
+            pick = np.argpartition(total, beam - 1, 1)[:, :beam]
+            cost, chosen = total[rows, pick], state[rows, pick]
+            pred, index = chosen >> 7, chosen & 127
+            path[t] = pick                              # = came_from * 16 + code
+            for r in np.nonzero([len(clips[k]) == t + 1 for k in group])[0]:
+                k, b = group[r], int(np.argmin(cost[r]))
+                seq = np.zeros(t + 1 + (t + 1 & 1), np.uint8)
+                for u in range(t, -1, -1):
+                    v = int(path[u, r, b])
+                    seq[u], b = v & 15, v >> 4
+                out[k] = (seq[0::2] | seq[1::2] << 4).tobytes()
+    return out
+
+
+def build_pack(clips: dict[str, bytes], lang: str = "en", small: bool = False) -> bytes:
     data, index = bytearray(), [f"AR-WX {PACK_VERSION}"]
     if lang != "en":
         index.append(f"#lang {lang}")
+    if small:
+        index.append("#codec ima4")
+        clips = dict(zip(clips, ima_encode_all(list(clips.values()))))
     for name, audio in clips.items():
         index.append(f"{name} {len(data)} {len(audio)}")
         data += audio
     fmt = struct.pack("<HHIIHH", 7, 1, 8000, 8000, 1, 8)   # mu-law, mono, 8 kHz, 8 bits
+    if small:
+        fmt = struct.pack("<HHIIHH", SMALL_FORMAT, 1, 8000, 4000, 1, 4)
     body = b"WAVE" + chunk(b"fmt ", fmt) + chunk(b"wxix", ("\n".join(index) + "\n").encode()) + chunk(b"data", bytes(data))
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
@@ -469,13 +539,17 @@ def main() -> None:
             clips[name] = render(text, args.kokoro_voice, args.engine, Path(td)) if text else SILENCE
             print(f"[{i}/{len(jobs)}] {name}: {text!r} ({len(clips[name])} bytes)", flush=True)
 
-    pack = build_pack(clips, args.lang)
     OUT.mkdir(parents=True, exist_ok=True)
-    pak.write_bytes(pack)
-    manifest = {"version": PACK_VERSION, "lang": args.lang, "clips": len(clips), "size": len(pack),
-                "sha256": hashlib.sha256(pack).hexdigest(), "voice": args.kokoro_voice}
-    (OUT / f"weather_{args.lang}.json").write_text(json.dumps(manifest, indent=1) + "\n")
-    print(f"wrote {pak} ({len(pack)} bytes, {len(pack) / 8000:.0f} s of speech) and weather_{args.lang}.json")
+    # Two sizes: the full pack, and "_small" at half the size for boards with 8 MB of flash and no microSD card.
+    # English has no built-in messages in its pack, so its full size (1 MB) fits those boards as it is.
+    for suffix in ("",) if args.lang == "en" else ("", "_small"):
+        pack = build_pack(clips, args.lang, small=bool(suffix))
+        name = f"weather_{args.lang}{suffix}"
+        (OUT / f"{name}.pak").write_bytes(pack)
+        manifest = {"version": PACK_VERSION, "lang": args.lang, "clips": len(clips), "size": len(pack),
+                    "sha256": hashlib.sha256(pack).hexdigest(), "voice": args.kokoro_voice}
+        (OUT / f"{name}.json").write_text(json.dumps(manifest, indent=1) + "\n")
+        print(f"wrote {OUT / name}.pak ({len(pack)} bytes, {sum(map(len, clips.values())) / 8000:.0f} s of speech) and {name}.json")
     if args.upload:
         gen_prompt.upload(pak, args.upload, "weather_en.pak")   # the one name a board keeps its pack under
 

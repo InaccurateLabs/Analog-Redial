@@ -104,6 +104,8 @@ size_t weather_report_text(char *buf, size_t cap, char sep);
  * another feature (the speaking clock) can keep the few clips it uses and play them with
  * player_play_segments() on WEATHER_PACK_NAME. Stops early if fn returns false. ESP_ERR_NOT_FOUND without a pack. */
 typedef bool (*weather_pack_scan_fn)(const char *name, uint32_t off, uint32_t len, void *ctx);
+/* How many bytes of a clip in the installed pack are one millisecond of sound. */
+uint32_t weather_pack_bytes_per_ms(void);
 esp_err_t weather_pack_scan(weather_pack_scan_fn fn, void *ctx);
 
 /* Plays the report on `line` (one playback; done_cb when it ends). Without a
