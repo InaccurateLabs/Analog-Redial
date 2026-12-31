@@ -1650,7 +1650,16 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
                      "reconfigure this board in <a href=\"/settings?tab=hardware#hwconfig\">Settings "
                      "&rarr; Hardware &rarr; Board hardware</a> if it's actually meant to be single-line + microSD."));
     }
-    if (board_type_mismatch()) {
+    if (board_hw_mismatch()) {
+        off = appendf(buf, cap, off, "<div class=\"hazard-banner\">");
+        off = appendf(buf, cap, off,
+            i18n_str("hazard.board_hw_mismatch",
+                     "&#9888; This is a <b>%s</b> board, but its firmware is built for <b>%s</b>. "
+                     "Their pins differ, so phone lines and the microSD card may not work. "
+                     "Install the firmware for this board."),
+            board_hw_rev_name(), board_pcb_variant_name());
+        off = appendf(buf, cap, off, "</div>");
+    } else if (board_type_mismatch()) {
         char recorded[16];
         board_type_recorded(recorded, sizeof(recorded));
         char mismatch_hint[420];

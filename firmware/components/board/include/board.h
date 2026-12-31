@@ -47,9 +47,19 @@ bool        board_type_mismatch(void);
  * expected-vs-actual. Compare against board_pcb_variant_name() (running
  * binary's own compile-time type, board_config.h) for the other half. */
 void        board_type_recorded(char *out, size_t len);
-/* From the bus at boot (board_detect_codec): 1 if v6's U6 expander answers
- * at 0x38, 0 if not, -1 if the bus hasn't been probed. Works on any build. */
-int         board_looks_like_v6(void);
+/* The board itself, read at boot by board_detect_codec(): v6 and v7 can be told
+ * apart from each other and from older boards; v4 and v5 look the same. Works on
+ * any build. */
+typedef enum {
+    BOARD_HW_NOT_PROBED = -1,
+    BOARD_HW_NO_EXPANDER = 0,   /* older than v6 (or its expander doesn't answer) */
+    BOARD_HW_V6_OR_V7 = 1,      /* the expander answers, GPIO15's resistor is missing */
+    BOARD_HW_V6 = 6,
+    BOARD_HW_V7 = 7,
+} board_hw_rev_t;
+board_hw_rev_t board_hw_rev(void);
+const char *board_hw_rev_name(void);  /* "SMD6", "SMD7", or "" when that isn't known */
+bool        board_hw_mismatch(void);  /* it's known, and this firmware is built for another board */
 /* Records the CURRENTLY RUNNING binary's type as correct, clearing any
  * mismatch -- for a genuine board swap (old hardware retired, new board
  * really is a different variant), not for silencing a real mixup. */

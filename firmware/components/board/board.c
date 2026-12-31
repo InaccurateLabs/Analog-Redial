@@ -105,7 +105,33 @@ i2c_master_bus_handle_t board_i2c_bus(void)
 
 #define BOARD_ES8388_ADDR 0x10
 #define BOARD_V6_EXP_ADDR 0x38
-static int s_v6_seen = -1;   /* -1: not probed yet */
+static board_hw_rev_t s_hw_rev = BOARD_HW_NOT_PROBED;
+
+/* Which way the resistor on GPIO15 pulls: 1 up, 0 down, -1 neither (none fitted). The pin
+ * is nudged each way with the chip's own weak pulls, never driven, then left alone to read. */
+static int gpio15_resistor(void)
+{
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << GPIO_NUM_15,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    int level[2];
+    for (int up = 0; up < 2; up++) {
+        io.pull_up_en = up ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE;
+        io.pull_down_en = up ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE;
+        gpio_config(&io);
+        esp_rom_delay_us(200);
+        io.pull_up_en = GPIO_PULLUP_DISABLE;
+        io.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        gpio_config(&io);
+        esp_rom_delay_us(200);
+        level[up] = gpio_get_level(GPIO_NUM_15);
+    }
+    return level[0] == level[1] ? level[0] : -1;
+}
 
 void board_detect_codec(void)
 {
@@ -121,22 +147,36 @@ void board_detect_codec(void)
         ESP_LOGW(TAG, "codec detect: no ES8388 answering at 0x10 (built for %s)",
                  board_pcb_variant_name());
     }
-    /* Only v6 has a TCA9534A at 0x38 (U6); the coin board's is at 0x39. So
-     * the bus says which board this is, whatever the firmware was built for. */
-    s_v6_seen = i2c_master_probe(s_bus, BOARD_V6_EXP_ADDR, 50) == ESP_OK ? 1 : 0;
+    /* The board says which one it is, whatever the firmware was built for: only v6 and v7
+     * have a TCA9534A at 0x38 (U6; the coin board's is at 0x39), and R17 (100k) on GPIO15
+     * goes to GND on v6 (the BM64's MFB) but to 3.3 V on v7 (the Ethernet chip select). */
+    if (i2c_master_probe(s_bus, BOARD_V6_EXP_ADDR, 50) != ESP_OK) s_hw_rev = BOARD_HW_NO_EXPANDER;
+    else {
+        int r17 = gpio15_resistor();
+        s_hw_rev = r17 < 0 ? BOARD_HW_V6_OR_V7 : r17 ? BOARD_HW_V7 : BOARD_HW_V6;
+    }
 #if BOARD_LINE1_ON_EXPANDER
-    if (!s_v6_seen)
-        ESP_LOGW(TAG, "no expander at 0x%02X: built for SMD6, but this may not be a v6 board",
-                 BOARD_V6_EXP_ADDR);
-#else
-    if (s_v6_seen)
-        ESP_LOGE(TAG, "expander answering at 0x%02X: this looks like a v6 board, but the firmware "
-                      "is built for %s -- flash the SMD6 build", BOARD_V6_EXP_ADDR,
-                 board_pcb_variant_name());
+    if (s_hw_rev == BOARD_HW_NO_EXPANDER)
+        ESP_LOGW(TAG, "no expander at 0x%02X: built for %s, but this may not be a v6 or v7 board",
+                 BOARD_V6_EXP_ADDR, board_pcb_variant_name());
 #endif
+    if (board_hw_mismatch())
+        ESP_LOGE(TAG, "this is a %s board, but the firmware is built for %s: flash the %s build",
+                 board_hw_rev_name(), board_pcb_variant_name(), board_hw_rev_name());
 }
 
-int board_looks_like_v6(void) { return s_v6_seen; }
+board_hw_rev_t board_hw_rev(void) { return s_hw_rev; }
+
+const char *board_hw_rev_name(void)
+{
+    return s_hw_rev == BOARD_HW_V6 ? "SMD6" : s_hw_rev == BOARD_HW_V7 ? "SMD7" : "";
+}
+
+bool board_hw_mismatch(void)
+{
+    const char *hw = board_hw_rev_name();
+    return hw[0] && strcmp(hw, board_pcb_variant_name()) != 0;
+}
 
 board_codec_t board_detected_codec(void) { return s_detected_codec; }
 

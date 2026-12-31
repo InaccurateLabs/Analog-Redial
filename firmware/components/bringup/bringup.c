@@ -259,9 +259,13 @@ static int cmd_board_info(int argc, char **argv)
     board_type_recorded(recorded, sizeof(recorded));
     printf("pcb: %s\n", board_pcb_variant_name());
     printf("pcb_recorded: %s\n", recorded[0] ? recorded : "-");
-    /* What the bus says, whatever this build is for: v6 has U6 at 0x38. */
-    int v6 = board_looks_like_v6();
-    printf("pcb_hw: %s\n", v6 < 0 ? "-" : v6 ? "v6 (expander at 0x38)" : "not v6");
+    /* What the board itself says, whatever this build is for. flash_board.py reads this. */
+    board_hw_rev_t hw = board_hw_rev();
+    printf("pcb_hw: %s\n", hw == BOARD_HW_NOT_PROBED ? "-"
+                         : hw == BOARD_HW_NO_EXPANDER ? "not v6"
+                         : hw == BOARD_HW_V6 ? "v6 (expander at 0x38, GPIO15 pulled down)"
+                         : hw == BOARD_HW_V7 ? "v7 (expander at 0x38, GPIO15 pulled up)"
+                         : "v6 or v7 (expander at 0x38)");
     printf("firmware: %s\n", esp_app_get_description()->version);
     printf("lines: %d\n", BOARD_NUM_LINES);
     printf("i2c: SDA=%d SCL=%d\n", BOARD_I2C_SDA, BOARD_I2C_SCL);
