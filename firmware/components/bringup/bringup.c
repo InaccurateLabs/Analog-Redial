@@ -1631,13 +1631,23 @@ static int cmd_status(int argc, char **argv)
 /* weather [fetch | install [base_url] | remove | play <line>] -- weather.h. A base URL
  * (ending in /) installs the voice pack from somewhere other than GitHub, e.g.
  * a laptop's `python3 -m http.server` while testing a new pack. */
-/* Deleting the pack goes through the file system, which needs more stack than the console task has (seen:
- * a stack overflow and a restart). A task of its own for the moment it takes. */
-static void weather_remove_task(void *arg)
+/* Removing and playing the pack open files, which needs more stack than the console task has (seen with
+ * both: a stack overflow and a restart). A task of its own for the moment it takes. */
+typedef struct { TaskHandle_t caller; int line; esp_err_t err; } weather_job_t;   /* line -1: remove the pack */
+static void weather_job_task(void *arg)
 {
-    printf("%s\n", weather_remove_pack() == ESP_OK ? "removed" : "installing: not removed");
-    xTaskNotifyGive((TaskHandle_t)arg);
+    weather_job_t *j = arg;
+    j->err = j->line < 0 ? weather_remove_pack() : weather_play(j->line, NULL, NULL);
+    xTaskNotifyGive(j->caller);
     vTaskDelete(NULL);
+}
+
+static esp_err_t weather_job(int line)
+{
+    weather_job_t j = { .caller = xTaskGetCurrentTaskHandle(), .line = line };
+    if (xTaskCreate(weather_job_task, "wxjob", 6144, &j, tskIDLE_PRIORITY + 2, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    return j.err;
 }
 
 static int cmd_weather(int argc, char **argv)
@@ -1649,15 +1659,13 @@ static int cmd_weather(int argc, char **argv)
         return e == ESP_OK ? 0 : 1;
     }
     if (argc >= 2 && !strcmp(argv[1], "remove")) {
-        if (xTaskCreate(weather_remove_task, "wxremove", 6144, xTaskGetCurrentTaskHandle(), tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
-            printf("not enough memory\n");
-            return 1;
-        }
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        return 0;
+        esp_err_t e = weather_job(-1);
+        printf("%s\n", e == ESP_OK ? "removed" : e == ESP_ERR_INVALID_STATE ? "installing: not removed" : esp_err_to_name(e));
+        return e == ESP_OK ? 0 : 1;
     }
     if (argc >= 3 && !strcmp(argv[1], "play")) {
-        esp_err_t e = weather_play(atoi(argv[2]), NULL, NULL);
+        int line = atoi(argv[2]);
+        esp_err_t e = line < 0 ? ESP_ERR_INVALID_ARG : weather_job(line);
         printf("play: %s\n", esp_err_to_name(e));
         return e == ESP_OK ? 0 : 1;
     }
