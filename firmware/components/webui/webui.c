@@ -4146,13 +4146,13 @@ static int append_prompt_field_rows(char *buf, size_t cap, int off, const char *
         "<form method=\"POST\" action=\"/prompt_text_set\" class=\"settings-form\">"
         "<input type=\"hidden\" name=\"name\" value=\"%s\">"
         "<label>Spoken prompt text"
-        "<textarea name=\"text\" maxlength=\"%d\" rows=\"%d\" placeholder="
+        "<textarea name=\"text\" maxlength=\"%d\" rows=\"%d\"%s placeholder="
         "\"Leave blank for no spoken prompt\">%s</textarea>"
         "<span class=\"fieldhint\">%s Type <code>{{boardname}}</code> to say this "
         "board's name.</span>"
         "</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\">Save text</button>%s</div>",
-        ename, PROMPT_TEXT_MAX - 1, rows, etext, status,
+        ename, PROMPT_TEXT_MAX - 1, rows, have ? "" : " data-trv", etext, status,
         /* Offered once a provisioner is set up, unless it has said it has no TTS. */
         (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled()) && voip_prov_tts_state() != 0)
             ? "<button type=\"submit\" class=\"primary\" formaction=\"/prompt_tts\" "
@@ -6681,7 +6681,7 @@ static int append_weather_card(char *buf, size_t cap, int off)
 
     /* What it says now. */
     char text[512], etext[sizeof(text) * 2], when[48] = "";
-    weather_report_text(text, sizeof(text));
+    weather_report_text(text, sizeof(text), '\n');
     html_escape(text, etext, sizeof(etext));
     if (st.fetched) {
         struct tm lt;
@@ -6690,9 +6690,14 @@ static int append_weather_card(char *buf, size_t cap, int off)
     }
     char emsg[sizeof(st.fetch_msg) * 6];
     html_escape(st.fetch_msg, emsg, sizeof(emsg));
-    off = appendf(buf, cap, off,
-        "</div><div><h3>What it says now</h3><p>%s</p><p class=\"hint\">%s%s%s</p>",
-        c.enabled ? etext : "(the report is off)", when, st.fetch_msg[0] ? (when[0] ? "; last try: " : "Last try: ") : "",
+    off = appendf(buf, cap, off, "</div><div><h3>What it says now</h3><p>");
+    if (!c.enabled) off = appendf(buf, cap, off, "(the report is off)");
+    else for (char *s = etext, *e; s; s = e) {      /* a piece at a time (<wbr>), so tr.js can translate each */
+        e = strchr(s, '\n');
+        if (e) *e++ = '\0';
+        off = appendf(buf, cap, off, "%s%s", s, e ? " <wbr>" : "");
+    }
+    off = appendf(buf, cap, off, "</p><p class=\"hint\">%s%s%s</p>", when, st.fetch_msg[0] ? (when[0] ? "; last try: " : "Last try: ") : "",
         emsg);
     if (c.enabled && placed && s_viewer_signed_in)
         off = appendf(buf, cap, off,

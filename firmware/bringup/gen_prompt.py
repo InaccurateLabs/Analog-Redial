@@ -297,7 +297,9 @@ def speak_kokoro(kokoro, text: str, voice: str, out_wav: Path) -> None:
     lang = KOKORO_LANG.get(voice[:1], "en-us")
     import re
     text = re.sub(r"(?<=\d)-(?=\d)", " ", text)   # read 2-1-1 as digits, not "two dash one"
-    samples, rate = kokoro.create(text, voice=voice, speed=1.0, lang=lang)
+    phonemes = len(text) > 2 and text[0] == text[-1] == "/"      # "/katʁəvˈɛ̃/": how to say it, not how it's written
+    samples, rate = kokoro.create(text.strip("/") if phonemes else text, voice=voice, speed=1.0, lang=lang,
+                                  is_phonemes=phonemes)
     sf.write(str(out_wav), samples, rate)
 
 

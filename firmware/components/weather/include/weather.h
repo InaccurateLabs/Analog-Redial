@@ -97,7 +97,8 @@ bool weather_fetch_needed(void);
 bool weather_fetching(void);
 
 /* What the report would say right now, as text (web UI, console). */
-size_t weather_report_text(char *buf, size_t cap);
+/* `sep` goes between its phrases ("with a high of 57" is one): a space, or a mark to split it by. */
+size_t weather_report_text(char *buf, size_t cap, char sep);
 
 /* Calls fn(name, offset, length, ctx) for every clip in the installed voice pack, one read of its index, so
  * another feature (the speaking clock) can keep the few clips it uses and play them with

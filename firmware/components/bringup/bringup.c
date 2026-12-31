@@ -1625,7 +1625,7 @@ static int cmd_weather(int argc, char **argv)
         printf("no forecast %s\n", st.fetch_msg);
     }
     char text[512];
-    weather_report_text(text, sizeof(text));
+    weather_report_text(text, sizeof(text), ' ');
     printf("says: %s\n", text);
     return 0;
 }

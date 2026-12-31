@@ -86,7 +86,7 @@ def js_strings(html: str) -> list[str]:
     return found
 
 
-NUM = re.compile(r"(^|[^A-Za-z0-9.</]|[^<]/|(?:^|[^A-Za-z0-9])v)(\d+(?:[.,:]\d+)*)")
+NUM = re.compile(r"(^|[^A-Za-z0-9.</]|[^<]/|(?:^|[^A-Za-z0-9])v)(\d+(?:[.,:]\d+)*(?:-(?:alpha|beta|rc)\.\d+)?)")
 
 
 def normalize(s: str, names: dict[str, str]) -> str:

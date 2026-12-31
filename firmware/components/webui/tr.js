@@ -23,6 +23,9 @@
  * Not translated: <script>, <style>, <textarea>, <pre>, anything inside an
  * element with the attribute data-notr, <option>s without a value attribute and
  * named submit buttons (the browser would send the translated text to the board).
+ * A <textarea data-trv> holds a text of ours the user hasn't changed: that one is
+ * translated. A line of recent activity is looked up in two parts, how long ago
+ * ("{0}h ago: {1}") and what happened.
  *
  * For translators: localStorage.trdebug = "1" (the Language card has a switch)
  * collects every text that had no translation, across pages, and shows a
@@ -34,7 +37,7 @@
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, PRE: 1, NOSCRIPT: 1, SVG: 1, svg: 1 };
   var INL = { A: 1, B: 1, STRONG: 1, EM: 1, I: 1, CODE: 1, KBD: 1, SPAN: 1, SMALL: 1, U: 1, SUP: 1, SUB: 1, ABBR: 1, MARK: 1 };
   var ATTRS = ['title', 'placeholder', 'aria-label'];
-  var NUM = /(^|[^A-Za-z0-9.<\/]|[^<]\/|(?:^|[^A-Za-z0-9])v)(\d+(?:[.,:]\d+)*)/g;
+  var NUM = /(^|[^A-Za-z0-9.<\/]|[^<]\/|(?:^|[^A-Za-z0-9])v)(\d+(?:[.,:]\d+)*(?:-(?:alpha|beta|rc)\.\d+)?)/g;
   var debug = false;
   try { debug = localStorage.getItem('trdebug') === '1'; } catch (e) {}
   var vars = [];
@@ -74,6 +77,13 @@
       if (kv.indexOf(v[1]) >= 0) { kv = kv.split(v[1]).join('{' + v[0] + '}'); sub[v[0]] = v[1]; }
     });
     if (kv !== k) { if ((t = hit(kv)) !== null) return t; k = kv; }
+    var ago = /^(\d+)([smh]) ago: (.+)$/.exec(s), at = ago && D['{0}' + ago[2] + ' ago: {1}'];
+    if (at) {
+      t = look(ago[3]);
+      t = at.replace('{0}', ago[1]).replace('{1}', function () { return t === null ? ago[3] : t; });
+      made[t] = 1;
+      return t;
+    }
     if (debug && !miss[k] && /[A-Za-z]{2}/.test(k.replace(/\{\w+\}|<\/?\d+\/?>/g, ''))) { miss[k] = 1; missN++; }
     return null;
   }
@@ -134,6 +144,10 @@
 
   function walk(node) {
     if (node.nodeType === 3) { trText(node); return; }
+    if (node.nodeType === 1 && node.tagName === 'TEXTAREA' && node.hasAttribute('data-trv')) {
+      var v = look(norm(node.value));
+      if (v !== null) node.value = node.defaultValue = v;
+    }
     if (node.nodeType !== 1 || SKIP[node.tagName] || node.hasAttribute('data-notr')) return;
     if (node.tagName === 'OPTION' && !node.hasAttribute('value')) return;
     trAttrs(node);
@@ -180,6 +194,13 @@
     var parts = document.title.split(' \u00b7 ');
     document.title = parts.map(function (p) { var t = look(norm(p)); return t === null ? p : t; }).join(' \u00b7 ');
     run([document.body]);
+    /* The "more detail" of a folded hint is in the style sheet. */
+    var css = '';
+    [['more detail', '', '25be'], ['less detail', '[open]', '25b4']].forEach(function (d) {
+      var t = look(d[0]);
+      if (t !== null) css += 'details.hint-detail' + d[1] + ' > summary::before{content:"' + t.replace(/["\\<]/g, '') + ' \\' + d[2] + '"}';
+    });
+    if (css) { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }
     clearTimeout(showTimer); show();
     obs = new MutationObserver(function (recs) {
       if (busy) return;

@@ -23,9 +23,11 @@ ordinary WAV (8 kHz mono 8-bit mu-law) holding every clip back to back, plus a
 Clip names are the same in every language: a language changes what a clip says, not
 when it is played, so its texts are written to make a sentence in the board's fixed
 order (clk_local, then clk_time; a clip a language doesn't need is "", a short silence).
-"n1f" is the feminine "one" the clock says before hour, minute and second, and "f_<name>"
+"n1f" (and "n21f"...) is the feminine form the clock says before hour, minute and second, and "f_<name>"
 replaces the board's prompt <name>.wav (unless the user recorded their own, or made one in this language).
 "coin_dep" and "coin_cents" go around the payphone's price.
+A text can begin with a pause in ms ("[250]and then"), and "/.../" is phonemes instead of spelling;
+"|" joins parts spoken separately.
 
 so the board stores a single file (its file lists stop at 100 entries) and plays
 pieces of it. weather_en.json gives the pack's size and SHA-256; the board checks
@@ -131,13 +133,13 @@ NUMBERS = {f"n{i}": number_words(i) for i in range(0, 111)}
 PHRASES_FR = {
     "intro": "Voici la météo.",
     "now": "En ce moment,",
-    "and": "et",
+    "and": "",                              # "ciel dégagé, trois degrés": no "et" before a temperature
     "degrees": "degrés.",
     "today": "Aujourd'hui,",
-    "tonight": "Ce soir,",
+    "tonight": "Cette nuit,",
     "tomorrow": "Demain,",
     "high": "avec un maximum de",
-    "low": "et un minimum de",
+    "low": "[250]et un minimum de",
     "low_only": "un minimum de",
     "pct_rain": "pour cent de risque de pluie.",
     "pct_snow": "pour cent de risque de neige.",
@@ -165,6 +167,7 @@ PHRASES_FR = {
     "clk_alaska": "heure de l'Alaska,",
     "clk_hawaii": "heure d'Hawaï,",
     "n1f": "une",
+    **{f"n{t}1f": w + " et une" for t, w in ((2, "vingt"), (3, "trente"), (4, "quarante"), (5, "cinquante"))},
     "c_clear": "ciel dégagé,",
     "c_mostly_clear": "ciel peu nuageux,",
     "c_partly_cloudy": "partiellement nuageux,",
@@ -185,9 +188,9 @@ PHRASES_FR = {
     "c_thunder": "orages,",
     "c_thunder_hail": "orages avec grêle,",
     # The clips built into the firmware (gen_bundled_audio.py has the English), by file name.
-    "f_operator": "Opérateur. Pour laisser un message, composez le deux, un, un. Ou composez le huit, cinq, deux "
+    "f_operator": "Ici le standard. Pour laisser un message, composez le deux, un, un. Ou composez le huit, cinq, deux "
                   "pour un minuteur. Pour les autres fonctions et réglages, consultez phone point local.",
-    "f_operator_2line": "Opérateur. Pour appeler l'autre téléphone, composez le trois, deux, un. Pour laisser un message, "
+    "f_operator_2line": "Ici le standard. Pour appeler l'autre téléphone, composez le trois, deux, un. Pour laisser un message, "
                         "composez le deux, un, un. Ou composez le huit, cinq, deux pour un minuteur. "
                         "Pour les autres fonctions et réglages, consultez phone point local.",
     "f_record_prompt": "Enregistrez votre message après le bip, puis raccrochez.",
@@ -237,6 +240,12 @@ def number_fr(n: int) -> str:
 
 
 NUMBERS_FR = {f"n{i}": number_fr(i) for i in range(0, 111)}
+# The speech engine sounds the "t" of quatre-vingt-un to -neuf and -onze, which is silent, so these are given in phonemes.
+NUMBERS_FR.update({f"n{80 + i}": f"/katʁəvɛ̃{u}/" for i, u in enumerate(
+    ["", "ˈœ̃", "dˈø", "tʁwˈa", "kˈatʁ", "sˈɛ̃k", "sˈis", "sˈɛt", "yˈit", "nˈœf", "dˈis", "ˈɔ̃z", "dˈuz", "tʁˈɛz",
+     "katˈɔʁz", "kˈɛ̃z", "sˈɛz", "disˈɛt", "dizyˈit", "diznˈœf"])})
+NUMBERS_FR["n80"] = "/katʁəvˈɛ̃/"
+NUMBERS_FR["n101"] = "cent|un"        # the voice can't say it in one go
 
 # ---- Italian ----
 PHRASES_IT = {
@@ -370,6 +379,11 @@ def ffmpeg(args: list[str]) -> str:
 
 def render(text: str, voice: str, engine: str, td: Path) -> bytes:
     """One clip as raw 8 kHz mu-law bytes, silence trimmed, peak just under full scale."""
+    pause = re.match(r"\[(\d+)\]", text)
+    if pause:
+        return b"\xff" * (8 * int(pause.group(1))) + render(text[pause.end():], voice, engine, td)
+    if "|" in text:
+        return (b"\xff" * 240).join(render(part, voice, engine, td) for part in text.split("|"))
     raw = gen_prompt.synthesize(text, engine, None, "en-us", "Samantha", td / "raw.wav", True, voice)
     filters = "aresample=8000," + TRIM
     out = ffmpeg(["-i", str(raw), "-af", filters + ",volumedetect", "-f", "null", "-"])
@@ -427,6 +441,8 @@ def main() -> None:
     ap.add_argument("--kokoro-voice", help="default: the language's own voice (af_sarah, ff_siwis, if_sara)")
     ap.add_argument("--keep-existing", action="store_true",
                     help="keep the clips already in the pack as they are and speak only the new ones")
+    ap.add_argument("--redo", metavar="NAMES", default="",
+                    help="with --keep-existing: speak these clips again too (comma-separated; n80-n99 is a range)")
     ap.add_argument("--upload", metavar="HOST", help="also upload the pack to this board")
     args = ap.parse_args()
 
@@ -439,6 +455,12 @@ def main() -> None:
     jobs = {**phrases, **numbers}
     pak = OUT / f"weather_{args.lang}.pak"
     have = read_pack(pak) if args.keep_existing else {}
+    for name in filter(None, args.redo.split(",")):
+        r = re.fullmatch(r"n(\d+)-n(\d+)", name)
+        for n in ([f"n{i}" for i in range(int(r[1]), int(r[2]) + 1)] if r else [name]):
+            if n not in jobs:
+                sys.exit(f"--redo: no clip called {n}")
+            have.pop(n, None)
     with tempfile.TemporaryDirectory() as td:
         for i, (name, text) in enumerate(jobs.items(), 1):
             if name in have:

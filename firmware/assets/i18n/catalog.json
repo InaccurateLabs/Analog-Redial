@@ -3809,6 +3809,519 @@
   "Also download the voice pack for this language, so the spoken messages (operator, weather, clock) are in it too? About 2 MB. If the project has none for this language yet, the English one is used.": {
    "where": "status",
    "js": true
+  },
+  "more detail": {
+   "where": "added"
+  },
+  "less detail": {
+   "where": "added"
+  },
+  "{0}s ago: {1}": {
+   "where": "added"
+  },
+  "{0}m ago: {1}": {
+   "where": "added"
+  },
+  "{0}h ago: {1}": {
+   "where": "added"
+  },
+  "Line {0}: call ended": {
+   "where": "added"
+  },
+  "Line {0}: VoIP call ended": {
+   "where": "added"
+  },
+  "Line {0}: Bluetooth call ended": {
+   "where": "added"
+  },
+  "Line {0}: server call ended": {
+   "where": "added"
+  },
+  "Line {0}: call with line {1} ended": {
+   "where": "added"
+  },
+  "Line {0} called line {1}": {
+   "where": "added"
+  },
+  "Line {0} rang line {1} (intercom)": {
+   "where": "added"
+  },
+  "Line {0}: dialing {1}": {
+   "where": "added"
+  },
+  "Line {0}: dialing {1} via Bluetooth": {
+   "where": "added"
+  },
+  "Line {0}: wrong number '{1}'": {
+   "where": "added"
+  },
+  "Line {0}: weather report": {
+   "where": "added"
+  },
+  "Line {0}: speaking clock (telephone style)": {
+   "where": "added"
+  },
+  "Line {0}: speaking clock (WWV style)": {
+   "where": "added"
+  },
+  "Line {0}: timer set for {1} minute": {
+   "where": "added"
+  },
+  "Line {0}: timer set for {1} minutes": {
+   "where": "added"
+  },
+  "Line {0}: timer is up": {
+   "where": "added"
+  },
+  "Line {0}: timer is up (quiet hours: not ringing)": {
+   "where": "added"
+  },
+  "Line {0}: timer cancelled": {
+   "where": "added"
+  },
+  "Line {0}: no timer to cancel": {
+   "where": "added"
+  },
+  "Line {0}: timer: no minutes entered": {
+   "where": "added"
+  },
+  "Line {0}: alarm set for {1} today": {
+   "where": "added"
+  },
+  "Line {0}: alarm set for {1} tomorrow": {
+   "where": "added"
+  },
+  "Line {0}: alarm cancelled": {
+   "where": "added"
+  },
+  "Line {0}: no alarm to cancel": {
+   "where": "added"
+  },
+  "Line {0}: alarm: no time entered": {
+   "where": "added"
+  },
+  "Line {0}: alarm: {1} isn't a time on a 24 hour clock": {
+   "where": "added"
+  },
+  "Line {0}: alarm": {
+   "where": "added"
+  },
+  "Line {0}: ring back: hang up and the phone rings": {
+   "where": "added"
+  },
+  "Line {0}: ringing back": {
+   "where": "added"
+  },
+  "Line {0}: ring-back not answered": {
+   "where": "added"
+  },
+  "Line {0}: played operator.wav": {
+   "where": "added"
+  },
+  "Line {0}: played operator_2line.wav": {
+   "where": "added"
+  },
+  "Line {0}: answering machine messages": {
+   "where": "added"
+  },
+  "Line {0}: reading pi aloud": {
+   "where": "added"
+  },
+  "Line {0}: recording started": {
+   "where": "added"
+  },
+  "Line {0}: recording saved ({1}s)": {
+   "where": "added"
+  },
+  "Line {0}: message under {1} s discarded": {
+   "where": "added"
+  },
+  "Line {0}: Bluetooth call answered on the phone": {
+   "where": "added"
+  },
+  "Line {0}: picked up the paired phone's call": {
+   "where": "added"
+  },
+  "Line {0}: Wi-Fi signal meter (-{1} dBm)": {
+   "where": "added"
+  },
+  "Line {0}: not registered, using this phone's dial codes": {
+   "where": "added"
+  },
+  "Automatic update: up to date (v{0})": {
+   "where": "added"
+  },
+  "Automatic update: up to date (v{0}, beta channel)": {
+   "where": "added"
+  },
+  "Web UI: signed in": {
+   "where": "added"
+  },
+  "Web UI: password set": {
+   "where": "added"
+  },
+  "Web UI: password removed": {
+   "where": "added"
+  },
+  "Up to date (v{0})": {
+   "where": "added"
+  },
+  "Up to date (v{0}, beta channel)": {
+   "where": "added"
+  },
+  "Go back to stable v{0}": {
+   "where": "added"
+  },
+  "Install v{0}": {
+   "where": "added"
+  },
+  "v{0} is available": {
+   "where": "added"
+  },
+  "v{0} (beta) is available": {
+   "where": "added"
+  },
+  "Checking...": {
+   "where": "added"
+  },
+  "Restarting...": {
+   "where": "added"
+  },
+  "Uploading... {0} percent": {
+   "where": "added"
+  },
+  "Updated to v{0}. Reloading...": {
+   "where": "added"
+  },
+  "installed, {0} KB, on the microSD card": {
+   "where": "added"
+  },
+  "(not set)": {
+   "where": "added"
+  },
+  "not registered": {
+   "where": "added"
+  },
+  "not registered yet": {
+   "where": "added"
+  },
+  "not found on this network, still looking": {
+   "where": "added"
+  },
+  "Here's the weather.": {
+   "where": "added"
+  },
+  "Right now,": {
+   "where": "added"
+  },
+  "and {0} degrees.": {
+   "where": "added"
+  },
+  "and -{0} degrees.": {
+   "where": "added"
+  },
+  "Today,": {
+   "where": "added"
+  },
+  "Tonight,": {
+   "where": "added"
+  },
+  "Tomorrow,": {
+   "where": "added"
+  },
+  "with a high of {0}": {
+   "where": "added"
+  },
+  "with a high of -{0}": {
+   "where": "added"
+  },
+  "and a low of {0}.": {
+   "where": "added"
+  },
+  "and a low of -{0}.": {
+   "where": "added"
+  },
+  "A low of {0}.": {
+   "where": "added"
+  },
+  "A low of -{0}.": {
+   "where": "added"
+  },
+  "a low of {0}.": {
+   "where": "added"
+  },
+  "a low of -{0}.": {
+   "where": "added"
+  },
+  "{0} percent chance of rain.": {
+   "where": "added"
+  },
+  "{0} percent chance of snow.": {
+   "where": "added"
+  },
+  "Operator. To leave a message, dial 2-1-1. Or dial 8-5-2 for a timer. For other features and settings, refer to {{boardname}} dot local.": {
+   "where": "added"
+  },
+  "Operator. To call the other phone, dial 3-2-1. To leave a message, dial 2-1-1. Or dial 8-5-2 for a timer. For other features and settings, refer to {{boardname}} dot local.": {
+   "where": "added"
+  },
+  "Record your message after the beep, then hang up.": {
+   "where": "added"
+  },
+  "Leave a message after the beep.": {
+   "where": "added"
+  },
+  "How many minutes for the timer?": {
+   "where": "added"
+  },
+  "Your timer is done.": {
+   "where": "added"
+  },
+  "What time should the alarm ring? Dial four digits: the hour, then the minutes, on a 24 hour clock.": {
+   "where": "added"
+  },
+  "This is your alarm.": {
+   "where": "added"
+  },
+  "Please deposit 10 cents for your call.": {
+   "where": "added"
+  },
+  "Thank you.": {
+   "where": "added"
+  },
+  "Digit {0} of {1}": {
+   "where": "added"
+  },
+  "Key {0} of {1}": {
+   "where": "added"
+  },
+  "This dial: pulses {0}-{1} ms long, {2}-{3} ms apart, {4} a second. Accepted now: pulses of {5} to {6} ms, a digit ends after {7} ms. Suggested: pulses of {8} to {9} ms, a digit ends after {10} ms.": {
+   "where": "added"
+  },
+  "This line is using tuned limits: pulses of {0} to {1} ms, a digit ends after {2} ms.": {
+   "where": "added"
+  },
+  "Saved ring frequency:": {
+   "where": "added"
+  },
+  "Finished.": {
+   "where": "added"
+  },
+  "Saved.": {
+   "where": "added"
+  },
+  "Pause...": {
+   "where": "added"
+  },
+  "WiFi setup": {
+   "where": "added"
+  },
+  "Connect to your WiFi": {
+   "where": "added"
+  },
+  "Enter your home network so the phone can join it. It'll reboot and connect; this setup network then disappears.": {
+   "where": "added"
+  },
+  "Network name (SSID)": {
+   "where": "added"
+  },
+  "Board name (optional)": {
+   "where": "added"
+  },
+  "leave blank for default": {
+   "where": "added"
+  },
+  "Save & connect": {
+   "where": "added"
+  },
+  "First-time setup": {
+   "where": "added"
+  },
+  "Quick one-time check — confirm these and this won't show again.": {
+   "where": "added"
+  },
+  "Confirm name": {
+   "where": "added"
+  },
+  "Confirm hardware type": {
+   "where": "added"
+  },
+  "Hardware type — is the second phone line's AG1171 fitted?": {
+   "where": "added"
+  },
+  "No networks saved yet.": {
+   "where": "added"
+  },
+  "disconnected": {
+   "where": "added"
+  },
+  "(not configured)": {
+   "where": "added"
+  },
+  "Incoming call": {
+   "where": "added"
+  },
+  "none yet": {
+   "where": "added"
+  },
+  "Dismiss": {
+   "where": "added"
+  },
+  "No files selected.": {
+   "where": "added"
+  },
+  "New recordings and uploads go here.": {
+   "where": "added"
+  },
+  "Internal flash": {
+   "where": "added"
+  },
+  "When it's full, the oldest recording is removed to make room; uploaded clips never are.": {
+   "where": "added"
+  },
+  "two phone lines": {
+   "where": "added"
+  },
+  "pass": {
+   "where": "added"
+  },
+  "FAIL": {
+   "where": "added"
+  },
+  "to do": {
+   "where": "added"
+  },
+  "Yes": {
+   "where": "added"
+  },
+  "Measure again": {
+   "where": "added"
+  },
+  "Ring it now": {
+   "where": "added"
+  },
+  "Last recording": {
+   "where": "added"
+  },
+  "Measuring...": {
+   "where": "added"
+  },
+  "Paired!": {
+   "where": "added"
+  },
+  "clear skies,": {
+   "where": "added"
+  },
+  "Clear skies,": {
+   "where": "added"
+  },
+  "mostly clear,": {
+   "where": "added"
+  },
+  "Mostly clear,": {
+   "where": "added"
+  },
+  "partly cloudy,": {
+   "where": "added"
+  },
+  "Partly cloudy,": {
+   "where": "added"
+  },
+  "cloudy,": {
+   "where": "added"
+  },
+  "Cloudy,": {
+   "where": "added"
+  },
+  "foggy,": {
+   "where": "added"
+  },
+  "Foggy,": {
+   "where": "added"
+  },
+  "drizzle,": {
+   "where": "added"
+  },
+  "Drizzle,": {
+   "where": "added"
+  },
+  "freezing drizzle,": {
+   "where": "added"
+  },
+  "Freezing drizzle,": {
+   "where": "added"
+  },
+  "light rain,": {
+   "where": "added"
+  },
+  "Light rain,": {
+   "where": "added"
+  },
+  "rain,": {
+   "where": "added"
+  },
+  "Rain,": {
+   "where": "added"
+  },
+  "heavy rain,": {
+   "where": "added"
+  },
+  "Heavy rain,": {
+   "where": "added"
+  },
+  "freezing rain,": {
+   "where": "added"
+  },
+  "Freezing rain,": {
+   "where": "added"
+  },
+  "light snow,": {
+   "where": "added"
+  },
+  "Light snow,": {
+   "where": "added"
+  },
+  "snow,": {
+   "where": "added"
+  },
+  "Snow,": {
+   "where": "added"
+  },
+  "heavy snow,": {
+   "where": "added"
+  },
+  "Heavy snow,": {
+   "where": "added"
+  },
+  "rain showers,": {
+   "where": "added"
+  },
+  "Rain showers,": {
+   "where": "added"
+  },
+  "heavy rain showers,": {
+   "where": "added"
+  },
+  "Heavy rain showers,": {
+   "where": "added"
+  },
+  "snow showers,": {
+   "where": "added"
+  },
+  "Snow showers,": {
+   "where": "added"
+  },
+  "thunderstorms,": {
+   "where": "added"
+  },
+  "Thunderstorms,": {
+   "where": "added"
+  },
+  "thunderstorms with hail,": {
+   "where": "added"
+  },
+  "Thunderstorms with hail,": {
+   "where": "added"
   }
  }
 }

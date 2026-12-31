@@ -1063,7 +1063,7 @@ static const struct { const char *name, *text; } WORDS[] = {
     { "c_thunder", "thunderstorms," }, { "c_thunder_hail", "thunderstorms with hail," },
 };
 
-size_t weather_report_text(char *buf, size_t cap)
+size_t weather_report_text(char *buf, size_t cap, char sep)
 {
     if (!cap) return 0;
     buf[0] = '\0';
@@ -1073,24 +1073,35 @@ size_t weather_report_text(char *buf, size_t cap)
     if (!p) return 0;
     build(p, &f, weather_cfg().parts);
     size_t off = 0;
+    bool lead = false;        /* the last piece was a number that begins its phrase ("30 percent chance...") */
     for (int i = 0; i < p->n && off + 1 < cap; i++) {
         const char *t = NULL;
         char num[8];
+        bool is_num = false;
         if (p->name[i][0] == 'n' && p->name[i][1] >= '0' && p->name[i][1] <= '9') {
             snprintf(num, sizeof(num), "%s", p->name[i] + 1);
             t = num;
+            is_num = true;
         }
         for (size_t k = 0; !t && k < sizeof(WORDS) / sizeof(WORDS[0]); k++)
             if (!strcmp(WORDS[k].name, p->name[i])) t = WORDS[k].text;
         const char *txt = t ? t : p->name[i];
         bool stop = p->gap[i] >= GAP_SENTENCE && txt[strlen(txt) - 1] != '.';
-        int w = snprintf(buf + off, cap - off, "%s%s%s", off ? " " : "", txt, stop ? "." : "");
+        /* What belongs to the phrase before: a number or "minus" after words that lead to it, and the words after a number
+         * that begins one or before a full stop's "degrees". */
+        bool after_words = i && (!strcmp(p->name[i - 1], "and") || !strcmp(p->name[i - 1], "high") ||
+                                 !strcmp(p->name[i - 1], "low") || !strcmp(p->name[i - 1], "low_only"));
+        bool minus = !strcmp(p->name[i], "minus"), was_minus = i && !strcmp(p->name[i - 1], "minus");
+        bool join = after_words || was_minus || lead || !strcmp(p->name[i], "degrees");
+        lead = is_num && !join;
+        char gap[2] = { join ? ' ' : sep, '\0' };
+        int w = snprintf(buf + off, cap - off, "%s%s%s", !off || was_minus ? "" : gap, minus ? "-" : txt, stop ? "." : "");
         if (w > 0) off += (size_t)w < cap - off ? (size_t)w : cap - off - 1;
     }
     free(p);
     /* A capital after each full stop (the clips' texts are lower-case where they join). */
     for (size_t i = 0; i < off; i++)
-        if (buf[i] >= 'a' && buf[i] <= 'z' && (i == 0 || (i >= 2 && buf[i - 1] == ' ' && buf[i - 2] == '.')))
+        if (buf[i] >= 'a' && buf[i] <= 'z' && (i == 0 || (i >= 2 && (buf[i - 1] == ' ' || buf[i - 1] == sep) && buf[i - 2] == '.')))
             buf[i] -= 32;
     return off;
 }
