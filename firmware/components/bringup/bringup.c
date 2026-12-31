@@ -1592,6 +1592,15 @@ static int cmd_status(int argc, char **argv)
 /* weather [fetch | install [base_url] | remove | play <line>] -- weather.h. A base URL
  * (ending in /) installs the voice pack from somewhere other than GitHub, e.g.
  * a laptop's `python3 -m http.server` while testing a new pack. */
+/* Deleting the pack goes through the file system, which needs more stack than the console task has (seen:
+ * a stack overflow and a restart). A task of its own for the moment it takes. */
+static void weather_remove_task(void *arg)
+{
+    printf("%s\n", weather_remove_pack() == ESP_OK ? "removed" : "installing: not removed");
+    xTaskNotifyGive((TaskHandle_t)arg);
+    vTaskDelete(NULL);
+}
+
 static int cmd_weather(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "fetch")) { weather_refresh(); printf("fetching in the background\n"); return 0; }
@@ -1600,7 +1609,14 @@ static int cmd_weather(int argc, char **argv)
         printf("%s\n", e == ESP_OK ? "downloading in the background: run 'weather' for progress" : "already installing");
         return e == ESP_OK ? 0 : 1;
     }
-    if (argc >= 2 && !strcmp(argv[1], "remove")) { weather_remove_pack(); printf("removed\n"); return 0; }
+    if (argc >= 2 && !strcmp(argv[1], "remove")) {
+        if (xTaskCreate(weather_remove_task, "wxremove", 6144, xTaskGetCurrentTaskHandle(), tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
+            printf("not enough memory\n");
+            return 1;
+        }
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        return 0;
+    }
     if (argc >= 3 && !strcmp(argv[1], "play")) {
         esp_err_t e = weather_play(atoi(argv[2]), NULL, NULL);
         printf("play: %s\n", esp_err_to_name(e));
