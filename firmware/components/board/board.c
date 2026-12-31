@@ -1668,7 +1668,7 @@ void board_led_set_state(board_led_state_t state)
     s_led_state = state;
 }
 #elif CONFIG_BOARD_TYPE_SMD4 || CONFIG_BOARD_TYPE_SMD5 || \
-      CONFIG_BOARD_TYPE_SMD6
+      CONFIG_BOARD_TYPE_SMD6 || CONFIG_BOARD_TYPE_SMD7
 /* No discrete status LED on this carrier (BOARD_STATUS_LED intentionally
  * not defined -- GPIO11, SMD2's LED pin, is I2S BCLK here instead). This
  * drives the ESP32-C6-DevKitC-1 MODULE's own onboard addressable RGB LED

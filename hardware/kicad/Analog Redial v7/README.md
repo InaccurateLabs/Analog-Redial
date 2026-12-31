@@ -1,16 +1,16 @@
 # Analog Redial v7
 
-> ⛔ **Designed, not built yet: don't order it.** The schematic and PCB are finished: the layout is routed and passes KiCad's design-rule and schematic-parity checks. No v7 has been built or tested, and there's no v7 firmware yet. Build **v6** (`../Analog Redial v6/`) instead.
+> ⛔ **Being brought up: don't order it yet.** The first v7 is built and runs its own firmware build (`smd7`), with Ethernet working; it isn't fully tested. Build **v6** (`../Analog Redial v6/`) instead.
 >
 > Before ordering (also noted on the schematic): change R17 from 100 kΩ to 10 kΩ (the Ethernet pull-up value that was tested), move the Ethernet header J5 to a better spot, then export fresh fab files from the PCB.
 
-The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md).
+The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md). Assembly: [Build a v7 board](../../../docs/build-v7.md).
 
 v7 is v6.1 with small changes: the same board outline, footprint and main features (two phone lines, microSD, the TCA9534A expander U6, the J11 I²C accessory header, DC-jack protection). It's a new version number, not v6.x, because pins move (microSD card-detect, the first line's PD, J10, GPIO15): it needs its own firmware build, and v6 firmware must not run on it (see Firmware).
 
 ## What changes from v6.1
 
-- **Ethernet header J5** (2×4, 2.54 mm) for a W5500 module on a small carrier board, which holds its own 5 V → 3.3 V regulator and sticks off the board's right-hand end. The microSD card's SPI lines are shared; the Ethernet chip-select is GPIO15.
+- **Ethernet header J5** (2×4, 2.54 mm) for a W5500 module on a small [adapter board](../../../Ethernet/W5500_adapter_board_v1/), which holds its own 5 V → 3.3 V regulator and lines up with the board's right-hand end, the RJ45 facing outward. The microSD card's SPI lines are shared; the Ethernet chip-select is GPIO15.
 
   | Pin | Signal | | Pin | Signal |
   |---|---|---|---|---|
@@ -35,7 +35,7 @@ v7 is v6.1 with small changes: the same board outline, footprint and main featur
 
 ## Firmware
 
-There's no v7 build yet; it will come once a board is built. **Don't run the v6 (`smd6`) firmware on a v7:** it drives GPIO7 as the first line's PD, which on v7 is the microSD card-detect switch, and it never sets U6 P4, so that line isn't controlled properly. The v7 build needs: the first line's PD on U6 P4, card-detect on GPIO7 (with the internal pull-up), GPIO15 left alone unless Ethernet is turned on, and no BM64.
+v7 has its own build, `smd7` (see the board reference's Firmware section). **Don't run the v6 (`smd6`) firmware on a v7:** it drives GPIO7 as the first line's PD, which on v7 is the microSD card-detect switch, and it never sets U6 P4, so that line isn't controlled properly. The v7 build needs: the first line's PD on U6 P4, card-detect on GPIO7 (with the internal pull-up), GPIO15 left alone unless Ethernet is turned on, and no BM64.
 
 ## Files
 

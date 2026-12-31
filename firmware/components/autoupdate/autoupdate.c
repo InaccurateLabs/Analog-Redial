@@ -536,7 +536,7 @@ static bool run_locked(bool manual)
     const esp_app_desc_t *app = esp_app_get_description();
     int cur[4];
     bool is_release = parse_release(app->version, cur);
-    if (!wifi_is_connected()) return false;
+    if (!net_is_up()) return false;
     if (!lines_idle()) { if (manual) set_status("a phone is in use: try again in a few minutes"); return false; }
     bool aec_freed = false, web_paused = false;
     if (!heap_ok()) {
@@ -705,9 +705,9 @@ void autoupdate_update_boot_run(void)
              s_lean_manual ? "requested" : "nightly",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-    for (int i = 0; i < 120 && !wifi_is_connected(); i++) vTaskDelay(pdMS_TO_TICKS(500));
+    for (int i = 0; i < 120 && !net_is_up(); i++) vTaskDelay(pdMS_TO_TICKS(500));
     for (int i = 0; i < 30 && time(NULL) < 1700000000; i++) vTaskDelay(pdMS_TO_TICKS(500));   /* for the status's time */
-    if (wifi_is_connected()) run_once(true);   /* installs and restarts if there's a newer release */
+    if (net_is_up()) run_once(true);   /* installs and restarts if there's a newer release */
     else set_status("the update boot couldn't join Wi-Fi: it will try again next time");
     vTaskDelay(pdMS_TO_TICKS(500));
     fflush(stdout);

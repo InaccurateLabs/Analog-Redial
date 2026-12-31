@@ -1,0 +1,16 @@
+# Layered on top of sdkconfig.defaults for the build.smd7/ build directory
+# only -- selects SMD7 (v7): SMD6's design plus the W5500 Ethernet header J5,
+# card-detect on GPIO7 and line 0's PD on the expander (docs/hardware-smd7.md).
+# Use: idf.py -B build.smd7 -D SDKCONFIG="build.smd7/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smd7.defaults" set-target esp32c6
+CONFIG_BOARD_TYPE_SMD7=y
+
+# The same gaps sdkconfig.smd2.defaults documents.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# W5500 on SPI (J5, no interrupt line: polled).
+CONFIG_ETH_ENABLED=y
+CONFIG_ETH_USE_SPI_ETHERNET=y
+CONFIG_ETH_SPI_ETHERNET_W5500=y

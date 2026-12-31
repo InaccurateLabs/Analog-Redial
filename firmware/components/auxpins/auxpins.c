@@ -21,10 +21,15 @@ static const char *TAG = "auxpins";
 #if BOARD_LINE1_ON_EXPANDER
 /* v6: the line 1 expander's P4-P7, on J10 pins 2-5. The id is the expander
  * pin number, which is what a dial code stores. */
-static const int s_pins[AUXPINS_COUNT] = {
-    BOARD_EXP_BIT_SPARE0, BOARD_EXP_BIT_SPARE0 + 1, BOARD_EXP_BIT_SPARE0 + 2, BOARD_EXP_BIT_SPARE0 + 3,
+#define AUX_N BOARD_EXP_SPARE_N   /* v7: P5-P7 (P4 is line 1's PD) */
+static const int s_pins[AUX_N] = {
+    BOARD_EXP_BIT_SPARE0, BOARD_EXP_BIT_SPARE0 + 1, BOARD_EXP_BIT_SPARE0 + 2,
+#if BOARD_EXP_SPARE_N > 3
+    BOARD_EXP_BIT_SPARE0 + 3,
+#endif
 };
 #else
+#define AUX_N AUXPINS_COUNT
 static const int s_pins[AUXPINS_COUNT] = {
     BOARD_LINE2_PIN_FR_MISO,    /* GPIO18 */
     BOARD_LINE2_PIN_SHK_SCLK,   /* GPIO19 */
@@ -33,19 +38,19 @@ static const int s_pins[AUXPINS_COUNT] = {
 };
 #endif
 
-static bool                s_cfg[AUXPINS_COUNT];
-static esp_timer_handle_t  s_timer[AUXPINS_COUNT];
+static bool                s_cfg[AUX_N];
+static esp_timer_handle_t  s_timer[AUX_N];
 
 static int slot_of(int gpio)
 {
-    for (int i = 0; i < AUXPINS_COUNT; i++) if (s_pins[i] == gpio) return i;
+    for (int i = 0; i < AUX_N; i++) if (s_pins[i] == gpio) return i;
     return -1;
 }
 
 size_t auxpins_list(int *out, size_t max)
 {
     size_t n = 0;
-    for (int i = 0; i < AUXPINS_COUNT && n < max; i++) out[n++] = s_pins[i];
+    for (int i = 0; i < AUX_N && n < max; i++) out[n++] = s_pins[i];
     return n;
 }
 
@@ -165,7 +170,7 @@ static void timer_cb(void *arg)
 
 void auxpins_all_off(void)
 {
-    for (int i = 0; i < AUXPINS_COUNT; i++) release(i);
+    for (int i = 0; i < AUX_N; i++) release(i);
 }
 
 esp_err_t auxpins_pulse(int gpio, int secs)

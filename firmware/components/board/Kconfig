@@ -33,6 +33,15 @@ config BOARD_TYPE_SMD6
         always the microSD card's and two lines plus microSD work together. A clone
         module needs JP2/JP3 on the clone side.
 
+config BOARD_TYPE_SMD7
+    bool "SMD7 gateway (v6 plus Ethernet header J5; not built yet)"
+    help
+        Analog Redial v7 -- see docs/hardware-smd7.md. SMD6's design, with:
+        the microSD card-detect on GPIO7, line 0's PD on the expander's P4,
+        ETH_CS (W5500 on J5) on GPIO15, no BM64 MFB pin, and J10's spare
+        pins down to P5-P7 (plus GPIO3 through JP2). Don't run an SMD6
+        build on a v7: GPIO7 would drive the card-detect switch.
+
 endchoice
 
 endmenu

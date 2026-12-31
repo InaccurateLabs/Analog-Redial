@@ -1417,8 +1417,7 @@ static bool from_server(const struct sockaddr_in *src)
 static bool on_our_network(const struct sockaddr_in *src)
 {
     esp_netif_ip_info_t ii;
-    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!sta || esp_netif_get_ip_info(sta, &ii) != ESP_OK || !ii.ip.addr) return false;
+    if (!net_ip_info(&ii)) return false;   /* Wi-Fi or Ethernet, whichever is in use */
     return (src->sin_addr.s_addr & ii.netmask.addr) == (ii.ip.addr & ii.netmask.addr);
 }
 
@@ -1935,7 +1934,7 @@ static bool rx_cut_short(const char *msg, int n)
 
 static void sip_task(void *arg)
 {
-    while (!wifi_is_connected()) vTaskDelay(pdMS_TO_TICKS(500));
+    while (!net_is_up()) vTaskDelay(pdMS_TO_TICKS(500));
     wifi_get_ip_str(s_myip, sizeof(s_myip));
 
     /* Disabled: never resolves/registers, so voip_dial() keeps failing its
@@ -2068,8 +2067,7 @@ static void sip_task(void *arg)
          * non-zero address counts. */
         {
             esp_netif_ip_info_t ii;
-            esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-            uint32_t cur = (sta && esp_netif_get_ip_info(sta, &ii) == ESP_OK) ? ii.ip.addr : 0;
+            uint32_t cur = net_ip_info(&ii) ? ii.ip.addr : 0;   /* also a Wi-Fi <-> Ethernet switch */
             if (cur) {
                 if (last_ip && cur != last_ip) {
                     wifi_get_ip_str(s_myip, sizeof(s_myip));   /* home calls name us by address */

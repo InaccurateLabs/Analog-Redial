@@ -70,8 +70,9 @@ OVERLAYS = {
     "smd4": "sdkconfig.smd4.defaults",
     "smd5": "sdkconfig.smd5.defaults",
     "smd6": "sdkconfig.smd6.defaults",
+    "smd7": "sdkconfig.smd7.defaults",   # v7: 16 MB modules only
 }
-DEFAULT_IMAGES = ["smd4/16MB", "smd5/16MB", "smd6/16MB", "smd2/16MB",
+DEFAULT_IMAGES = ["smd4/16MB", "smd5/16MB", "smd6/16MB", "smd7/16MB", "smd2/16MB",
                   "smd4/8MB", "smd5/8MB", "smd6/8MB", "smd2/8MB"]
 
 

@@ -193,7 +193,7 @@ static uint32_t resolve(const char *host)
 {
     struct in_addr a;
     if (inet_aton(host, &a)) return a.s_addr;
-    if (!wifi_is_connected()) return 0;
+    if (!net_is_up()) return 0;
     struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *res = NULL;
     if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) return 0;
     uint32_t ip = ((struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr;

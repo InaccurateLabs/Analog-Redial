@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define AUXPINS_COUNT 4
+#define AUXPINS_COUNT 4   /* the most any board has (v7: 3) */
 
 /* The pin ids usable as outputs, in a fixed order: GPIO numbers 18, 19, 20,
  * 21, or on v6 the expander's pin numbers 4-7. A dial code stores the id.

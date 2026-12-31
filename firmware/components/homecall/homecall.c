@@ -292,7 +292,7 @@ static void settle_clashes(void)
 
 void homecall_refresh(void)
 {
-    if (!wifi_is_connected()) return;
+    if (!net_is_up()) return;
     browse();
     push_numbers();
 }
@@ -348,7 +348,7 @@ static void homecall_task(void *arg)
     int pass = 0;   /* passes since Wi-Fi came up */
     for (;;) {
         uint32_t wait_ms = BROWSE_EVERY_MS;
-        if (!wifi_is_connected()) {
+        if (!net_is_up()) {
             pass = 0;
             wait_ms = 1000;
         } else {

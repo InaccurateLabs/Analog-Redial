@@ -49,6 +49,7 @@ BOARDS = {
     "smd4":       ("sdkconfig.smd4.defaults",       "SMD4"),
     "smd5":       ("sdkconfig.smd5.defaults",       "SMD5"),
     "smd6":       ("sdkconfig.smd6.defaults",       "SMD6"),
+    "smd7":       ("sdkconfig.smd7.defaults",       "SMD7"),
 }
 PCB_TO_BOARD = {pcb: key for key, (_, pcb) in BOARDS.items()}
 

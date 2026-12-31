@@ -41,6 +41,7 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
+#include "eth.h"
 #include "esp_ota_ops.h"
 #include "soc/lp_aon_reg.h"
 #include "soc/soc.h"
@@ -138,8 +139,15 @@ static int cmd_line_exp(int argc, char **argv)
            st.input, (st.input >> BOARD_EXP_BIT_SHK) & 1, st.output,
            (st.output >> BOARD_EXP_BIT_FR) & 1, (st.output >> BOARD_EXP_BIT_RM) & 1, st.config,
            (st.config >> BOARD_EXP_BIT_PD) & 1 ? "running" : "powered down");
-    printf("J10: P4 %d, P5 %d, P6 %d, P7 %d\n", line_exp_spare(0), line_exp_spare(1),
-           line_exp_spare(2), line_exp_spare(3));
+#ifdef BOARD_EXP_BIT_LINE0_PD
+    printf("line 0's PD (P%d): %s, pin reads %d\n", BOARD_EXP_BIT_LINE0_PD,
+           (st.config >> BOARD_EXP_BIT_LINE0_PD) & 1 ? "released (SLIC running)" : "driven low (powered down)",
+           (st.input >> BOARD_EXP_BIT_LINE0_PD) & 1);
+#endif
+    printf("J10:");
+    for (int n = 0; n < LINE_EXP_SPARE_N; n++)
+        printf(" P%d %d", BOARD_EXP_BIT_SPARE0 + n, line_exp_spare(n));
+    printf("\n");
     printf("bus errors %u, chip resets %u\n", (unsigned)st.bus_errors, (unsigned)st.chip_resets);
     printf("'line_exp detect': is line 1's SLIC fitted?\n");
     return st.chip_ok ? 0 : 1;
@@ -194,14 +202,16 @@ static int cmd_v6check(int argc, char **argv)
         for (int n = 0; n < LINE_EXP_SPARE_N; n++) was[n] = line_exp_spare(n);
         /* All low, each one alone, all high. */
         static const uint8_t pats[] = { 0x0, 0x1, 0x2, 0x4, 0x8, 0xF };
+        const uint8_t all = (uint8_t)((1u << LINE_EXP_SPARE_N) - 1);
         int bad = 0;
         for (size_t p = 0; p < sizeof(pats); p++) {
+            if (pats[p] & ~all && pats[p] != 0xF) continue;   /* v7 has three */
             for (int n = 0; n < LINE_EXP_SPARE_N; n++) line_exp_set_spare(n, (pats[p] >> n) & 1);
             vTaskDelay(pdMS_TO_TICKS(40));
             uint8_t in = 0;
             if (line_exp_read_input(&in) != ESP_OK) { v6_line("FAIL", "J10: input read failed"); bad++; break; }
-            uint8_t got = (uint8_t)(in >> BOARD_EXP_BIT_SPARE0) & 0xF;
-            if (got != pats[p]) {
+            uint8_t got = (uint8_t)(in >> BOARD_EXP_BIT_SPARE0) & all;
+            if (got != (pats[p] & all)) {
                 bad++;
                 v6_line("FAIL", "J10: drove P7-P4 = %d%d%d%d, read back %d%d%d%d", (pats[p] >> 3) & 1,
                         (pats[p] >> 2) & 1, (pats[p] >> 1) & 1, pats[p] & 1, (got >> 3) & 1,
@@ -209,7 +219,7 @@ static int cmd_v6check(int argc, char **argv)
             }
         }
         for (int n = 0; n < LINE_EXP_SPARE_N; n++) line_exp_set_spare(n, was[n]);
-        if (!bad) v6_line("PASS", "J10 P4-P7: each pin drives high and low on its own");
+        if (!bad) v6_line("PASS", "J10 P%d-P7: each pin drives high and low on its own", BOARD_EXP_BIT_SPARE0);
     } else if (!j10) {
         v6_line("INFO", "J10 not tested ('v6check j10' switches P4-P7 for a moment)");
     }
@@ -277,6 +287,11 @@ static int cmd_board_info(int argc, char **argv)
     wifi_get_ip_str(ip, sizeof(ip));
     printf("wifi: %s\n", wifi_is_provisioning() ? "setup"
                          : wifi_is_connected() ? "connected" : "connecting");
+    {
+        eth_status_t es = eth_status();
+        printf("eth: %s\n", !es.fitted ? "none" : es.has_ip ? "connected" : es.link ? "no address" : "no cable");
+        printf("link: %s\n", net_link_name());
+    }
     printf("setup_ap: %s\n", ap);
     printf("host: %s.local\n", host);
     printf("ip: %s\n", ip);
@@ -1581,6 +1596,26 @@ static int cmd_time(int argc, char **argv)
     return 0;
 }
 
+/* ---------- eth: v7's W5500 on J5 ---------- */
+static int cmd_eth(int argc, char **argv)
+{
+    eth_status_t s = eth_status();
+    if (!s.fitted) { printf("ethernet: no module found at boot%s\n",
+#ifdef BOARD_ETH_CS
+                            ""
+#else
+                            " (this board has no Ethernet header)"
+#endif
+                            ); return 1; }
+    printf("ethernet: %s, %s%s\n", s.link ? "cable connected" : "no cable",
+           s.has_ip ? "address " : "no address", s.ip);
+    if (s.link) printf("link: %u Mbit/s %s duplex\n", (unsigned)s.speed_mbps, s.full_duplex ? "full" : "half");
+    printf("mac %02x:%02x:%02x:%02x:%02x:%02x, link changes %u, in use: %s\n", s.mac[0], s.mac[1],
+           s.mac[2], s.mac[3], s.mac[4], s.mac[5], (unsigned)s.link_changes,
+           net_link_name()[0] ? net_link_name() : "nothing");
+    return 0;
+}
+
 /* ---------- status ---------- */
 static int cmd_status(int argc, char **argv)
 {
@@ -2779,6 +2814,7 @@ void bringup_console_start(void)
     register_cmd("status", "Per-line telephony status", cmd_status);
     register_cmd("reset", "Force line(s) out of a stuck tone/reorder state: reset [line]", cmd_reset);
     register_cmd("wifi_set", "Save WiFi credentials + reconnect: wifi_set [-u] <ssid|#N> <password>", cmd_wifi_set);
+    register_cmd("eth", "Ethernet (v7's J5): module, cable, address, and which link is in use", cmd_eth);
     register_cmd("wifi_status", "WiFi connection status", cmd_wifi_status);
     register_cmd("wifi_list", "List saved WiFi networks", cmd_wifi_list);
     register_cmd("wifi_scan", "Scan for nearby WiFi networks", cmd_wifi_scan);

@@ -161,6 +161,7 @@ Pick `--board` for your board:
 
 | Board | `--board` |
 |---|---|
+| **v7** (16 MB modules only) | `smd7` |
 | **v6** | `smd6` |
 | **v5** or **v5.1** | `smd5` |
 | **v4** | `smd4` |

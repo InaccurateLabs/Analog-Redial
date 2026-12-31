@@ -3342,7 +3342,7 @@ static void on_offhook(int line)
     else {
         enter_dialtone(line);
         /* Optional: busy tone instead of dial tone while off Wi-Fi (dialling still works). */
-        if (!s_line[line].ring_pickup && board_nowifi_tone_get() && !wifi_is_connected())
+        if (!s_line[line].ring_pickup && board_nowifi_tone_get() && !net_is_up())
             audio_tx_tone(line, TONE_BUSY);
     }
 }

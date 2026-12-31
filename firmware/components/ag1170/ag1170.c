@@ -93,6 +93,10 @@ static void set_pd_run(int line, bool run)
         line_exp_set_pd_run(run);
         return;
     }
+#ifdef BOARD_LINE0_PD_ON_EXPANDER
+    /* v7: line 0's PD is on the expander too, so no PD is a GPIO. */
+    line_exp_set_line0_pd_run(run);
+#else
     gpio_num_t pd = s_ls[line].pins.pd;
     /* PD is driven through a diode (1N4148W, cathode at the PD pin), not a
      * transistor: GPIO low pulls PD low through the diode (power-down);
@@ -106,6 +110,7 @@ static void set_pd_run(int line, bool run)
         gpio_set_direction(pd, GPIO_MODE_OUTPUT);
         gpio_set_level(pd, 0);
     }
+#endif
 }
 
 esp_err_t ag1170_set_power(int line, bool run)
@@ -505,7 +510,11 @@ esp_err_t ag1170_init(const ag1170_config_t *cfg)
     s_active_lines = board_hw_config_get().num_lines;
 
 #if BOARD_LINE1_ON_EXPANDER
+#ifdef BOARD_LINE0_PD_ON_EXPANDER
+    if (1) {   /* v7: line 0's PD is on it too */
+#else
     if (s_active_lines > 1) {
+#endif
         esp_err_t err = line_exp_init();
         if (err != ESP_OK) ESP_LOGE(TAG, "line 1 expander: %s", esp_err_to_name(err));
     }

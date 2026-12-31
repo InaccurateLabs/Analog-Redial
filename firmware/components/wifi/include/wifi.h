@@ -9,6 +9,7 @@
 #pragma once
 
 #include "esp_err.h"
+#include "esp_netif.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -98,13 +99,29 @@ void wifi_apply_hostname(void);
 void wifi_live_name(char *out, size_t len);
 void wifi_live_hostname(char *out, size_t len);
 
-bool        wifi_is_connected(void);
+bool        wifi_is_connected(void);           /* Wi-Fi itself; see net_is_up() */
+/* The network, by Wi-Fi or (v7) Ethernet: what anything that just needs to
+ * reach the LAN or the internet should check. */
+bool        net_is_up(void);
+/* Address, netmask and gateway of the link in use: Ethernet when it has an
+ * address, else Wi-Fi. False (and zeros) if neither is up. */
+bool        net_ip_info(esp_netif_ip_info_t *out);
+/* The clock (SNTP) and .local name (mDNS) services, once; wifi_init() starts
+ * them when a Wi-Fi network is saved, the eth component when its module is
+ * found (a cabled board may have no Wi-Fi set up at all). */
+void        wifi_net_services_start(void);
+/* From the eth component when Ethernet gets (true) or loses (false) its
+ * address: claims the .local name, and closes the setup network that was only
+ * up because no Wi-Fi is saved (it comes back if the cable is pulled). */
+void        wifi_wired_link(bool up);
+/* "eth" or "wifi" for the link in use, "" if none. */
+const char *net_link_name(void);
 /* After Wi-Fi power save ends: ping the router, rejoin if it doesn't answer. */
 void        wifi_check_link(void);
 /* A web send failed: within 2 minutes of power save ending, rejoin Wi-Fi. */
 void        wifi_link_send_failed(void);
 int8_t      wifi_rssi(void);                       /* dBm; 0 if not connected */
-void        wifi_get_ip_str(char *buf, size_t buf_len); /* "0.0.0.0" if not connected */
+void        wifi_get_ip_str(char *buf, size_t buf_len); /* the link in use (net_ip_info()); "0.0.0.0" if none */
 const char *wifi_get_ssid(void);                   /* configured SSID, "" if none */
 
 typedef struct {

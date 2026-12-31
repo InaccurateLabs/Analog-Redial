@@ -76,7 +76,7 @@ int main(void)
     reg[REG_OUTPUT] = 0x03; reg[REG_CONFIG] = 0x0C;
     assert(line_exp_init() == ESP_OK);
     assert(log_reg[0] == REG_OUTPUT && log_val[0] == 0x00);
-    assert(reg[REG_OUTPUT] == 0x00 && reg[REG_CONFIG] == 0x0C);
+    assert(reg[REG_OUTPUT] == 0x00 && reg[REG_CONFIG] == CONFIG_RUN);   /* 0x0C, or 0x1C on v7 */
 
     /* From a power-on chip, nothing is ever driven high on the way up. */
     chip_por(); rm_ever_high = fr_ever_high = false; log_n = 0;
@@ -84,7 +84,7 @@ int main(void)
     assert(!rm_ever_high && !fr_ever_high);
     assert(log_reg[0] == REG_OUTPUT);
     /* SHK and PD inputs, all else outputs (J10's P4-P7 mustn't float). */
-    assert(reg[REG_CONFIG] == ((1u << BOARD_EXP_BIT_SHK) | (1u << BOARD_EXP_BIT_PD)));
+    assert(reg[REG_CONFIG] == CONFIG_RUN);
     assert(atomic_load(&s_chip_ok));
 
     /* SHK follows the pin within a poll. */
@@ -140,12 +140,29 @@ int main(void)
     assert(atomic_load(&s_chip_ok) && reg[REG_OUTPUT] == (1u << BOARD_EXP_BIT_FR));
     assert(line_exp_shk() == 1 && !rm_ever_high);
 
-    /* J10's spare pins: P4-P7 outputs, each set alone, none touching the line's. */
+#ifdef BOARD_EXP_BIT_LINE0_PD
+    /* v7: line 0's PD is P4. Powering line 0 down drives it low, leaves line 1's
+     * PD alone, and line 1's handset is still read meanwhile. */
+    const uint8_t pd0 = 1u << BOARD_EXP_BIT_LINE0_PD;
+    assert(reg[REG_CONFIG] & pd0);
+    line_exp_set_line0_pd_run(false); run_ms(1);
+    assert(!(reg[REG_CONFIG] & pd0) && !(reg[REG_OUTPUT] & pd0));
+    assert(reg[REG_CONFIG] & (1u << BOARD_EXP_BIT_PD));
+    pin_shk = 0; run_ms(EXP_POLL_MS + 1);
+    assert(line_exp_shk() == 0);
+    pin_shk = 1; reads = 0; run_ms(EXP_POLL_MS + 1);
+    assert(reads >= 1 && line_exp_shk() == 1);
+    line_exp_set_line0_pd_run(true); run_ms(1);
+    assert(reg[REG_CONFIG] & pd0);
+#endif
+
+    /* J10's spare pins (P4-P7 on v6, P5-P7 on v7): outputs, each set alone, none touching the lines'. */
+    const uint8_t spares = (uint8_t)(((1u << LINE_EXP_SPARE_N) - 1) << BOARD_EXP_BIT_SPARE0);
     for (int n = 0; n < LINE_EXP_SPARE_N; n++) {
         line_exp_set_spare(n, 1); run_ms(1);
         assert(line_exp_spare(n) == 1);
         assert((reg[REG_OUTPUT] & 0xF0) == (1u << (BOARD_EXP_BIT_SPARE0 + n)));
-        assert(!(reg[REG_CONFIG] & 0xF0));
+        assert(!(reg[REG_CONFIG] & spares));
         line_exp_set_spare(n, 0); run_ms(1);
         assert((reg[REG_OUTPUT] & 0xF0) == 0);
     }

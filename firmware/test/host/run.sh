@@ -39,6 +39,9 @@ cp -r "$HERE/shim_line_expander" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -O1 -Ishim_line_expander -I. \
    test_line_expander.c -o run_test_line_expander
 ./run_test_line_expander
+cc -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -O1 -DTEST_V7 -Ishim_line_expander -I. \
+   test_line_expander.c -o run_test_line_expander_v7
+./run_test_line_expander_v7
 cp "$EX/pulse_test.c" "$EX/include/pulse_test.h" "$OUT/"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -I. test_pulse_test.c pulse_test.c -o run_test_pulse_test
 ./run_test_pulse_test

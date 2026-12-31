@@ -78,7 +78,14 @@
 #define BOARD_LINE0_FR    GPIO_NUM_4  /* MTMS, strap -- safe: ESP32 drives this as an output */
 #define BOARD_LINE0_RM    GPIO_NUM_5  /* MTDI, strap -- same reasoning */
 #define BOARD_LINE0_SHK   GPIO_NUM_6
+#if CONFIG_BOARD_TYPE_SMD7
+/* v7: line 0's PD is on the expander's P4 (through D3), which frees GPIO7
+ * for the microSD card-detect. */
+#define BOARD_LINE0_PD    GPIO_NUM_NC
+#define BOARD_LINE0_PD_ON_EXPANDER 1
+#else
 #define BOARD_LINE0_PD    GPIO_NUM_7
+#endif
 
 /* ---- GPIO 18-21: line 1's SLIC (U3 @ J8) or microSD (same pads, XOR
  * populate, jumper-selected on header J5 rather than a build-time
@@ -109,7 +116,14 @@
 #define BOARD_EXP_BIT_RM   1
 #define BOARD_EXP_BIT_SHK  2
 #define BOARD_EXP_BIT_PD   3
+#if CONFIG_BOARD_TYPE_SMD7
+#define BOARD_EXP_BIT_LINE0_PD 4 /* v7: line 0's PD, through D3 */
+#define BOARD_EXP_BIT_SPARE0 5   /* P5-P7: J10 pins 3-5, the pin outputs */
+#define BOARD_EXP_SPARE_N  3
+#else
 #define BOARD_EXP_BIT_SPARE0 4   /* P4-P7: J10 pins 2-5, the pin outputs */
+#define BOARD_EXP_SPARE_N  4
+#endif
 #define BOARD_LINE1_FR    GPIO_NUM_NC
 #define BOARD_LINE1_SHK   GPIO_NUM_NC
 #define BOARD_LINE1_RM    GPIO_NUM_NC
@@ -133,7 +147,18 @@
  * yet drawn". Confirm this actually reads a real card-detect signal (not
  * floating) during bring-up before trusting it, same as every other pin
  * on a first-fabrication board. */
+#if CONFIG_BOARD_TYPE_SMD7
+/* v7: card-detect moved to GPIO7 (internal pull-up, no external resistor),
+ * so GPIO3 can go to J10 through JP2 (ADC and wake capable). */
+#define BOARD_SD_CD       GPIO_NUM_7
+#define BOARD_ACC_IO1     GPIO_NUM_3
+/* W5500 Ethernet module on J5, sharing the microSD card's SPI bus. R17 pulls
+ * CS up so the module stays off the bus until it's set up. No INT or RST
+ * line: the driver polls. */
+#define BOARD_ETH_CS      GPIO_NUM_15
+#else
 #define BOARD_SD_CD       GPIO_NUM_3
+#endif
 
 #define BOARD_PD_LEVEL_RUN        0
 #define BOARD_PD_LEVEL_POWERDOWN  1
@@ -153,7 +178,10 @@
  * already use for these same shared pads. Not part of bt_companion's normal
  * runtime path -- dualphone's bench BM64 wiring ties MFB to VCC with a
  * fixed resistor instead and has no GPIO control over any of these three. */
-#if CONFIG_BOARD_TYPE_SMD5 || \
+#if CONFIG_BOARD_TYPE_SMD7
+/* v7 has no BM64 MFB pin (GPIO15 is the Ethernet CS; the BT401 needs none):
+ * BOARD_BT_MFB_PIN stays undefined, so bt_companion builds its no-MFB stubs. */
+#elif CONFIG_BOARD_TYPE_SMD5 || \
     CONFIG_BOARD_TYPE_SMD6
 /* SMD5 gives MFB a pin of its own on the expanded J12 header: GPIO15, the
  * only genuinely spare pin on this pin map (GPIO8 drives the DevKit's RGB
