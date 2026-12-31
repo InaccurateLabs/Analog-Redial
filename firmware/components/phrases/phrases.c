@@ -137,19 +137,24 @@ static bool load_id(uint16_t id, const char *text, void *ctx)
 
 static const char *const DEFAULT_NAMES[PHRASES_LISTS] = { "List 1", "List 2" };
 
+/* The built-in lists, in English. Their translations are in the page's language file (assets/i18n), so the
+ * firmware carries only these: the Games page shows them translated and saving stores them that way. */
+static const char *const SAMPLES[PHRASES_LISTS] = {
+    "It is certain.\nIt is decidedly so.\nWithout a doubt.\nYes, definitely.\nYou may rely on it.\n"
+    "As I see it, yes.\nMost likely.\nOutlook good.\nYes.\nSigns point to yes.\n"
+    "Reply hazy, try again.\nAsk again later.\nBetter not tell you now.\nCannot predict now.\n"
+    "Concentrate and ask again.\nDon't count on it.\nMy reply is no.\nMy sources say no.\n"
+    "Outlook not so good.\nVery doubtful.\n",
+    "A pleasant surprise is waiting for you.\nYou will soon find something you thought was lost.\n"
+    "Good news is on its way from an unexpected place.\n",
+};
+
+const char *phrases_builtin(int list) { return list >= 0 && list < PHRASES_LISTS ? SAMPLES[list] : ""; }
+
 /* First start: list 1 gets the magic 8-ball answers (random), list 2 three sample fortunes. A list
  * that already has phrases (a board updated from earlier firmware) is left alone. */
 static void seed_samples(void)
 {
-    static const char *const SAMPLES[PHRASES_LISTS] = {
-        "It is certain.\nIt is decidedly so.\nWithout a doubt.\nYes, definitely.\nYou may rely on it.\n"
-        "As I see it, yes.\nMost likely.\nOutlook good.\nYes.\nSigns point to yes.\n"
-        "Reply hazy, try again.\nAsk again later.\nBetter not tell you now.\nCannot predict now.\n"
-        "Concentrate and ask again.\nDon't count on it.\nMy reply is no.\nMy sources say no.\n"
-        "Outlook not so good.\nVery doubtful.\n",
-        "A pleasant surprise is waiting for you.\nYou will soon find something you thought was lost.\n"
-        "Good news is on its way from an unexpected place.\n",
-    };
     char msg[80];
     for (int i = 0; i < PHRASES_LISTS; i++) {
         if (s_list[i].info.count > 0) continue;
@@ -488,6 +493,25 @@ static bool miss_cb(int index, uint16_t id, const char *text, void *ctx)
     phrases_clip_name(id, clip, sizeof(clip));
     if (!speech_is_current(clip, text)) ((miss_ctx_t *)ctx)->missing++;
     return true;
+}
+
+/* Compares the stored lines with the built-in ones as they're read. */
+static bool builtin_cb(int index, uint16_t id, const char *text, void *ctx)
+{
+    (void)index; (void)id;
+    const char **p = ctx;
+    size_t n = strlen(text);
+    if (strncmp(*p, text, n) != 0 || (*p)[n] != '\n') { *p = NULL; return false; }
+    *p += n + 1;
+    return true;
+}
+
+bool phrases_is_builtin(int list)
+{
+    const char *p = phrases_builtin(list);
+    if (!p[0]) return false;
+    phrases_each(list, builtin_cb, &p);
+    return p && !p[0];
 }
 
 int phrases_missing_audio(int list)

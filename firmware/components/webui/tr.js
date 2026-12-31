@@ -24,7 +24,8 @@
  * element with the attribute data-notr, <option>s without a value attribute and
  * named submit buttons (the browser would send the translated text to the board).
  * A <textarea data-trv> holds a text of ours the user hasn't changed: that one is
- * translated. A line of recent activity is looked up in two parts, how long ago
+ * translated. With data-trv="lines" each line is looked up on its own (the built-in
+ * phrase lists on the Games page). A line of recent activity is looked up in two parts, how long ago
  * ("{0}h ago: {1}") and what happened.
  *
  * For translators: localStorage.trdebug = "1" (the Language card has a switch)
@@ -48,6 +49,8 @@
       var i = kv.indexOf('=');
       if (i > 0 && kv.length - i - 1 >= 3) vars.push([kv.slice(0, i), kv.slice(i + 1)]);
     });
+    var sv = document.getElementById('voip_server_input');   /* the VoIP page's setup steps name the server */
+    if (sv && sv.value.length >= 3) vars.push(['server', sv.value]);
     vars.sort(function (a, b) { return b[1].length - a[1].length; });   /* host before name */
   })();
 
@@ -145,7 +148,13 @@
   function walk(node) {
     if (node.nodeType === 3) { trText(node); return; }
     if (node.nodeType === 1 && node.tagName === 'TEXTAREA' && node.hasAttribute('data-trv')) {
-      var v = look(norm(node.value));
+      var v;
+      if (node.getAttribute('data-trv') === 'lines') {   /* a list, one entry to a line: all of it or nothing */
+        v = node.value.trim().split('\n').map(function (l) { return look(norm(l)); });
+        v = v.indexOf(null) < 0 ? v.join('\n') : null;
+        var note = document.getElementById(node.id.replace('phr', 'phn'));
+        if (v !== null && note && note !== node) note.hidden = false;
+      } else v = look(norm(node.value));
       if (v !== null) node.value = node.defaultValue = v;
     }
     if (node.nodeType !== 1 || SKIP[node.tagName] || node.hasAttribute('data-notr')) return;

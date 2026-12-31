@@ -4364,6 +4364,228 @@
   },
   "forecast from Sun {0}": {
    "where": "added"
+  },
+  "It is certain.": {
+   "where": "added"
+  },
+  "It is decidedly so.": {
+   "where": "added"
+  },
+  "Without a doubt.": {
+   "where": "added"
+  },
+  "Yes, definitely.": {
+   "where": "added"
+  },
+  "You may rely on it.": {
+   "where": "added"
+  },
+  "As I see it, yes.": {
+   "where": "added"
+  },
+  "Most likely.": {
+   "where": "added"
+  },
+  "Outlook good.": {
+   "where": "added"
+  },
+  "Yes.": {
+   "where": "added"
+  },
+  "Signs point to yes.": {
+   "where": "added"
+  },
+  "Reply hazy, try again.": {
+   "where": "added"
+  },
+  "Ask again later.": {
+   "where": "added"
+  },
+  "Better not tell you now.": {
+   "where": "added"
+  },
+  "Cannot predict now.": {
+   "where": "added"
+  },
+  "Concentrate and ask again.": {
+   "where": "added"
+  },
+  "Don't count on it.": {
+   "where": "added"
+  },
+  "My reply is no.": {
+   "where": "added"
+  },
+  "My sources say no.": {
+   "where": "added"
+  },
+  "Outlook not so good.": {
+   "where": "added"
+  },
+  "Very doubtful.": {
+   "where": "added"
+  },
+  "A pleasant surprise is waiting for you.": {
+   "where": "added"
+  },
+  "You will soon find something you thought was lost.": {
+   "where": "added"
+  },
+  "Good news is on its way from an unexpected place.": {
+   "where": "added"
+  },
+  "Built-in phrases": {
+   "where": "added"
+  },
+  "These are the built-in phrases in your language. Press Save phrases to use them.": {
+   "where": "added"
+  },
+  "Puts the list this board came with in the box above, in the language of this page. Nothing changes until you save.": {
+   "where": "added"
+  },
+  "{0} Hz, continuous": {
+   "where": "added"
+  },
+  "{0} Hz, three short pulses, then continuous": {
+   "where": "added"
+  },
+  "{0} Hz, {1} s on, {2} s off": {
+   "where": "added"
+  },
+  "{0} Hz, {1} s on, {2} s off, {3} s on, {4} s off": {
+   "where": "added"
+  },
+  "{0} Hz, {1} s on, {2} s off, {3} s on, {4} s off, {5} s on, {6} s off": {
+   "where": "added"
+  },
+  "{0} Hz, {1} s on, {2} s off, {3} s on, {4} s off, {5} s on, {6} s off, {7} s on, {8} s off": {
+   "where": "added"
+  },
+  "{0} + {1} Hz, continuous": {
+   "where": "added"
+  },
+  "{0} + {1} Hz, three short pulses, then continuous": {
+   "where": "added"
+  },
+  "{0} + {1} Hz, {2} s on, {3} s off": {
+   "where": "added"
+  },
+  "{0} + {1} Hz, {2} s on, {3} s off, {4} s on, {5} s off": {
+   "where": "added"
+  },
+  "{0} + {1} Hz, {2} s on, {3} s off, {4} s on, {5} s off, {6} s on, {7} s off": {
+   "where": "added"
+  },
+  "{0} + {1} Hz, {2} s on, {3} s off, {4} s on, {5} s off, {6} s on, {7} s off, {8} s on, {9} s off": {
+   "where": "added"
+  },
+  "{0} s on, {1} s off": {
+   "where": "added"
+  },
+  "{0} s on, {1} s off, {2} s on, {3} s off": {
+   "where": "added"
+  },
+  "{0} s on, {1} s off, {2} s on, {3} s off, {4} s on, {5} s off": {
+   "where": "added"
+  },
+  "{0} s on, {1} s off, {2} s on, {3} s off, {4} s on, {5} s off, {6} s on, {7} s off": {
+   "where": "added"
+  },
+  "None yet. Other Analog Redial phones on this network show up here; phones look for each other every minute.": {
+   "where": "added"
+  },
+  "not set up": {
+   "where": "added"
+  },
+  "Online, but no number yet. Give one of its lines a number on its Voice over IP tab.": {
+   "where": "added"
+  },
+  "same number as this board": {
+   "where": "added"
+  },
+  "Use {0} to {1} digits": {
+   "where": "added"
+  },
+  "Digits only": {
+   "where": "added"
+  },
+  "Can't start with {0} (that's the operator)": {
+   "where": "added"
+  },
+  "Can't start with {0} (calls to the SIP server use it)": {
+   "where": "added"
+  },
+  "Can't start with {0} on a board with Bluetooth (it dials out with {1})": {
+   "where": "added"
+  },
+  "none: this line can't be called from other phones": {
+   "where": "added"
+  },
+  "Row {0}: the port must be a number from {1} to {2}": {
+   "where": "added"
+  },
+  "VoIP server settings (off: turn VoIP on to use them)": {
+   "where": "added"
+  },
+  "No number yet": {
+   "where": "added"
+  },
+  "Now {0} (not registered yet)": {
+   "where": "added"
+  },
+  "{0} works with the SIP server, but this board hasn't registered it with the provisioner, so Circles and Release aren't available. Press <1>Register</1> to keep it. If the server says it's taken, it still belongs to another board (one this replaced?): remove that board on the provisioner's admin page first.": {
+   "where": "added"
+  },
+  "Not a number other phones can dial — use digits only.": {
+   "where": "added"
+  },
+  "nothing answered: looks free": {
+   "where": "added"
+  },
+  "in use, or not confirmable": {
+   "where": "added"
+  },
+  "couldn't tell (server unreachable)": {
+   "where": "added"
+  },
+  "No extension saved yet on this board, so this is a placeholder example (extension {0}/{1}) — set and Save a real one in the fields above first, then reload this page for a paste-ready block using it, no substitution needed.": {
+   "where": "added"
+  },
+  "Up to {0} phrases of {1} characters. Saving makes the audio for new and changed lines (once text-to-speech is set up).": {
+   "where": "added"
+  },
+  "No zone has been chosen yet, so times show in UTC. Used for the times shown on these pages and for quiet hours.": {
+   "where": "added"
+  },
+  "{0} B / {1} MB used. When it's full, the oldest recording is removed to make room; uploaded clips never are.": {
+   "where": "added"
+  },
+  "Copy it to your Asterisk server: scp voip_setup.sh user@{0}:": {
+   "where": "added"
+  },
+  "Run it there: ssh user@{0} bash voip_setup.sh": {
+   "where": "added"
+  },
+  "Copy it to your Asterisk server: scp voip_setup.sh user@{server}:": {
+   "where": "added"
+  },
+  "Run it there: ssh user@{server} bash voip_setup.sh": {
+   "where": "added"
+  },
+  "can't be dialled from here: Use {0} to {1} digits": {
+   "where": "added"
+  },
+  "can't be dialled from here: Digits only": {
+   "where": "added"
+  },
+  "can't be dialled from here: Can't start with {0} (that's the operator)": {
+   "where": "added"
+  },
+  "can't be dialled from here: Can't start with {0} (calls to the SIP server use it)": {
+   "where": "added"
+  },
+  "can't be dialled from here: Can't start with {0} on a board with Bluetooth (it dials out with {1})": {
+   "where": "added"
   }
  }
 }

@@ -56,6 +56,10 @@ esp_err_t phrases_set_text(int list, const char *lines, char *msg, size_t msg_le
 typedef bool (*phrases_each_fn)(int index, uint16_t id, const char *text, void *ctx);
 void phrases_each(int list, phrases_each_fn fn, void *ctx);
 
+/* The list a board starts with, one phrase per line, in English; and whether that's what it holds now. */
+const char *phrases_builtin(int list);
+bool phrases_is_builtin(int list);
+
 /* The clip a phrase plays: "ph_<id>.wav". */
 void phrases_clip_name(uint16_t id, char *out, size_t len);
 

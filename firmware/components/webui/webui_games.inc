@@ -103,6 +103,7 @@ static int append_phrase_list_card(char *buf, size_t cap, int off, int list, boo
 {
     phrases_info_t in;
     phrases_info(list, &in);
+    bool builtin = phrases_is_builtin(list);
     off = appendf(buf, cap, off,
         "<div class=\"card\" id=\"list%d\"><h2>List %d "
         "<details class=\"info\"><summary title=\"How to use this list\" aria-label=\"How to use this list\">&#9432;</summary>"
@@ -133,16 +134,23 @@ static int append_phrase_list_card(char *buf, size_t cap, int off, int list, boo
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/phrases\" class=\"settings-form\">"
         "<input type=\"hidden\" name=\"op\" value=\"text\"><input type=\"hidden\" name=\"list\" value=\"%d\">"
-        "<label>Phrases, one per line<textarea name=\"text\" rows=\"8\" "
-        "placeholder=\"Brushing your teeth&#10;Riding a bicycle&#10;Making pancakes\">", list);
+        "<label>Phrases, one per line<textarea name=\"text\" id=\"phr%d\" rows=\"8\"%s "
+        "placeholder=\"Brushing your teeth&#10;Riding a bicycle&#10;Making pancakes\">", list, list,
+        builtin ? " data-trv=\"lines\"" : "");   /* unchanged: the page shows it in its own language */
     phr_page_t pp = { buf, cap, off, 0 };
     phrases_each(list, phr_textarea_cb, &pp);
     off = pp.off;
     off = appendf(buf, cap, off,
         "</textarea><span class=\"fieldhint\">Up to %d phrases of %d characters. Saving makes the audio "
         "for new and changed lines%s.</span></label>"
-        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save phrases</button></div></form>",
-        PHRASES_MAX, PHRASE_TEXT_MAX - 1, can_speak ? "" : " (once text-to-speech is set up)");
+        "<p class=\"hint\" id=\"phn%d\" hidden>These are the built-in phrases in your language. Press Save phrases to use them.</p>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save phrases</button>"
+        "<button type=\"button\" title=\"Puts the list this board came with in the box above, in the language of this page. "
+        "Nothing changes until you save.\" onclick=\"document.getElementById('phr%d').value=document.getElementById('phd%d').value\">"
+        "Built-in phrases</button></div>"
+        "<textarea id=\"phd%d\" data-trv=\"lines\" hidden>%s</textarea></form>",
+        PHRASES_MAX, PHRASE_TEXT_MAX - 1, can_speak ? "" : " (once text-to-speech is set up)", list, list, list, list,
+        phrases_builtin(list));
 
     char next[40] = "";
     if (!in.random && in.count > 0) snprintf(next, sizeof(next), " Next up: phrase %d.", in.pos + 1);
