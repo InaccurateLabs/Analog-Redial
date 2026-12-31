@@ -26,7 +26,7 @@ The Analog Redial board is a small 2-layer PCB. A fab house makes it and places 
 | Status | **Built and working**: two phone lines, the codec, Wi-Fi and the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return). The microSD card and the extra I/O (J10) haven't been checked on it yet | **Working**, the longest-tested board; boards are in use | v5 with the clone-module 5V pin fixed, plus silkscreen and fab-file updates. Released, not built | **Proven**, the first board in daily use |
 | Microcontroller | ESP32-C6-DevKitC-1, or a cheaper 30-pin clone (move two solder jumpers) | Same, but a clone needs one pin removed | Same as v6 | ESP32-C6-DevKitC-1 only |
 | Phone lines | 1 or 2 | 1 or 2 | 1 or 2 | 1 or 2 |
-| microSD | With one or two lines | Single-line build only | Single-line build only | Single-line build only |
+| microSD (recommended with an [8 MB module](bom.md#flash-size-16-mb-or-8-mb)) | With one or two lines | Single-line build only | Single-line build only | Single-line build only |
 | Spare pins | Four on **J10**, whatever else is fitted | Four on **J5**, single line without microSD only | as v5 | as v5 |
 | Expansion header (Bluetooth board) | Yes | Yes | Yes | No |
 | I²C accessory header ([Coin Return board](https://github.com/InaccurateLabs/Coin-Return)) | Yes (**J11**) | No | No | No |

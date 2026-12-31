@@ -80,7 +80,7 @@ The full schematic is a one-page PDF: **[v7 schematic (PDF)](https://github.com/
 |-------|-----------|----|
 | ESP32 GPIO7 (module pad 6) | line 0's PD | **microSD card-detect** |
 | ESP32 GPIO3 (pad 13, or pad 20 on a clone, through JP2) | microSD card-detect | **J10 pin 2 (IO1)** |
-| ESP32 GPIO15 (pad 29) | BM64 MFB, 100 kΩ pull-down | **Ethernet chip-select, 100 kΩ pull-up (R17)** |
+| ESP32 GPIO15 (pad 29) | BM64 MFB, 100 kΩ pull-down | **Ethernet chip-select, 10 kΩ pull-up (R17)** |
 | U6 P4 | J10 pin 2 | **line 0's PD**, through D3 |
 | U6 P5, P6, P7 | J10 pins 3-5 | J10 pins 3-5 (unchanged) |
 | J2 pin 4 | BM64 MFB | not connected |
@@ -141,7 +141,7 @@ Building the adapter: [Build a v7 board, section 7](build-v7.md#7-the-ethernet-a
 
 On v5 and v6, GPIO15 is the BM64 Bluetooth module's MFB (its power button), with a pull-down so the module isn't switched on by accident. On v7 it's the Ethernet chip-select, and **R17 pulls it up instead**: the W5500 must stay deselected whenever the firmware isn't talking to it, including while the board boots. Pulled down, it would answer on the shared bus and corrupt the microSD card's reads.
 
-> **Before ordering:** R17 should be **10 kΩ**, the pull-up value tested at boot on a v6. The schematic still shows **100 kΩ**, with a note to change it before the next order. 100 kΩ should still hold the line high, but it isn't the tested value.
+> **R17 is 10 kΩ on new boards.** The first ones were fitted with **100 kΩ**, and that works too: such a board runs Ethernet and the microSD card together, so there's nothing to rework. 10 kΩ holds the line high more firmly.
 
 **Bluetooth on v7 is the [BT401 board](bt401.md)**, on J2 as on v5 and v6. The BM64 carrier isn't supported on v7: J2 pin 4, where the BM64 took MFB, isn't connected, so a BM64 plugged into a v7 can't be switched on or off. (The v5 and v6 firmware keep their BM64 support.)
 
@@ -334,7 +334,7 @@ What the fab places, from the schematic:
 | R5 | 10 Ω | 0402 | C25077 |
 | R12, R14 | 100 kΩ | 0402 | C25741 |
 | R16 | 1 kΩ | 0402 | C11702 |
-| R17 | 10 kΩ (100 kΩ on the schematic, §4) | 0402 | C25744 |
+| R17 | 10 kΩ (100 kΩ on the first boards, §4) | 0402 | C25744 |
 | R20 | 47 kΩ | 0402 | C25792 |
 | R21 | 12 kΩ | 0402 | C25752 |
 | C16, C17 (or by hand) | 470 µF 16 V | 8 × 10.5 mm SMD | C3341 |

@@ -42,7 +42,7 @@ Two choices decide which steps you do.
 
 | Ref | Part | Qty | Needed for | Notes |
 |-----|------|-----|------------|-------|
-| **U1** | ESP32-C6-DevKitC-1 (32-pin) or a 30-pin clone | 1 | every build | 16 MB recommended, 8 MB fine |
+| **U1** | ESP32-C6-DevKitC-1 (32-pin) or a 30-pin clone | 1 | every build | 16 MB recommended. 8 MB works, best with a microSD card: [what it gives up](bom.md#flash-size-16-mb-or-8-mb) |
 | **U4** | Silvertel AG1171 SLIC | 1 | every build | line 0 |
 | **C16** | 470 µF 16 V radial electrolytic, 8 mm, 3.5 mm pitch | 1 | every build | line 0, polarized |
 | **J9** | RJ12 jack, Amphenol 87180-062LF | 1 | every build | line 0 |

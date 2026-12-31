@@ -170,7 +170,16 @@ Use the genuine module unless you're happy to debug. Details in the [v6 board re
 | Recording time with the voice pack installed (weather, clock, French or Italian messages) | about 11 minutes | about 2 minutes |
 | French and Italian voices | full quality | stored at half the size, with slightly more hiss |
 
-When storage fills up, the board deletes its oldest recordings to make room. **A microSD card removes the limit on either module**, and an 8 MB board with a card uses the full-quality voices.
+When storage fills up, the board deletes its oldest recordings to make room. Greetings, uploaded sounds and the voice pack are never deleted for it.
+
+**With an 8 MB module, fit a microSD card if you can.** It removes the limit: recordings go to the card, and French and Italian use the full-quality voices. Any FAT-formatted card will do, and a small one is plenty: 1 GB holds more than 30 hours. Without a card, an 8 MB board suits a phone that's mostly for calls; it's a poor fit for a busy answering machine or for long recordings, because old ones disappear after a few minutes' worth.
+
+| Your board | Can it have a card? |
+|---|---|
+| v6, v7 | Yes, with one or two phone lines |
+| v4, v5 | Only with **one** phone line: the card and the second line share pins. For two lines on these boards, 16 MB matters more |
+
+An 8 MB module also leaves less room for the firmware itself. Today's fits with every feature; if a later one doesn't, an 8 MB board may go without a feature that a 16 MB board gets.
 
 Nothing to choose by hand: the flashing script reads the flash size off the chip and builds the right image ([step 3](flashing.md)).
 
