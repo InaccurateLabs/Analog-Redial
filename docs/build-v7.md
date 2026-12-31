@@ -2,7 +2,7 @@
 
 # Build a v7 board, step by step
 
-> **v7 is still being tested, so don't order it yet.** The first board is built and works with one phone line, the microSD card and wired Ethernet; what hasn't been checked is listed in the [v7 board reference](hardware-smd7.md#what-has-been-tested). To build a board today, use [Build a v6 board](build-v6.md).
+> **v7 is beta hardware. [v6](build-v6.md) is the current board and the one we recommend.** You're welcome to build a v7 yourself if you want wired Ethernet and don't mind being an early tester. The first board works with one phone line, the microSD card and Ethernet; what hasn't been checked is listed in the [v7 board reference](hardware-smd7.md#what-has-been-tested). Read [the notes in the KiCad folder](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v7) before ordering one.
 
 From a board that arrives from the fab with its surface-mount parts on to a board ready to flash. It's the [v6 build](build-v6.md) with these differences:
 
@@ -10,7 +10,7 @@ From a board that arrives from the fab with its surface-mount parts on to a boar
 - **The fab can fit more for you:** the 470 µF capacitors, the TVS diode and the DC jack have footprints that take a surface-mount part or a through-hole one.
 - **3-wire phones:** a place for a bell capacitor on each line (C29, C30).
 - **Tip and Ring pins** beside each phone jack, for wiring a phone without a plug.
-- **16 MB modules only**, and v7 has its own firmware (`smd7`). Never put v6 firmware on it.
+- **v7 has its own firmware** (`smd7`). Never put v6 firmware on it.
 - **Bluetooth is the [BT401 board](bt401.md) only.** The older BM64 board doesn't work on v7.
 
 > ⚠️ **This board makes real telephone-line voltages:** about 48 V DC off-hook and about 60 V AC while ringing, with peaks near 90 V. Never connect its jacks to house or telco wiring, and don't touch the jacks, the Tip/Ring pins, the bell capacitors or the SLIC pins while it's powered.
@@ -24,7 +24,7 @@ From a board that arrives from the fab with its surface-mount parts on to a boar
 | **Extra I/O (J10)** | fit it if you'll use the pin outputs |
 | **Accessory header (J11)** | fit it for the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) or another I²C add-on |
 | **3-wire phone** | fit C30 (line 0) or C29 (line 1) only if your phone needs a bell capacitor ([step 7](#step-7-c30-and-c29-bell-capacitors-3-wire-phones-only)) |
-| **Module** | genuine ESP32-C6-DevKitC-1 with 16 MB, 32 pins (recommended), or a 16 MB 30-pin clone with JP2/JP3 moved (step 1) |
+| **Module** | genuine ESP32-C6-DevKitC-1, 32 pins (recommended), or a 30-pin clone with JP2/JP3 moved (step 1). 16 MB recommended; [what 8 MB gives up](bom.md#flash-size-16-mb-or-8-mb) |
 
 The board's silkscreen says "Line 0" and "Line 1", and so does this page. The web pages call them Line 1 and Line 2.
 
@@ -43,7 +43,7 @@ Links for the parts v7 shares with earlier boards are in the [parts list](bom.md
 
 | Ref | Part | Qty | Needed for | Notes |
 |-----|------|-----|------------|-------|
-| **U1** | ESP32-C6-DevKitC-1 (32-pin) or a 30-pin clone, **16 MB** | 1 | every build | v7 has no 8 MB firmware |
+| **U1** | ESP32-C6-DevKitC-1 (32-pin) or a 30-pin clone | 1 | every build | 16 MB recommended, 8 MB fine |
 | **U4** | Silvertel AG1171 SLIC | 1 | every build | line 0 |
 | **J9** | RJ12 jack, Amphenol 87180-062LF | 1 | every build | line 0 |
 | **C16** | 470 µF 16 V electrolytic: 8 mm radial with 3.5 mm pitch, or 8 × 10.5 mm SMD | 1 | every build | line 0, polarized. Skip if the fab fitted it |

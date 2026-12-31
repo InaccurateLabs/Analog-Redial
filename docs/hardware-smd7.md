@@ -2,7 +2,7 @@
 
 # Board reference: v7
 
-> **v7 is still being tested, so don't order it yet.** The first board is built and runs its own firmware (`smd7`), with one phone line, the microSD card and wired Ethernet working ([KiCad project](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v7)). To build a board today, use [v6](hardware-smd6.md).
+> **v7 is beta hardware. [v6](hardware-smd6.md) is the current board and the one we recommend.** You're welcome to build a v7 yourself if you want wired Ethernet and don't mind being an early tester. The first board is built and runs its own firmware (`smd7`), with one phone line, the microSD card and wired Ethernet working ([KiCad project](https://github.com/InaccurateLabs/Analog-Redial/tree/main/hardware/kicad/Analog%20Redial%20v7)).
 
 v7 is the v6.1 board with **wired Ethernet** as an option, a few pins moved to make room for it, and some changes that make it easier to build and to use with more phones. It has the same outline (115 × 54 mm), the same mounting holes and the same main parts: two phone lines, the microSD card, the I/O expander U6, the J11 I²C accessory header and the DC-jack protection.
 
@@ -62,7 +62,7 @@ The full schematic is a one-page PDF: **[v7 schematic (PDF)](https://github.com/
 
 | Item | Detail |
 |------|--------|
-| MCU carrier | **ESP32-C6-DevKitC-1** (32-pin), or a 30-pin clone with JP2/JP3 set (§9). **16 MB of flash** |
+| MCU carrier | **ESP32-C6-DevKitC-1** (32-pin), or a 30-pin clone with JP2/JP3 set (§9). 16 MB of flash recommended, 8 MB fine |
 | Codec | **ES8388** (U2), I²C 0x10 |
 | SLIC | 1–2× **Silvertel AG1171**: line 0 (U4, J9) on ESP32 GPIOs, with its PD on U6; line 1 (U3, J8) all on U6 |
 | I/O expander | **U6 TCA9534APWR**, TSSOP-16, I²C **0x38** (A0-A2 to GND) |
@@ -258,7 +258,7 @@ Coin Return **v2** is numbered the same way, so it takes a straight cable (pin 1
 
 ## 9. MCU module variants
 
-The footprint takes the genuine 32-pin ESP32-C6-DevKitC-1 or a 30-pin clone. Both need **16 MB of flash**, and both run the same firmware. Nothing is removed from a clone, but it needs the two solder jumpers on the back moved:
+The footprint takes the genuine 32-pin ESP32-C6-DevKitC-1 or a 30-pin clone. Both run the same firmware, and 16 MB of flash is recommended for either. Nothing is removed from a clone, but it needs the two solder jumpers on the back moved:
 
 | Jumper | Net | Genuine DevKitC-1 (default, pads 1–2) | 30-pin clone (cut 1–2, bridge 2–3) |
 |--------|-----|---------------------------------------|------------------------------------|
@@ -299,7 +299,7 @@ Fit one of the two on each, not both. If the fab fitted the SMD ones, there's no
 
 ## 13. Firmware
 
-v7 has its own firmware build, **`smd7`** (16 MB modules only). Build it with `idf.py -B build.smd7 -D SDKCONFIG="build.smd7/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smd7.defaults" set-target esp32c6`, then `idf.py -B build.smd7 build`, or use `flash_board.py --board smd7` for a board's first flash. **Don't run v6 firmware on a v7.** The v6 build drives GPIO7 as line 0's PD, which on v7 is the card-detect switch, and it never sets U6 P4, so line 0 isn't powered up and down properly.
+v7 has its own firmware build, **`smd7`**. Build it with `idf.py -B build.smd7 -D SDKCONFIG="build.smd7/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.smd7.defaults" set-target esp32c6`, then `idf.py -B build.smd7 build`, or use `flash_board.py --board smd7` for a board's first flash. **Don't run v6 firmware on a v7.** The v6 build drives GPIO7 as line 0's PD, which on v7 is the card-detect switch, and it never sets U6 P4, so line 0 isn't powered up and down properly.
 
 The v7 build differs from v6's in these ways:
 

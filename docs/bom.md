@@ -26,7 +26,7 @@ Reference designators: **U1** = ESP32-C6-DevKitC-1, **U3**/**U4** = AG1171 SLICs
 
 The firmware checks: put a card in a board set up for two lines and it shuts line 1 off and shows a warning in the web interface until you remove the card or switch the board to single-line in Settings → Hardware → Board hardware.
 
-Without microSD, recordings go to internal flash: about 4 MB on a 16 MB module, 1.5 MB on an 8 MB one.
+Without microSD, recordings go to internal flash: about 6.9 MB on a 16 MB module, 2.1 MB on an 8 MB one ([what that means in minutes](#flash-size-16-mb-or-8-mb)).
 
 **Your own gadgets.** With the jumpers off and no card in the slot, the four pins (GPIO18–21) are free on the odd-numbered pins of **J5**:
 
@@ -161,13 +161,16 @@ Use the genuine module unless you're happy to debug. Details in the [v6 board re
 
 ## Flash size: 16 MB or 8 MB
 
-The firmware fits either. What changes is room for recordings on a board without a microSD card:
+**Get 16 MB if you're buying one.** If you already have an 8 MB module it works too, with the same features: phone calls, VoIP, Bluetooth, the web pages, spoken weather and clock, and French or Italian. What it gives up is **room for recordings**:
 
-| | 16 MB | 8 MB |
+| Without a microSD card | 16 MB | 8 MB |
 |---|---|---|
-| Two firmware-update slots | 3.5 MB each | 2.25 MB each |
-| Built-in audio | 1.5 MB | 1 MB |
-| Recordings, prompts, greetings | 7.375 MB (about 6.9 MB usable) | 2.375 MB (about 2.1 MB usable) |
+| Storage for recordings and downloads | about 6.9 MB | about 2.1 MB |
+| Recording time | about 14 minutes | about 4 minutes |
+| Recording time with the voice pack installed (weather, clock, French or Italian messages) | about 11 minutes | about 2 minutes |
+| French and Italian voices | full quality | stored at half the size, with slightly more hiss |
+
+When storage fills up, the board deletes its oldest recordings to make room. **A microSD card removes the limit on either module**, and an 8 MB board with a card uses the full-quality voices.
 
 Nothing to choose by hand: the flashing script reads the flash size off the chip and builds the right image ([step 3](flashing.md)).
 

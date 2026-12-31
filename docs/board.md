@@ -19,6 +19,8 @@ The Analog Redial board is a small 2-layer PCB. A fab house makes it and places 
 
 **v6 is the current board: order or build that one.** It runs two phone lines, the microSD card, the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return) and four extra I/O pins all at once, takes the cheaper clone module with nothing to cut off, and protects itself from a wrong DC adapter. v5 and v5.1 boards are already out there and stay fully supported; their guides are below.
 
+*Looking for wired Ethernet?* A **v7** that adds it is in beta testing, and you can [build one yourself](build-v7.md) if you like being early. Its other changes are small. v6 stays the recommended board, and it gets the same firmware features and updates.
+
 | | **v6**, current | **v5** | **v5.1** | **v4** |
 |---|---|---|---|---|
 | Status | **Built and working**: two phone lines, the codec, Wi-Fi and the [Coin Return board](https://github.com/InaccurateLabs/Coin-Return). The microSD card and the extra I/O (J10) haven't been checked on it yet | **Working**, the longest-tested board; boards are in use | v5 with the clone-module 5V pin fixed, plus silkscreen and fab-file updates. Released, not built | **Proven**, the first board in daily use |

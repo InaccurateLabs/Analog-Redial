@@ -161,8 +161,8 @@ Pick `--board` for your board:
 
 | Board | `--board` |
 |---|---|
-| **v7** (16 MB modules only) | `smd7` |
-| **v6** | `smd6` |
+| **v6** (current) | `smd6` |
+| **v7** (beta hardware) | `smd7` |
 | **v5** or **v5.1** | `smd5` |
 | **v4** | `smd4` |
 
@@ -185,7 +185,7 @@ On Windows, type each command on one line: the `\` at a line end continues it on
 
 `<PORT>` is the board's serial device: `/dev/cu.usbmodem…` on macOS, `/dev/ttyACM…` on Linux, `COM…` on Windows. Leave `-p` off to let idf.py find it. Quit the monitor with **Ctrl-]**.
 
-On a module with **8 MB** of flash, use a separate directory with the 8 MB settings added (`smd4` here; use `smd6` or `smd5` for those boards):
+On a module with **8 MB** of flash, use a separate directory with the 8 MB settings added (`smd4` here; use `smd5`, `smd6` or `smd7` for those boards):
 
 ```bash
 idf.py -B build.smd4_8mb -D SDKCONFIG="build.smd4_8mb/sdkconfig" \

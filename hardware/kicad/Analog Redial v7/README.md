@@ -1,8 +1,8 @@
 # Analog Redial v7
 
-> ⛔ **Being brought up: don't order it yet.** The first v7 is built and runs its own firmware build (`smd7`), with Ethernet working; it isn't fully tested. Build **v6** (`../Analog Redial v6/`) instead.
+> **Beta hardware.** The first v7 is built and runs its own firmware build (`smd7`), with Ethernet working; it isn't fully tested. **v6** (`../Analog Redial v6/`) is the current board and the one we recommend. You're welcome to build a v7 yourself, with the changes below.
 >
-> Before ordering (also noted on the schematic): change R17 from 100 kΩ to 10 kΩ (the Ethernet pull-up value that was tested), move the Ethernet header J5 to a better spot, then export fresh fab files from the PCB.
+> There are no fab files here yet. Before ordering (also noted on the schematic): change R17 from 100 kΩ to 10 kΩ (the Ethernet pull-up value that was tested), move the Ethernet header J5 to a better spot, then export fresh fab files from the PCB.
 
 The full description, with why each change was made: [v7 board reference](../../../docs/hardware-smd7.md). Assembly: [Build a v7 board](../../../docs/build-v7.md).
 
