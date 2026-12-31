@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Analog Redial text-to-speech service.
 
-Renders spoken prompts for boards, in one server-wide voice (Kokoro, default
-af_sarah), as the WAV a board plays best: 8 kHz mono 8-bit mu-law, trimmed
+Renders spoken prompts for boards, in one server-wide voice per language (Kokoro:
+af_sarah for English unless --voice says otherwise, ff_siwis for French, ef_dora
+for Spanish, if_sara for Italian; --voices changes or adds to those), as the WAV a board plays best: 8 kHz mono 8-bit mu-law, trimmed
 of leading and trailing silence, peak just under full scale.
 
 It listens on 127.0.0.1 only. Boards never talk to it directly: the
@@ -11,11 +12,11 @@ forwards POST /api/v1/tts here. Runs in its own virtual environment
 (kokoro-onnx, numpy, soundfile), installed by `install.sh --with-tts`.
 
     redial_tts.py serve  --models DIR [--voice af_sarah] [--port 8078] [--cache DIR]
-    redial_tts.py render --models DIR "Some text" -o out.wav
+    redial_tts.py render --models DIR "Some text" [--lang fr] -o out.wav
 
 API:
-    GET  /health                      {"ok": true, "voice": ...}
-    POST /synthesize  {"text": "..."} audio/wav, or a JSON error
+    GET  /health                      {"ok": true, "voice": ..., "voices": {"en": ..., "fr": ...}}
+    POST /synthesize  {"text": "...", "lang": "fr"}   audio/wav, or a JSON error ("lang" optional: English)
 
 Single-threaded on purpose: one render at a time, the rest wait their turn.
 Results are cached by voice and text, so the same prompt again costs nothing;
@@ -48,6 +49,16 @@ SILENCE = 10 ** (-45 / 20)      # trim threshold
 MAX_TEXT = 500
 CACHE_MAX_FILES = 500
 MODEL_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+
+# The voice for a board that asks in another language ("lang" in the request). The
+# same model speaks them all; --voices changes or adds to this list.
+LANG_VOICES = {"fr": "ff_siwis", "es": "ef_dora", "it": "if_sara"}
+# A Kokoro voice's first letter says what language it speaks.
+KOKORO_LANG = {"a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi", "i": "it", "p": "pt-br"}
+
+
+def kokoro_lang(voice):
+    return KOKORO_LANG.get(voice[:1], "en-us")
 
 
 # -- audio post-processing (pure numpy; tested without the model) -------------
@@ -134,30 +145,38 @@ def clean_text(text):
 # -- the model --------------------------------------------------------------
 
 class Renderer:
-    def __init__(self, models_dir, voice, cache_dir=None):
-        from kokoro_onnx import Kokoro
-        models_dir = Path(models_dir)
-        self.kokoro = Kokoro(str(models_dir / MODEL_FILES[0]), str(models_dir / MODEL_FILES[1]))
+    def __init__(self, models_dir, voice, cache_dir=None, voices=None, load=True):
+        if load:
+            from kokoro_onnx import Kokoro
+            models_dir = Path(models_dir)
+            self.kokoro = Kokoro(str(models_dir / MODEL_FILES[0]), str(models_dir / MODEL_FILES[1]))
         self.voice = voice
-        self.lang = "en-gb" if voice.startswith("b") else "en-us"
+        self.voices = {**LANG_VOICES, **(voices or {}), "en": voice}   # language -> voice
         self.cache = Path(cache_dir) if cache_dir else None
         if self.cache:
             self.cache.mkdir(parents=True, exist_ok=True)
 
-    def render(self, text):
+    def voice_for(self, lang):
+        voice = self.voices.get(str(lang or "en").lower()[:2])
+        if not voice:
+            raise ValueError(f"this server has no voice for the language '{lang}'")
+        return voice
+
+    def render(self, text, lang="en"):
         """Returns (wav bytes, True if it came from the cache)."""
+        voice = self.voice_for(lang)
         text = clean_text(text)
         if not text:
             raise ValueError("empty text")
         if len(text) > MAX_TEXT:
             raise ValueError(f"text is longer than {MAX_TEXT} characters")
-        key = hashlib.sha256(f"v2\n{self.voice}\n{text}".encode()).hexdigest()
+        key = hashlib.sha256(f"v2\n{voice}\n{text}".encode()).hexdigest()
         cached = self.cache / f"{key}.wav" if self.cache else None
         if cached and cached.exists():
             os.utime(cached)
             return cached.read_bytes(), True
-        samples, rate = self.kokoro.create(speakable(text), voice=self.voice, speed=1.0, lang=self.lang)
-        wav = to_phone_wav(samples, rate, text_tag(self.voice, text))
+        samples, rate = self.kokoro.create(speakable(text), voice=voice, speed=1.0, lang=kokoro_lang(voice))
+        wav = to_phone_wav(samples, rate, text_tag(voice, text))
         if cached:
             with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as f:
                 f.write(wav)
@@ -190,7 +209,7 @@ def make_handler(renderer):
 
         def do_GET(self):
             if self.path == "/health":
-                return self.send_json(200, {"ok": True, "voice": renderer.voice})
+                return self.send_json(200, {"ok": True, "voice": renderer.voice, "voices": renderer.voices})
             self.send_json(404, {"error": "not_found"})
 
         def do_POST(self):
@@ -201,7 +220,7 @@ def make_handler(renderer):
                 if length > 8192:
                     return self.send_json(413, {"error": "too_large", "message": "Request too large"})
                 body = json.loads(self.rfile.read(length) or b"{}")
-                wav, hit = renderer.render(body.get("text", ""))
+                wav, hit = renderer.render(body.get("text", ""), body.get("lang") or "en")
             except ValueError as e:
                 return self.send_json(400, {"error": "bad_text", "message": str(e)})
             except Exception as e:  # keep the service up; details stay in the log
@@ -222,15 +241,19 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("--models", required=True, help="folder with " + " and ".join(MODEL_FILES))
         p.add_argument("--voice", default="af_sarah")
+        p.add_argument("--voices", default="", metavar="fr=ff_siwis,es=ef_dora",
+                       help="voices for other languages, added to the built-in list")
         p.add_argument("--cache", help="cache folder")
     sub.choices["serve"].add_argument("--port", type=int, default=8078)
     sub.choices["render"].add_argument("text")
+    sub.choices["render"].add_argument("--lang", default="en")
     sub.choices["render"].add_argument("-o", "--out", required=True)
     args = ap.parse_args()
 
-    renderer = Renderer(args.models, args.voice, args.cache)
+    voices = dict(kv.split("=", 1) for kv in args.voices.split(",") if "=" in kv)
+    renderer = Renderer(args.models, args.voice, args.cache, voices)
     if args.cmd == "render":
-        Path(args.out).write_bytes(renderer.render(args.text)[0])
+        Path(args.out).write_bytes(renderer.render(args.text, args.lang)[0])
         print(f"wrote {args.out}")
         return
     srv = http.server.HTTPServer(("127.0.0.1", args.port), make_handler(renderer))

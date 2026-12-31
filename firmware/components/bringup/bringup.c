@@ -269,9 +269,13 @@ static int cmd_board_info(int argc, char **argv)
     board_type_recorded(recorded, sizeof(recorded));
     printf("pcb: %s\n", board_pcb_variant_name());
     printf("pcb_recorded: %s\n", recorded[0] ? recorded : "-");
-    /* What the bus says, whatever this build is for: v6 has U6 at 0x38. */
-    int v6 = board_looks_like_v6();
-    printf("pcb_hw: %s\n", v6 < 0 ? "-" : v6 ? "v6 or v7 (expander at 0x38)" : "not v6");
+    /* What the board itself says, whatever this build is for. flash_board.py reads this. */
+    board_hw_rev_t hw = board_hw_rev();
+    printf("pcb_hw: %s\n", hw == BOARD_HW_NOT_PROBED ? "-"
+                         : hw == BOARD_HW_NO_EXPANDER ? "not v6"
+                         : hw == BOARD_HW_V6 ? "v6 (expander at 0x38, GPIO15 pulled down)"
+                         : hw == BOARD_HW_V7 ? "v7 (expander at 0x38, GPIO15 pulled up)"
+                         : "v6 or v7 (expander at 0x38)");
     printf("firmware: %s\n", esp_app_get_description()->version);
     printf("lines: %d\n", BOARD_NUM_LINES);
     printf("i2c: SDA=%d SCL=%d\n", BOARD_I2C_SDA, BOARD_I2C_SCL);
@@ -1627,6 +1631,15 @@ static int cmd_status(int argc, char **argv)
 /* weather [fetch | install [base_url] | remove | play <line>] -- weather.h. A base URL
  * (ending in /) installs the voice pack from somewhere other than GitHub, e.g.
  * a laptop's `python3 -m http.server` while testing a new pack. */
+/* Deleting the pack goes through the file system, which needs more stack than the console task has (seen:
+ * a stack overflow and a restart). A task of its own for the moment it takes. */
+static void weather_remove_task(void *arg)
+{
+    printf("%s\n", weather_remove_pack() == ESP_OK ? "removed" : "installing: not removed");
+    xTaskNotifyGive((TaskHandle_t)arg);
+    vTaskDelete(NULL);
+}
+
 static int cmd_weather(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "fetch")) { weather_refresh(); printf("fetching in the background\n"); return 0; }
@@ -1635,7 +1648,14 @@ static int cmd_weather(int argc, char **argv)
         printf("%s\n", e == ESP_OK ? "downloading in the background: run 'weather' for progress" : "already installing");
         return e == ESP_OK ? 0 : 1;
     }
-    if (argc >= 2 && !strcmp(argv[1], "remove")) { weather_remove_pack(); printf("removed\n"); return 0; }
+    if (argc >= 2 && !strcmp(argv[1], "remove")) {
+        if (xTaskCreate(weather_remove_task, "wxremove", 6144, xTaskGetCurrentTaskHandle(), tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
+            printf("not enough memory\n");
+            return 1;
+        }
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        return 0;
+    }
     if (argc >= 3 && !strcmp(argv[1], "play")) {
         esp_err_t e = weather_play(atoi(argv[2]), NULL, NULL);
         printf("play: %s\n", esp_err_to_name(e));
@@ -1660,7 +1680,7 @@ static int cmd_weather(int argc, char **argv)
         printf("no forecast %s\n", st.fetch_msg);
     }
     char text[512];
-    weather_report_text(text, sizeof(text));
+    weather_report_text(text, sizeof(text), ' ');
     printf("says: %s\n", text);
     return 0;
 }
@@ -2402,6 +2422,27 @@ static int cmd_auxpin(int argc, char **argv)
     printf("auxpin %d (%s): %d\n", id, l, auxpins_level(id));
     return 0;
 }
+
+/* codec_upset: reset the codec the way a supply dip does, to see es8388_check() mend it. */
+static int cmd_codec_upset(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    printf("codec_upset: %s\n", esp_err_to_name(es8388_upset()));
+    return 0;
+}
+
+/* web_starve <1|2|0>: the web server stopped with no memory to start again (1; 2 = and without checking first),
+ * and the memory back (0). */
+void webui_bench_starve(bool on);   /* webui.c, bench builds only */
+static int cmd_web_starve(int argc, char **argv)
+{
+    extern bool g_bench_skip_check;
+    int mode = argc > 1 ? atoi(argv[1]) : 0;
+    g_bench_skip_check = mode == 2;
+    webui_bench_starve(mode != 0);
+    printf("web_starve: largest free block %u\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    return 0;
+}
 #endif /* CONFIG_BRINGUP_BENCH_FIXTURE */
 
 static int cmd_bt401_state(int argc, char **argv)
@@ -2712,6 +2753,8 @@ void bringup_console_start(void)
     register_cmd("toneout", "Play a sine on a line: toneout <hz> <ms> [line] [amp]", cmd_toneout);
 #if CONFIG_BRINGUP_BENCH_FIXTURE
     register_cmd("auxpin", "Spare output pins (J10 on v6): auxpin [<id> <0|1> | <id> dial <digits>]", cmd_auxpin);
+    register_cmd("codec_upset", "Reset the codec behind the driver's back, to test the repair", cmd_codec_upset);
+    register_cmd("web_starve", "Stop the web server and hold its memory (1), or give it back (0)", cmd_web_starve);
 #endif
     register_cmd("bt401_state", "BT401: show decoded link/call/name state", cmd_bt401_state);
     register_cmd("bt401_dial", "BT401: place a call: bt401_dial <number>", cmd_bt401_dial);

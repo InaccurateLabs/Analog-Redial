@@ -267,26 +267,67 @@ static inline int32_t tap(const voice_fx_state_t *s, int32_t d)
     return a + (int32_t)(((int64_t)(b - a) * frac) >> 16);
 }
 
+/* How well the L samples before read point q match the L before p, as the two sums of a normalized
+ * cross-correlation: xy / sqrt(yy). 32-bit sums; `sh` scales the samples so L products fit.
+ * `stride` 3 looks at every third sample. */
+typedef struct { int32_t xy, yy; } match_t;
+
+static match_t match(const int16_t *b, uint32_t m, uint32_t p, uint32_t q, uint32_t L, uint32_t stride, int sh)
+{
+    match_t r = { 0, 0 };
+    for (uint32_t i = 1; i <= L; i += stride) {
+        int32_t x = b[(p - i) & m] >> sh, y = b[(q - i) & m] >> sh;
+        r.xy += x * y;
+        r.yy += y * y;
+    }
+    return r;
+}
+
+/* Is a's xy / sqrt(yy + 1) above b's? Compared as xy^2 / (yy + 1) with the sign kept, cross-multiplied
+ * in 96 bits: no division, square root or floating point (this chip has no FPU, and those were a
+ * large part of what a splice cost). */
+static bool match_better(match_t a, match_t b)
+{
+    int sa = (a.xy > 0) - (a.xy < 0), sb = (b.xy > 0) - (b.xy < 0);
+    if (sa != sb) return sa > sb;
+    if (sa == 0) return false;
+    uint64_t a2 = (uint64_t)((int64_t)a.xy * a.xy), b2 = (uint64_t)((int64_t)b.xy * b.xy);
+    uint32_t ad = (uint32_t)b.yy + 1, bd = (uint32_t)a.yy + 1;     /* a2 * ad against b2 * bd */
+    uint64_t al = (a2 & 0xFFFFFFFFu) * ad, ah = (a2 >> 32) * ad + (al >> 32);
+    uint64_t bl = (b2 & 0xFFFFFFFFu) * bd, bh = (b2 >> 32) * bd + (bl >> 32);
+    bool a_more = ah != bh ? ah > bh : (uint32_t)al > (uint32_t)bl;
+    bool same = ah == bh && (uint32_t)al == (uint32_t)bl;
+    return same ? false : (sa > 0 ? a_more : !a_more);
+}
+
 /* How far to jump: the offset in [jmin, jmax] whose recent past best matches
  * the recent past at the current read point (normalized cross-correlation),
- * so the crossfade joins two waveforms that are in step. */
+ * so the crossfade joins two waveforms that are in step.
+ *
+ * Searched on every third sample first, then the best offset and its two
+ * neighbours in full (skipping offsets as well picked worse splices for low
+ * voices). Every offset in full, in 64-bit and floating point, took 2-4 ms of
+ * a 10 ms audio frame each time; a call runs 2-4 effect streams and at 200 %
+ * each splices every 10-20 ms, so the audio ran out of time and broke up. */
 static uint32_t best_jump(const voice_fx_state_t *s, bool back)
 {
     uint32_t p = s->w - 1 - (uint32_t)(s->d_q16 >> 16);   /* current read sample */
     uint32_t L = s->corr_n, m = s->mask;
     const int16_t *b = s->buf;
-    float best = -1e30f;
-    uint32_t best_j = (s->jmin + s->jmax) / 2;
-    for (uint32_t j = s->jmin; j <= s->jmax; j++) {
-        uint32_t q = back ? p - j : p + j;
-        int64_t xy = 0, yy = 0;
-        for (uint32_t i = 1; i <= L; i++) {
-            int32_t x = b[(p - i) & m] >> 2, y = b[(q - i) & m] >> 2;
-            xy += x * y;
-            yy += y * y;
-        }
-        float score = (float)xy / sqrtf((float)yy + 1.0f);
-        if (score > best) { best = score; best_j = j; }
+    const int sh = L <= 127 ? 3 : 5;      /* 12 bits + sign for up to 127 products, 10 above */
+    uint32_t coarse = s->jmin;
+    match_t best = match(b, m, p, back ? p - coarse : p + coarse, L, 3, sh);
+    for (uint32_t j = s->jmin + 1; j <= s->jmax; j++) {
+        match_t r = match(b, m, p, back ? p - j : p + j, L, 3, sh);
+        if (match_better(r, best)) { best = r; coarse = j; }
+    }
+    uint32_t lo = coarse > s->jmin ? coarse - 1 : s->jmin;
+    uint32_t hi = coarse < s->jmax ? coarse + 1 : s->jmax;
+    uint32_t best_j = lo;
+    best = match(b, m, p, back ? p - lo : p + lo, L, 1, sh);
+    for (uint32_t j = lo + 1; j <= hi; j++) {
+        match_t r = match(b, m, p, back ? p - j : p + j, L, 1, sh);
+        if (match_better(r, best)) { best = r; best_j = j; }
     }
     return best_j;
 }

@@ -271,7 +271,12 @@ static esp_err_t server_offset(long *offset, char *resp, size_t resp_len)
     cJSON *j = cJSON_Parse(resp);
     cJSON *tts = cJSON_GetObjectItem(j, "tts");
     s_tts = cJSON_IsBool(tts) ? cJSON_IsTrue(tts) : 0;
+    /* The voice for this board's language: "tts_voices" maps language to voice. A server that
+     * doesn't send it speaks English only, which leaves the voice empty for another language. */
     cJSON *voice = cJSON_GetObjectItem(j, "tts_voice");
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strcmp(lang, "en") != 0) voice = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "tts_voices"), lang);
     snprintf(s_tts_voice, sizeof(s_tts_voice), "%s", cJSON_IsString(voice) ? voice->valuestring : "");
     cJSON *t = cJSON_GetObjectItem(j, "server_time");
     esp_err_t err = cJSON_IsNumber(t) ? ESP_OK : ESP_FAIL;
@@ -934,6 +939,8 @@ const char *voip_prov_hello_status(void) { return s_hello_status; }
 static bool (*s_web_pause)(void);
 static bool (*s_web_resume)(void);
 void voip_prov_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
+static bool (*s_line_busy)(void);
+void voip_prov_set_busy_hook(bool (*busy)(void)) { s_line_busy = busy; }
 
 static void hello_task(void *arg)
 {
@@ -943,6 +950,12 @@ static void hello_task(void *arg)
         s_hello_try_us = esp_timer_get_time();
         snprintf(s_hello_status, sizeof(s_hello_status), "Waiting for another download to finish");
         s_hello_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
+    if (s_line_busy && s_line_busy()) {      /* a handset went up while this waited its turn */
+        net_job_end();
+        s_hello_running = false;             /* s_hello_try_us untouched: the next tick looks again */
         vTaskDelete(NULL);
         return;
     }
@@ -998,6 +1011,9 @@ static void hello_tick(void *arg)
         (s_hello_ok_us < s_unreg_since_us || now - s_hello_ok_us >= (int64_t)HELLO_UNREG_GAP_S * 1000000))
         due = true;
     if (!due) return;
+    /* Not while a phone is in use, even for a dial tone or a message: the handshake stops storage reads
+     * for seconds at a time, which is heard as gaps. The next tick looks again. */
+    if (s_line_busy && s_line_busy()) return;
     if (s_hello_try_us && s_hello_try_us != s_hello_ok_us &&
         now - s_hello_try_us < (int64_t)HELLO_RETRY_S * 1000000) return;
 
@@ -1141,6 +1157,9 @@ static char *tts_body(const char *text, size_t start)
     cJSON *j = cJSON_CreateObject();
     if (!j) return NULL;
     cJSON_AddStringToObject(j, "text", text);
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strcmp(lang, "en") != 0) cJSON_AddStringToObject(j, "lang", lang);
     cJSON_AddNumberToObject(j, "start", (double)start);
     cJSON_AddNumberToObject(j, "length", TTS_PART_BYTES);
     char *body = cJSON_PrintUnformatted(j);

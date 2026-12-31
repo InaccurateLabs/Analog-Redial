@@ -55,6 +55,7 @@ typedef struct {
     uint32_t pack_done;         /* bytes downloaded so far while installing */
     bool     pack_on_sd;
     bool     pack_no_clock;  /* an older pack without the speaking clock's words: download again */
+    char     pack_lang[4];      /* the installed pack's language, "en" unless it says otherwise */
     char     pack_msg[112];     /* the last install's result, "" if none */
     bool     have_forecast;
     time_t   fetched;           /* wall-clock time of the forecast held, 0 = none */
@@ -82,6 +83,10 @@ void weather_set_busy_hook(bool (*busy)(void));
 esp_err_t weather_remove_pack(void);
 /* Looks again whether the pack file is there (the Storage tab can delete it): cheap, for the weather card. */
 void weather_pack_recheck(void);
+/* True if the pack's version of the built-in prompt `name` ("operator.wav") is what plays, in the pack's
+ * language: the board has no copy of its own, or one a speech server spoke in another language. */
+bool weather_pack_speaks(const char *name);
+void weather_pack_changed(void);   /* the pack file was written by something else: check it again */
 
 /* Fetches the forecast now, in the background. */
 void weather_refresh(void);
@@ -92,7 +97,8 @@ bool weather_fetch_needed(void);
 bool weather_fetching(void);
 
 /* What the report would say right now, as text (web UI, console). */
-size_t weather_report_text(char *buf, size_t cap);
+/* `sep` goes between its phrases ("with a high of 57" is one): a space, or a mark to split it by. */
+size_t weather_report_text(char *buf, size_t cap, char sep);
 
 /* Calls fn(name, offset, length, ctx) for every clip in the installed voice pack, one read of its index, so
  * another feature (the speaking clock) can keep the few clips it uses and play them with

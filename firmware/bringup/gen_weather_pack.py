@@ -1,18 +1,33 @@
 #!/usr/bin/env python3
-"""Builds the weather report's voice pack (dial 1212): every word and phrase the
-report strings together, spoken once, in one file the board downloads.
+"""Builds the voice pack: every word and phrase the weather report (dial 1212) and the
+speaking clock string together, spoken once, in one file the board downloads. A pack
+in another language also carries that language's version of the clips built into the
+firmware (the operator, the wrong-number message, the digits...), which the board
+then plays in place of the English ones.
 
-  ./gen_weather_pack.py                     # all clips, default voice (Kokoro af_sarah)
+  ./gen_weather_pack.py                     # English, default voice (Kokoro af_sarah)
+  ./gen_weather_pack.py --lang fr           # French (Kokoro ff_siwis) -> weather_fr.pak
+  ./gen_weather_pack.py --lang it           # Italian (Kokoro if_sara) -> weather_it.pak
   ./gen_weather_pack.py --kokoro-voice bf_emma
   ./gen_weather_pack.py --upload phone.local   # also put it straight on a board
   ./gen_weather_pack.py --keep-existing        # speak only the clips the current pack lacks
 
-Writes firmware/assets/weather/weather_en.pak and weather_en.json. The pack is one
+Writes firmware/assets/weather/weather_<lang>.pak and .json. The pack is one
 ordinary WAV (8 kHz mono 8-bit mu-law) holding every clip back to back, plus a
 "wxix" chunk that says where each clip starts and how long it is:
 
     AR-WX 1
+    #lang fr                        (other languages only)
     <name> <offset> <length>        (one line per clip, bytes from the start of "data")
+
+Clip names are the same in every language: a language changes what a clip says, not
+when it is played, so its texts are written to make a sentence in the board's fixed
+order (clk_local, then clk_time; a clip a language doesn't need is "", a short silence).
+"n1f" (and "n21f"...) is the feminine form the clock says before hour, minute and second, and "f_<name>"
+replaces the board's prompt <name>.wav (unless the user recorded their own, or made one in this language).
+"coin_dep" and "coin_cents" go around the payphone's price.
+A text can begin with a pause in ms ("[250]and then"), and "/.../" is phonemes instead of spelling;
+"|" joins parts spoken separately.
 
 so the board stores a single file (its file lists stop at 100 entries) and plays
 pieces of it. weather_en.json gives the pack's size and SHA-256; the board checks
@@ -114,6 +129,246 @@ PHRASES = {
 }
 NUMBERS = {f"n{i}": number_words(i) for i in range(0, 111)}
 
+# ---- French ----
+PHRASES_FR = {
+    "intro": "Voici la météo.",
+    "now": "En ce moment,",
+    "and": "",                              # "ciel dégagé, trois degrés": no "et" before a temperature
+    "degrees": "degrés.",
+    "today": "Aujourd'hui,",
+    "tonight": "Cette nuit,",
+    "tomorrow": "Demain,",
+    "high": "avec un maximum de",
+    "low": "[250]et un minimum de",
+    "low_only": "un minimum de",
+    "pct_rain": "pour cent de risque de pluie.",
+    "pct_snow": "pour cent de risque de neige.",
+    "minus": "moins",
+    "unavailable": "Désolé, le bulletin météo n'est pas disponible pour le moment. Veuillez réessayer dans quelques minutes.",
+    # "Au top, il sera quatorze heures, cinq minutes, et vingt secondes, heure locale."
+    "clk_at_tone": "Au top,",
+    "clk_will_be": "il sera",
+    "clk_hour": "heure,",
+    "clk_hours": "heures,",
+    "clk_minute": "minute,",
+    "clk_minutes": "minutes,",
+    "clk_second": "seconde,",
+    "clk_seconds": "secondes,",
+    "clk_exactly": "exactement,",
+    "clk_utc": "temps universel coordonné.",
+    "clk_local": "heure locale.",
+    "clk_time": "",                       # English ends on "time."; French has said "heure" already
+    "clk_standard": "heure normale.",
+    "clk_daylight": "heure d'été.",
+    "clk_pacific": "heure du Pacifique,",
+    "clk_mountain": "heure des Rocheuses,",
+    "clk_central": "heure du Centre,",
+    "clk_eastern": "heure de l'Est,",
+    "clk_alaska": "heure de l'Alaska,",
+    "clk_hawaii": "heure d'Hawaï,",
+    "n1f": "une",
+    **{f"n{t}1f": w + " et une" for t, w in ((2, "vingt"), (3, "trente"), (4, "quarante"), (5, "cinquante"))},
+    "c_clear": "ciel dégagé,",
+    "c_mostly_clear": "ciel peu nuageux,",
+    "c_partly_cloudy": "partiellement nuageux,",
+    "c_cloudy": "nuageux,",
+    "c_fog": "brouillard,",
+    "c_drizzle": "bruine,",
+    "c_freezing_drizzle": "bruine verglaçante,",
+    "c_light_rain": "pluie faible,",
+    "c_rain": "pluie,",
+    "c_heavy_rain": "forte pluie,",
+    "c_freezing_rain": "pluie verglaçante,",
+    "c_light_snow": "neige faible,",
+    "c_snow": "neige,",
+    "c_heavy_snow": "fortes chutes de neige,",
+    "c_showers": "averses,",
+    "c_heavy_showers": "fortes averses,",
+    "c_snow_showers": "averses de neige,",
+    "c_thunder": "orages,",
+    "c_thunder_hail": "orages avec grêle,",
+    # The clips built into the firmware (gen_bundled_audio.py has the English), by file name.
+    "f_operator": "Ici le standard. Pour laisser un message, composez le deux, un, un. Ou composez le huit, cinq, deux "
+                  "pour un minuteur. Pour les autres fonctions et réglages, consultez phone point local.",
+    "f_operator_2line": "Ici le standard. Pour appeler l'autre téléphone, composez le trois, deux, un. Pour laisser un message, "
+                        "composez le deux, un, un. Ou composez le huit, cinq, deux pour un minuteur. "
+                        "Pour les autres fonctions et réglages, consultez phone point local.",
+    "f_record_prompt": "Enregistrez votre message après le bip, puis raccrochez.",
+    "f_am_greeting": "Laissez un message après le bip.",
+    "f_wrong_number": "Le numéro que vous avez demandé n'est pas attribué. Veuillez raccrocher et réessayer.",
+    "f_timer_prompt": "Combien de minutes pour le minuteur ?",
+    "f_timer_done": "Votre minuteur est terminé.",
+    "f_alarm_prompt": "À quelle heure le réveil doit-il sonner ? Composez quatre chiffres : l'heure, puis les minutes, "
+                      "sur vingt-quatre heures.",
+    "f_alarm_done": "C'est l'heure de votre réveil.",
+    "f_msg_none": "Vous n'avez pas de nouveau message.",
+    "f_msg_menu": "Pour réécouter ce message, composez le un. Pour le supprimer, composez le trois. "
+                  "Pour le message suivant, composez le cinq.",
+    "f_msg_next": "Message suivant.",
+    "f_msg_menu_last": "Pour réécouter ce message, composez le un. Pour le supprimer, composez le trois.",
+    "f_jenny": "Si vous cherchez à joindre Jenny, elle n'est pas là pour le moment. Veuillez rappeler plus tard.",
+    "f_wifi_setup": "Configuration Wi-Fi. Le téléphone redémarre avec son propre réseau Wi-Fi. Rejoignez-le depuis un "
+                    "téléphone ou un ordinateur, puis ouvrez cent quatre-vingt-douze, point, cent soixante-huit, "
+                    "point, quatre, point, un, dans un navigateur.",
+    # The payphone: "coin_dep" <the price> "coin_cents", or f_coin_deposit for a price past the numbers.
+    "coin_dep": "Veuillez insérer",
+    "coin_cents": "centimes.",
+    "f_coin_deposit": "Veuillez insérer des pièces.",
+    "f_coin_thanks": "Merci.",
+    "f_coin_nickel": "J'ai faim !",
+    "f_coin_dime": "Miam miam.",
+    "f_coin_quarter": "Merci.",
+    "f_point": "point",
+    **{f"f_{i}": w for i, w in enumerate(
+        ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf"])},
+}
+def number_fr(n: int) -> str:
+    """0-199 in French words (France's forms: soixante-dix, quatre-vingts), so the voice can't misread digits."""
+    small = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze",
+             "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf"]
+    tens = {20: "vingt", 30: "trente", 40: "quarante", 50: "cinquante", 60: "soixante"}
+    if n >= 100:
+        return "cent" if n == 100 else "cent " + number_fr(n - 100)
+    if n < 20:
+        return small[n]
+    if n < 70:
+        t, u = n - n % 10, n % 10
+        return tens[t] if u == 0 else f"{tens[t]} et un" if u == 1 else f"{tens[t]}-{small[u]}"
+    if n < 80:
+        return "soixante et onze" if n == 71 else "soixante-" + small[n - 60]
+    return "quatre-vingts" if n == 80 else "quatre-vingt-" + small[n - 80]
+
+
+NUMBERS_FR = {f"n{i}": number_fr(i) for i in range(0, 111)}
+# The speech engine sounds the "t" of quatre-vingt-un to -neuf and -onze, which is silent, so these are given in phonemes.
+NUMBERS_FR.update({f"n{80 + i}": f"/katʁəvɛ̃{u}/" for i, u in enumerate(
+    ["", "ˈœ̃", "dˈø", "tʁwˈa", "kˈatʁ", "sˈɛ̃k", "sˈis", "sˈɛt", "yˈit", "nˈœf", "dˈis", "ˈɔ̃z", "dˈuz", "tʁˈɛz",
+     "katˈɔʁz", "kˈɛ̃z", "sˈɛz", "disˈɛt", "dizyˈit", "diznˈœf"])})
+NUMBERS_FR["n80"] = "/katʁəvˈɛ̃/"
+NUMBERS_FR["n101"] = "cent|un"        # the voice can't say it in one go
+
+# ---- Italian ----
+PHRASES_IT = {
+    "intro": "Ecco il meteo.",
+    "now": "Al momento,",
+    "and": "e",
+    "degrees": "gradi.",
+    "today": "Oggi,",
+    "tonight": "Stasera,",
+    "tomorrow": "Domani,",
+    "high": "con una massima di",
+    "low": "e una minima di",
+    "low_only": "una minima di",
+    "pct_rain": "per cento di probabilità di pioggia.",
+    "pct_snow": "per cento di probabilità di neve.",
+    "minus": "meno",
+    "unavailable": "Spiacenti, il bollettino meteo non è disponibile in questo momento. Riprovate tra qualche minuto.",
+    # "Al segnale orario, l'ora sarà: quattordici ore, cinque minuti, e venti secondi, ora locale."
+    "clk_at_tone": "Al segnale orario,",
+    "clk_will_be": "l'ora sarà:",
+    "clk_hour": "ora,",
+    "clk_hours": "ore,",
+    "clk_minute": "minuto,",
+    "clk_minutes": "minuti,",
+    "clk_second": "secondo,",
+    "clk_seconds": "secondi,",
+    "clk_exactly": "in punto,",
+    "clk_utc": "tempo coordinato universale.",
+    "clk_local": "ora locale.",
+    "clk_time": "",                       # Italian has said "ora" already
+    "clk_standard": "ora solare.",
+    "clk_daylight": "ora legale.",
+    "clk_pacific": "ora del Pacifico,",
+    "clk_mountain": "ora delle Montagne Rocciose,",
+    "clk_central": "ora centrale,",
+    "clk_eastern": "ora della costa orientale,",
+    "clk_alaska": "ora dell'Alaska,",
+    "clk_hawaii": "ora delle Hawaii,",
+    "n1f": "un",                          # the clock's one: un'ora, un minuto, un secondo (the weather's is "uno")
+    "c_clear": "cielo sereno,",
+    "c_mostly_clear": "cielo poco nuvoloso,",
+    "c_partly_cloudy": "parzialmente nuvoloso,",
+    "c_cloudy": "nuvoloso,",
+    "c_fog": "nebbia,",
+    "c_drizzle": "pioviggine,",
+    "c_freezing_drizzle": "pioviggine gelata,",
+    "c_light_rain": "pioggia debole,",
+    "c_rain": "pioggia,",
+    "c_heavy_rain": "pioggia forte,",
+    "c_freezing_rain": "pioggia gelata,",
+    "c_light_snow": "neve debole,",
+    "c_snow": "neve,",
+    "c_heavy_snow": "forti nevicate,",
+    "c_showers": "rovesci,",
+    "c_heavy_showers": "forti rovesci,",
+    "c_snow_showers": "rovesci di neve,",
+    "c_thunder": "temporali,",
+    "c_thunder_hail": "temporali con grandine,",
+    # The clips built into the firmware (gen_bundled_audio.py has the English), by file name.
+    "f_operator": "Operatore. Per lasciare un messaggio, componete il due, uno, uno. Oppure componete l'otto, cinque, due "
+                  "per un timer. Per le altre funzioni e impostazioni, consultate phone punto local.",
+    "f_operator_2line": "Operatore. Per chiamare l'altro telefono, componete il tre, due, uno. Per lasciare un messaggio, "
+                        "componete il due, uno, uno. Oppure componete l'otto, cinque, due per un timer. "
+                        "Per le altre funzioni e impostazioni, consultate phone punto local.",
+    "f_record_prompt": "Registrate il vostro messaggio dopo il segnale acustico, poi riagganciate.",
+    "f_am_greeting": "Lasciate un messaggio dopo il segnale acustico.",
+    "f_wrong_number": "Il numero da lei selezionato è inesistente. La preghiamo di riagganciare e riprovare.",
+    "f_timer_prompt": "Per quanti minuti imposto il timer?",
+    "f_timer_done": "Il timer è scaduto.",
+    "f_alarm_prompt": "A che ora deve suonare la sveglia? Componete quattro cifre: l'ora, poi i minuti, "
+                      "nel formato a ventiquattro ore.",
+    "f_alarm_done": "È l'ora della sveglia.",
+    "f_msg_none": "Non ci sono nuovi messaggi.",
+    "f_msg_menu": "Per riascoltare questo messaggio, componete l'uno. Per cancellarlo, componete il tre. "
+                  "Per il messaggio successivo, componete il cinque.",
+    "f_msg_next": "Messaggio successivo.",
+    "f_msg_menu_last": "Per riascoltare questo messaggio, componete l'uno. Per cancellarlo, componete il tre.",
+    "f_jenny": "Se state cercando Jenny, in questo momento non è in casa. Richiamate più tardi, per favore.",
+    "f_wifi_setup": "Configurazione Wi-Fi. Il telefono si riavvia con una propria rete Wi-Fi. Collegatevi a quella rete "
+                    "da un telefono o da un computer, poi aprite centonovantadue, punto, centosessantotto, "
+                    "punto, quattro, punto, uno, in un browser.",
+    # The payphone: "coin_dep" <the price> "coin_cents", or f_coin_deposit for a price past the numbers.
+    "coin_dep": "Inserite",
+    "coin_cents": "centesimi.",
+    "f_coin_deposit": "Inserite le monete, per favore.",
+    "f_coin_thanks": "Grazie.",
+    "f_coin_nickel": "Ho fame!",
+    "f_coin_dime": "Gnam gnam.",
+    "f_coin_quarter": "Grazie.",
+    "f_point": "punto",
+    **{f"f_{i}": w for i, w in enumerate(
+        ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove"])},
+}
+
+
+def number_it(n: int) -> str:
+    """0-199 in Italian words."""
+    small = ["zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci", "undici",
+             "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove"]
+    tens = {20: "venti", 30: "trenta", 40: "quaranta", 50: "cinquanta", 60: "sessanta", 70: "settanta",
+            80: "ottanta", 90: "novanta"}
+    if n >= 100:
+        return "cento" if n == 100 else "cento" + number_it(n - 100)
+    if n < 20:
+        return small[n]
+    t, u = n - n % 10, n % 10
+    if u == 0:
+        return tens[t]
+    if u in (1, 8):
+        return tens[t][:-1] + small[u]        # ventuno, ventotto
+    return tens[t] + ("tré" if u == 3 else small[u])
+
+
+NUMBERS_IT = {f"n{i}": number_it(i) for i in range(0, 111)}
+
+# language -> (default Kokoro voice, phrases, numbers)
+LANGS = {
+    "en": (gen_prompt.DEFAULT_KOKORO_VOICE, PHRASES, NUMBERS),
+    "fr": ("ff_siwis", PHRASES_FR, NUMBERS_FR),
+    "it": ("if_sara", PHRASES_IT, NUMBERS_IT),
+}
+SILENCE = b"\xff" * 320    # 40 ms of mu-law silence, for a clip a language leaves empty
+
 
 def ffmpeg(args: list[str]) -> str:
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *args], capture_output=True, text=True)
@@ -124,6 +379,11 @@ def ffmpeg(args: list[str]) -> str:
 
 def render(text: str, voice: str, engine: str, td: Path) -> bytes:
     """One clip as raw 8 kHz mu-law bytes, silence trimmed, peak just under full scale."""
+    pause = re.match(r"\[(\d+)\]", text)
+    if pause:
+        return b"\xff" * (8 * int(pause.group(1))) + render(text[pause.end():], voice, engine, td)
+    if "|" in text:
+        return (b"\xff" * 240).join(render(part, voice, engine, td) for part in text.split("|"))
     raw = gen_prompt.synthesize(text, engine, None, "en-us", "Samantha", td / "raw.wav", True, voice)
     filters = "aresample=8000," + TRIM
     out = ffmpeg(["-i", str(raw), "-af", filters + ",volumedetect", "-f", "null", "-"])
@@ -151,6 +411,8 @@ def read_pack(path: Path) -> dict[str, bytes]:
         pos += 8 + size + (size & 1)
     clips = {}
     for line in index.splitlines()[1:]:
+        if line.startswith("#"):
+            continue
         name, off, length = line.split()
         clips[name] = data[int(off):int(off) + int(length)]
     return clips
@@ -160,8 +422,10 @@ def chunk(tag: bytes, body: bytes) -> bytes:
     return tag + struct.pack("<I", len(body)) + body + (b"\0" if len(body) & 1 else b"")
 
 
-def build_pack(clips: dict[str, bytes]) -> bytes:
+def build_pack(clips: dict[str, bytes], lang: str = "en") -> bytes:
     data, index = bytearray(), [f"AR-WX {PACK_VERSION}"]
+    if lang != "en":
+        index.append(f"#lang {lang}")
     for name, audio in clips.items():
         index.append(f"{name} {len(data)} {len(audio)}")
         data += audio
@@ -173,33 +437,47 @@ def build_pack(clips: dict[str, bytes]) -> bytes:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--engine", default="kokoro", choices=("auto", "kokoro", "piper"))
-    ap.add_argument("--kokoro-voice", default=gen_prompt.DEFAULT_KOKORO_VOICE)
+    ap.add_argument("--lang", default="en", choices=sorted(LANGS))
+    ap.add_argument("--kokoro-voice", help="default: the language's own voice (af_sarah, ff_siwis, if_sara)")
     ap.add_argument("--keep-existing", action="store_true",
-                    help="keep the clips already in weather_en.pak as they are and speak only the new ones")
+                    help="keep the clips already in the pack as they are and speak only the new ones")
+    ap.add_argument("--redo", metavar="NAMES", default="",
+                    help="with --keep-existing: speak these clips again too (comma-separated; n80-n99 is a range)")
     ap.add_argument("--upload", metavar="HOST", help="also upload the pack to this board")
     args = ap.parse_args()
 
     clips: dict[str, bytes] = {}
-    jobs = {**PHRASES, **NUMBERS}
-    have = read_pack(OUT / "weather_en.pak") if args.keep_existing else {}
+    voice, phrases, numbers = LANGS[args.lang]
+    args.kokoro_voice = args.kokoro_voice or voice
+    missing = set(PHRASES) - set(phrases)
+    if missing:
+        sys.exit(f"{args.lang} has no text for: {', '.join(sorted(missing))}")
+    jobs = {**phrases, **numbers}
+    pak = OUT / f"weather_{args.lang}.pak"
+    have = read_pack(pak) if args.keep_existing else {}
+    for name in filter(None, args.redo.split(",")):
+        r = re.fullmatch(r"n(\d+)-n(\d+)", name)
+        for n in ([f"n{i}" for i in range(int(r[1]), int(r[2]) + 1)] if r else [name]):
+            if n not in jobs:
+                sys.exit(f"--redo: no clip called {n}")
+            have.pop(n, None)
     with tempfile.TemporaryDirectory() as td:
         for i, (name, text) in enumerate(jobs.items(), 1):
             if name in have:
                 clips[name] = have[name]
                 continue
-            clips[name] = render(text, args.kokoro_voice, args.engine, Path(td))
+            clips[name] = render(text, args.kokoro_voice, args.engine, Path(td)) if text else SILENCE
             print(f"[{i}/{len(jobs)}] {name}: {text!r} ({len(clips[name])} bytes)", flush=True)
 
-    pack = build_pack(clips)
+    pack = build_pack(clips, args.lang)
     OUT.mkdir(parents=True, exist_ok=True)
-    pak = OUT / "weather_en.pak"
     pak.write_bytes(pack)
-    manifest = {"version": PACK_VERSION, "lang": "en", "clips": len(clips), "size": len(pack),
+    manifest = {"version": PACK_VERSION, "lang": args.lang, "clips": len(clips), "size": len(pack),
                 "sha256": hashlib.sha256(pack).hexdigest(), "voice": args.kokoro_voice}
-    (OUT / "weather_en.json").write_text(json.dumps(manifest, indent=1) + "\n")
-    print(f"wrote {pak} ({len(pack)} bytes, {len(pack) / 8000:.0f} s of speech) and weather_en.json")
+    (OUT / f"weather_{args.lang}.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"wrote {pak} ({len(pack)} bytes, {len(pack) / 8000:.0f} s of speech) and weather_{args.lang}.json")
     if args.upload:
-        gen_prompt.upload(pak, args.upload, pak.name)
+        gen_prompt.upload(pak, args.upload, "weather_en.pak")   # the one name a board keeps its pack under
 
 
 if __name__ == "__main__":

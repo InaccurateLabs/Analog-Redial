@@ -40,6 +40,7 @@
 #define ES8388_DEFAULT_SPK_VOL 30
 
 #include "esp_err.h"
+#include "sdkconfig.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -111,6 +112,20 @@ esp_err_t es8388_set_dac_volume(uint8_t left_step, uint8_t right_step);
 
 /* Full software reset + power-down. */
 esp_err_t es8388_reset(void);
+
+/* Is the codec still set up? A dip on its supply can reset it while the ESP32
+ * runs on: it then has everything switched off and the lines are silent both
+ * ways (seen on the payphone 2026-12-29). Reads two registers and, if they
+ * aren't what was written, sets the codec up again with the current levels.
+ * About 1 ms when all is well, 25 ms when it repairs. */
+esp_err_t es8388_check(void);
+uint32_t  es8388_repairs(void);   /* times that happened since the start */
+
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+/* Bench build only: put the codec back to its power-on state behind the
+ * driver's back, as a supply dip would, to test es8388_check(). */
+esp_err_t es8388_upset(void);
+#endif
 
 #ifdef __cplusplus
 }

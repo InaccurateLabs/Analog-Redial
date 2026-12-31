@@ -16,6 +16,7 @@
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include "pulse_test.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,6 +97,18 @@ int  ag1170_raw_shk(int line);
  * only -- normal digit collection should use the AG1170_EV_DIGIT callback. */
 int  ag1170_pulse_count(int line);
 bool ag1170_is_counting_digit(int line);
+
+/* The pulse limits this line's dial is decoded with (pulse_test.h). _set applies
+ * them now and doesn't save (see board_pulse_timing_set()); NULL = the standard
+ * ones. Loaded from there at init. */
+pulse_timing_t ag1170_pulse_timing(int line);
+void ag1170_set_pulse_timing(int line, const pulse_timing_t *t);
+
+/* For the rotary dial test: called from the 1 ms line task for every hook level
+ * committed while the line is off-hook, with how long the level before it
+ * lasted (level 1 = the loop closed again). Must be quick. NULL = none. */
+typedef void (*ag1170_edge_cb)(int line, int level, uint32_t held_ms, void *ctx);
+void ag1170_set_edge_cb(ag1170_edge_cb cb, void *ctx);
 
 /* Low-level line control (bring-up only). */
 void ag1170_set_fr(int line, int level);

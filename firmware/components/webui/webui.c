@@ -39,6 +39,7 @@
 #include "sdcard.h"
 #include "idle_power.h"
 #include "esp_timer.h"
+#include "esp_rom_crc.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_heap_caps.h"
@@ -512,7 +513,7 @@ static int append_log_panel(char *out, size_t out_len, int off, char *log_snapsh
     off = appendf(out, out_len, off,
         "<div class=\"logpanel\" style=\"margin-top:16px\"><h2>Recent log"
         "<button type=\"button\" onclick=\"copyLog(this)\">Copy log</button>"
-        "</h2><div class=\"logbody\">");
+        "</h2><div class=\"logbody\" data-notr>");
 
     size_t max_lines = 600;
     char **lines = malloc(max_lines * sizeof(char *));
@@ -668,6 +669,7 @@ static char *build_status_json(void)
         board_restart_stats_t rs;
         board_restart_stats_get(&rs);
         jw_num(j, "restarts_brownout", (double)rs.brownouts);
+        jw_num(j, "codec_repairs", es8388_repairs());
         jw_bool(j, "power_warning", rs.power_warning);
         jw_bool(j, "jitter_buffer_suggested", rtp_jitter_buffer_suggested());
     }
@@ -902,6 +904,79 @@ static bool send_not_modified(httpd_req_t *req)
     return false;
 }
 
+extern const uint8_t tr_js_start[] asm("_binary_tr_js_start");
+extern const uint8_t tr_js_end[]   asm("_binary_tr_js_end");
+
+/* GET /static/tr.js -- the script that translates a page in the browser (see tr.js). */
+static esp_err_t static_trjs_handler(httpd_req_t *req)
+{
+    if (send_not_modified(req)) return ESP_OK;
+    httpd_resp_set_type(req, "application/javascript");
+    httpd_resp_send(req, (const char *)tr_js_start, tr_js_end - tr_js_start - 1);   /* TXTFILES add a NUL */
+    return ESP_OK;
+}
+
+/* GET /static/lang.json -- the current language's dictionary for tr.js: the file i18n_<lang>.json
+ * from storage, streamed in small pieces (it is 50-250 KB; the board never holds it in memory). A
+ * gzipped file is sent as it is, marked as such. The ETag is the file's size and checksum, worked
+ * out once per change to storage, so a browser fetches the file again only when it changed. */
+static esp_err_t lang_json_handler(httpd_req_t *req)
+{
+    char lang[8], name[24];
+    board_language_get(lang, sizeof(lang));
+    storage_reader_t rd;
+    snprintf(name, sizeof(name), "i18n_%s.json", lang);
+    if (strcmp(lang, "en") == 0 || storage_read_open(name, &rd) != ESP_OK) {
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no translation on this board");
+        return ESP_OK;
+    }
+    char *chunk = malloc(2048);
+    if (!chunk) { storage_read_close(&rd); httpd_resp_send_500(req); return ESP_FAIL; }
+
+    static uint32_t tag_gen = UINT32_MAX, tag_crc;
+    static size_t tag_size;
+    static char tag_lang[8];
+    static bool tag_gz;
+    if (tag_gen != storage_generation() || strcmp(tag_lang, lang) != 0) {
+        uint32_t crc = 0;
+        size_t n, total = 0;
+        bool gz = false;
+        while ((n = storage_read_chunk(&rd, chunk, 2048)) > 0) {
+            if (total == 0) gz = n >= 2 && (uint8_t)chunk[0] == 0x1f && (uint8_t)chunk[1] == 0x8b;
+            crc = esp_rom_crc32_le(crc, (const uint8_t *)chunk, n);
+            total += n;
+            g_webui_progress++;
+        }
+        tag_gen = storage_generation(); tag_crc = crc; tag_size = total; tag_gz = gz;
+        snprintf(tag_lang, sizeof(tag_lang), "%s", lang);
+        storage_read_seek(&rd, 0);
+    }
+    char etag[40], inm[48];
+    snprintf(etag, sizeof(etag), "\"%s-%u-%08x\"", lang, (unsigned)tag_size, (unsigned)tag_crc);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "ETag", etag);
+    if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK && strcmp(inm, etag) == 0) {
+        free(chunk);
+        storage_read_close(&rd);
+        httpd_resp_set_status(req, "304 Not Modified");
+        httpd_resp_send(req, NULL, 0);
+        return ESP_OK;
+    }
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    if (tag_gz) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    size_t n;
+    esp_err_t err = ESP_OK;
+    while (err == ESP_OK && (n = storage_read_chunk(&rd, chunk, 2048)) > 0) {
+        err = httpd_resp_send_chunk(req, chunk, n);
+        g_webui_progress++;
+    }
+    free(chunk);
+    storage_read_close(&rd);
+    if (err == ESP_OK) httpd_resp_send_chunk(req, NULL, 0);
+    return err;
+}
+
 static esp_err_t static_css_handler(httpd_req_t *req)
 {
     if (send_not_modified(req)) return ESP_OK;
@@ -1123,13 +1198,15 @@ static const nav_tab_t NAV_TABS[] = {
  * forgetting to add it here just means that language doesn't show in the
  * picker yet (safe, obvious gap) -- board_language_set() itself still
  * accepts any code via the console/API either way. */
-typedef struct { const char *code; const char *flag; const char *name; } ui_lang_t;
+/* ready: the project has a translation for it (firmware/assets/i18n/<code>.json), so the menus offer it.
+ * The others show once their file is on the board (upload_i18n.py), which is how a translator starts one. */
+typedef struct { const char *code; const char *flag; const char *name; bool ready; } ui_lang_t;
 static const ui_lang_t UI_LANGUAGES[] = {
-    { "en", "\xf0\x9f\x87\xba\xf0\x9f\x87\xb8", "English" },
-    { "it", "\xf0\x9f\x87\xae\xf0\x9f\x87\xb9", "Italiano" },
-    { "de", "\xf0\x9f\x87\xa9\xf0\x9f\x87\xaa", "Deutsch" },
-    { "fr", "\xf0\x9f\x87\xab\xf0\x9f\x87\xb7", "Fran\xc3\xa7""ais" },
-    { "es", "\xf0\x9f\x87\xaa\xf0\x9f\x87\xb8", "Espa\xc3\xb1ol" },
+    { "en", "\xf0\x9f\x87\xba\xf0\x9f\x87\xb8", "English", true },
+    { "it", "\xf0\x9f\x87\xae\xf0\x9f\x87\xb9", "Italiano", true },
+    { "de", "\xf0\x9f\x87\xa9\xf0\x9f\x87\xaa", "Deutsch", false },
+    { "fr", "\xf0\x9f\x87\xab\xf0\x9f\x87\xb7", "Fran\xc3\xa7""ais", true },
+    { "es", "\xf0\x9f\x87\xaa\xf0\x9f\x87\xb8", "Espa\xc3\xb1ol", false },
 };
 #define UI_LANGUAGES_N (sizeof(UI_LANGUAGES) / sizeof(UI_LANGUAGES[0]))
 
@@ -1167,17 +1244,29 @@ static bool ui_language_available(const char *code)
  * board are shown but disabled (greyed out), so it's clear they exist but
  * would change nothing -- except the one currently selected, which stays
  * enabled so the form still submits a valid value. */
-static int append_language_options(char *out, size_t cap, int off, const char *cur)
+/* The language the spoken messages are in: the voice pack's, or English with none installed. */
+static const char *voice_pack_lang(void)
+{
+    static char lang[4];
+    weather_status_t st = weather_status();
+    snprintf(lang, sizeof(lang), "%s", st.pack == WEATHER_PACK_READY && st.pack_lang[0] ? st.pack_lang : "en");
+    return lang;
+}
+
+/* can_get: the page can fetch a language that isn't on the board yet (the header menu: it goes to
+ * Settings -> General -> Language, which downloads it). The Wi-Fi setup page can't: no internet there. */
+static int append_language_options(char *out, size_t cap, int off, const char *cur, bool can_get)
 {
     for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
         bool selected = strcmp(UI_LANGUAGES[i].code, cur) == 0;
         bool available = ui_language_available(UI_LANGUAGES[i].code);
+        if (!UI_LANGUAGES[i].ready && !available && !selected) continue;   /* nothing to download for it yet */
         off = appendf(out, cap, off,
             "<option value=\"%s\"%s%s>%s %s%s</option>",
             UI_LANGUAGES[i].code, selected ? " selected" : "",
-            (available || selected) ? "" : " disabled",
+            available || selected ? "" : can_get ? " data-get=\"1\"" : " disabled",
             UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
-            available ? "" : " \xe2\x80\x94 not translated yet");
+            available ? "" : can_get ? " \xe2\x80\x94 download" : " \xe2\x80\x94 not on this board yet");
     }
     return off;
 }
@@ -1239,6 +1328,10 @@ static const char THEME_JS[] =
     "var c=document.documentElement.getAttribute('data-theme');"
     "b.textContent=c=='light'?'\u2600 Light':c=='dark'?'\u263e Dark':'\u25d0 Auto';"
     "b.title=c?'Theme: '+c+' (click to change)':'Theme follows this device (click to change)';}"
+    /* Asked when the language is changed to one the voice pack isn't in (data-vp = the pack's language). */
+    "function rdVoice(s){return s.value!=s.getAttribute('data-vp')&&confirm('Also download the voice pack for this language, "
+    "so the spoken messages (operator, weather, clock) are in it too? About 2 MB. If the project has none for this "
+    "language yet, the English one is used.');}"
     "function rdTheme(){var r=document.documentElement,c=r.getAttribute('data-theme'),"
     "n=c=='light'?'dark':c=='dark'?'':'light';"
     "if(n)r.setAttribute('data-theme',n);else r.removeAttribute('data-theme');"
@@ -1420,6 +1513,26 @@ static int append_fw_update_script(char *buf, size_t cap, int off)
 #define PILL_GITHUB_PATH "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
 #define PILL_DISCORD_PATH "M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189z"
 
+/* What a page's <head> needs for the browser to translate it (tr.js): nothing for English or for a
+ * language whose dictionary isn't on this board. The page stays hidden until the text is swapped (at
+ * most 1.5 s), so English doesn't flash first. trvars: values that appear inside sentences. */
+static const char *tr_head(void)
+{
+    static char out[420];   /* pages are built on the one web server task */
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strcmp(lang, "en") == 0 || !ui_language_available(lang)) return "";
+    char raw[40], name[40 * 6], host[80];
+    wifi_live_name(raw, sizeof(raw));
+    html_escape(raw, name, sizeof(name));
+    wifi_live_hostname(host, sizeof(host));
+    snprintf(out, sizeof(out),
+             "<meta name=\"trvars\" content=\"host=%s.local;name=%s\">"
+             "<style id=\"trh\">body{visibility:hidden}</style>"
+             "<script src=\"/static/tr.js\" defer></script>", host, name);
+    return out;
+}
+
 static int append_page_head(char *buf, size_t cap, int off, const char *page_title,
                              const char *active_href, bool auto_refresh)
 {
@@ -1434,10 +1547,10 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<link rel=\"icon\" href=\"/favicon.ico?v=2\" sizes=\"any\">"
         "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/static/favicon.svg?v=2\">"
-        "<link rel=\"stylesheet\" href=\"/static/style.css\">%s%s</head><body>"
-        "<header><h1>%s <span class=\"dot\">%s</span></h1><nav>",
+        "<link rel=\"stylesheet\" href=\"/static/style.css\">%s%s%s</head><body>"
+        "<header><h1><span class=\"v\">%s</span> <span class=\"dot\">%s</span></h1><nav>",
         name, page_title, auto_refresh ? "<meta http-equiv=\"refresh\" content=\"5\">" : "",
-        THEME_JS, board_timezone_is_chosen() ? "" : TZ_AUTO_JS,
+        THEME_JS, board_timezone_is_chosen() ? "" : TZ_AUTO_JS, tr_head(),
         name, i18n_str("header.subtitle", "Analog Redial"));
     for (size_t i = 0; i < NAV_TABS_N; i++) {
         bool active = strcmp(NAV_TABS[i].href, active_href) == 0;
@@ -1465,9 +1578,12 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
         "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"%s\"/></svg>Discord</a>",
         PILL_GITHUB_PATH, PILL_DISCORD_PATH);
     off = appendf(buf, cap, off,
-        "<form method=\"POST\" action=\"/language_set\" class=\"langpick\">"
-        "<select name=\"lang\" onchange=\"this.form.submit()\" title=\"Language\">");
-    off = append_language_options(buf, cap, off, cur_lang);
+        "<form method=\"POST\" action=\"/language_set\" class=\"langpick\"><input type=\"hidden\" name=\"voice\">"
+        "<select name=\"lang\" data-vp=\"%s\" onchange=\"if(this.options[this.selectedIndex].getAttribute('data-get')){"
+        "location.href='/settings?tab=general&get='+this.value+'#language';return;}"
+        "this.form.voice.value=rdVoice(this)?'1':'';this.form.submit()\" "
+        "title=\"Language\" data-notr>", voice_pack_lang());
+    off = append_language_options(buf, cap, off, cur_lang, true);
     off = appendf(buf, cap, off,
         "</select></form>"
         "<button type=\"button\" id=\"themebtn\" class=\"themebtn\" onclick=\"rdTheme()\">"
@@ -1535,7 +1651,16 @@ static int append_page_head(char *buf, size_t cap, int off, const char *page_tit
                      "reconfigure this board in <a href=\"/settings?tab=hardware#hwconfig\">Settings "
                      "&rarr; Hardware &rarr; Board hardware</a> if it's actually meant to be single-line + microSD."));
     }
-    if (board_type_mismatch()) {
+    if (board_hw_mismatch()) {
+        off = appendf(buf, cap, off, "<div class=\"hazard-banner\">");
+        off = appendf(buf, cap, off,
+            i18n_str("hazard.board_hw_mismatch",
+                     "&#9888; This is a <b>%s</b> board, but its firmware is built for <b>%s</b>. "
+                     "Their pins differ, so phone lines and the microSD card may not work. "
+                     "Install the firmware for this board."),
+            board_hw_rev_name(), board_pcb_variant_name());
+        off = appendf(buf, cap, off, "</div>");
+    } else if (board_type_mismatch()) {
         char recorded[16];
         board_type_recorded(recorded, sizeof(recorded));
         char mismatch_hint[420];
@@ -1727,7 +1852,7 @@ static esp_err_t wifi_setup_page(httpd_req_t *req)
     {
         char cur[8];
         board_language_get(cur, sizeof(cur));
-        append_language_options(lang_opts, sizeof(lang_opts), 0, cur);
+        append_language_options(lang_opts, sizeof(lang_opts), 0, cur, false);
     }
     const char *lang_label = i18n_str("wifisetup.language", "Language");
     const char *password_placeholder = i18n_str("general.wifi.password_placeholder",
@@ -1995,7 +2120,7 @@ static esp_err_t index_handler(httpd_req_t *req)
          * child to sit flush right) -- moved here since it's the same
          * information the System card already shows underneath. */
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s%s%s</span></div>"
-        "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s, %d dBm (%s)</span></div>"
+        "<div class=\"statusrow\"><span class=\"label\">%s</span><span><span class=\"v\">%s</span>, %d dBm (%s)</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s</span></div>"
         "<div class=\"statusrow\"><span class=\"label\">%s</span><span>%s / %s%s</span></div>"
@@ -2289,7 +2414,7 @@ static int append_settings_tabs(char *buf, size_t cap, int off, const char *acti
     for (size_t i = 0; i < SETTINGS_TABS_N; i++) if (strcmp(SETTINGS_TABS[i].id, active) == 0) act = i;
     off = appendf(buf, cap, off,
         "<div class=\"settings-layout\"><aside class=\"settings-side\">"
-        "<details class=\"side-menu\" id=\"sidemenu\" open><summary>Menu: <b>%s</b></summary>", tab_label(act));
+        "<details class=\"side-menu\" id=\"sidemenu\" open><summary><span>Menu:</span> <b>%s</b></summary>", tab_label(act));
     for (size_t g = 0; g < sizeof(SIDE_GROUPS) / sizeof(SIDE_GROUPS[0]); g++) {
         off = appendf(buf, cap, off, "<div class=\"side-group\"><div class=\"side-head\">%s</div>", SIDE_GROUPS[g]);
         for (size_t i = 0; i < SETTINGS_TABS_N; i++) {
@@ -2505,6 +2630,89 @@ static int append_mqtt_card(char *buf, size_t cap, int off)
     return appendf(buf, cap, off, "</div>");
 }
 
+/* Where "Get the translation" fetches a language's dictionary: the main branch, so a corrected
+ * translation reaches boards without a firmware release. The browser fetches it and hands it to the
+ * board (POST /media/i18n_<lang>.json), gzipped first where the browser can. */
+#define I18N_BASE_URL "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/main/firmware/assets/i18n/"
+
+static const char LANG_CARD_JS[] =
+    "<script>(function(){var $=function(i){return document.getElementById(i);},m=$('lgmsg'),vo=false;"
+    "function say(t){m.textContent=t;}"
+    "function put(code,bl){say('Saving it on the board...');"
+    "return bl.slice(0,2).arrayBuffer().then(function(h){var b=new Uint8Array(h);"
+    "if((b[0]==0x1f&&b[1]==0x8b)||!window.CompressionStream)return bl;"
+    "return new Response(bl.stream().pipeThrough(new CompressionStream('gzip'))).blob();})"
+    ".then(function(z){return fetch('/media/i18n_'+code+'.json',{method:'POST',body:z});})"
+    ".then(function(r){if(!r.ok)throw new Error(r.status==401?'sign in first':'the board refused it ('+r.status+')');"
+    "return fetch('/language_set',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'lang='+code+(vo?'&voice=1':'')});})"
+    ".then(function(){if(!vo){say('Done.');location.reload();return;}"
+    /* The board pauses its pages while the voice pack downloads: stay here, say so, and reload when it is done. */
+    "say('Translation saved. Now downloading the voice pack: this takes 2 to 3 minutes, and the pages of the board "
+    "pause meanwhile. Leave this page open: it reloads when the download is done.');"
+    "var n=0,t=setInterval(function(){n++;fetch('/api/weather',{cache:'no-store'}).then(function(r){return r.json();})"
+    ".then(function(j){if(j.pack!=2&&n>2){clearInterval(t);location.reload();}}).catch(function(){});},5000);});}"
+    "function check(t){var j=JSON.parse(t);if(!j||typeof(j.strings||j)!='object')throw new Error('not a translation file');}"
+    "$('lgget').onclick=function(){var code=$('lgsel').value;"
+    "if(code=='en'){say('English is built in.');return;}"
+    "vo=rdVoice($('lgsel'));"
+    "say('Fetching it from GitHub...');"
+    "fetch('" I18N_BASE_URL "'+code+'.json',{cache:'no-store'}).then(function(r){"
+    "if(r.status==404)throw new Error('there is no translation for this language yet');"
+    "if(!r.ok)throw new Error('GitHub answered '+r.status);return r.blob();})"
+    ".then(function(bl){return bl.text().then(function(t){check(t);return put(code,bl);});})"
+    ".catch(function(e){say('Failed: '+e.message);});};"
+    "$('lgfile').onchange=function(){var f=this.files[0],code=$('lgsel').value;if(!f)return;"
+    "if(code=='en'){say('Pick the language the file is for first.');return;}"
+    "f.slice(0,2).arrayBuffer().then(function(h){var b=new Uint8Array(h);"
+    "if(b[0]==0x1f&&b[1]==0x8b)return put(code,f);return f.text().then(function(t){check(t);return put(code,f);});})"
+    ".catch(function(e){say('Failed: '+e.message);});};"
+    /* Sent here by the header menu for a language that isn't on the board: fetch it straight away. */
+    "var g=/[?&]get=([a-z][a-z])(&|$)/.exec(location.search);"
+    "if(g){$('lgsel').value=g[1];history.replaceState(null,'','/settings?tab=general#language');"
+    "if($('lgsel').value==g[1])$('lgget').click();}"
+    "var d=$('lgdbg');try{d.checked=localStorage.getItem('trdebug')=='1';}catch(e){}"
+    "d.onchange=function(){try{if(d.checked)localStorage.setItem('trdebug','1');else{localStorage.removeItem('trdebug');"
+    "localStorage.removeItem('trmiss');}}catch(e){}location.reload();};"
+    "})();</script>";
+
+/* Settings -> General -> Language: choose the pages' language and put its translation on the board. */
+static int append_language_card(char *buf, size_t cap, int off)
+{
+    char cur[8];
+    board_language_get(cur, sizeof(cur));
+    off = appendf(buf, cap, off,
+        "<div class=\"card\" id=\"language\"><h2>Language</h2>"
+        "<form method=\"POST\" action=\"/language_set\" class=\"settings-form\" "
+        "onsubmit=\"this.voice.value=rdVoice(this.lang)?'1':''\"><input type=\"hidden\" name=\"voice\">"
+        "<label>Language of these pages <select name=\"lang\" id=\"lgsel\" data-vp=\"%s\" data-notr>", voice_pack_lang());
+    for (size_t i = 0; i < UI_LANGUAGES_N; i++) {
+        bool here = ui_language_available(UI_LANGUAGES[i].code), sel = strcmp(UI_LANGUAGES[i].code, cur) == 0;
+        if (!UI_LANGUAGES[i].ready && !here && !sel) continue;   /* no translation to get yet */
+        off = appendf(buf, cap, off, "<option value=\"%s\"%s>%s %s%s</option>", UI_LANGUAGES[i].code,
+                      sel ? " selected" : "", UI_LANGUAGES[i].flag, UI_LANGUAGES[i].name,
+                      here ? "" : " (not on this board yet)");
+    }
+    off = appendf(buf, cap, off,
+        "</select></label>"
+        "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">Save</button>"
+        "<button type=\"button\" id=\"lgget\" title=\"Fetches this language's translation from the project "
+        "on GitHub, saves it on the board and switches to it. Use it again later to get corrections\">"
+        "Get the translation</button></div></form>"
+        "<p class=\"hint\" id=\"lgmsg\" data-notr></p>"
+        "<details><summary>For translators</summary>"
+        "<label>Try a translation file from this computer <input type=\"file\" id=\"lgfile\" accept=\".json,.gz\"></label>"
+        "<label><input type=\"checkbox\" id=\"lgdbg\"> List the texts that have no translation while I browse</label>"
+        "</details>");
+    off = append_hint(buf, cap, off,
+        "The pages are translated in your browser, from a file kept on the board.",
+        "Get the translation fetches the file for the chosen language from the project on GitHub. "
+        "Text with no translation yet stays English. The language also picks the dial tone region "
+        "(Settings, Phone) unless that is set by hand. Changing the language offers to download its voice pack too, which speaks the weather, the clock and the built-in messages; later, Download again on the Weather report card (Settings, Timer, alarm & weather) does the same. "
+        "Found a mistake? Corrections are welcome: see Translating in the project's documentation.");
+    off = appendf(buf, cap, off, "%s</div>", LANG_CARD_JS);
+    return off;
+}
+
 static int append_general_tab(char *buf, size_t cap, int off)
 {
     char raw_name[40], name[40 * 6], host[80];
@@ -2554,7 +2762,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
             html_escape(known[i].ssid, esc, sizeof(esc));
             bool active = strcmp(known[i].ssid, ssid) == 0;
             o += snprintf(saved_rows + o, sizeof(saved_rows) - o,
-                "<tr><td>%s%s%s</td><td>%s</td><td>"
+                "<tr><td><span class=\"v\">%s</span>%s%s</td><td>%s</td><td>"
                 "<form method=\"POST\" action=\"/wifi_forget\" style=\"display:inline\">"
                 "<input type=\"hidden\" name=\"ssid\" value=\"%s\">"
                 "<button type=\"submit\">%s</button></form></td></tr>",
@@ -2632,7 +2840,7 @@ static int append_general_tab(char *buf, size_t cap, int off)
         }
         off = appendf(buf, cap, off,
             "<div class=\"card\"><h2>Stay on this access point</h2>"
-            "<div class=\"statusrow\"><span class=\"label\">Access point now</span><span>%s</span></div>"
+            "<div class=\"statusrow\"><span class=\"label\">Access point now</span><span class=\"v\">%s</span></div>"
             "%s%s%s"
             "<form method=\"POST\" action=\"/wifi_ap_lock\" class=\"settings-form\">"
             "<label><input type=\"checkbox\" name=\"enabled\" value=\"1\"%s%s> Stay on the access point "
@@ -2763,7 +2971,8 @@ static int append_general_tab(char *buf, size_t cap, int off)
                  "Assistant card)."));
     off = appendf(buf, cap, off, "</div>");
     off = append_setup_password_card(buf, cap, off);
-    return append_web_password_card(buf, cap, off);
+    off = append_web_password_card(buf, cap, off);
+    return append_language_card(buf, cap, off);
 }
 
 
@@ -2839,9 +3048,9 @@ static const char *operator_default_text(void)
     return board_hw_config_get().num_lines >= 2
         ? i18n_str("operator.default_prompt_2line",
                    "Operator. To call the other phone, dial 3-2-1. To leave a message, dial 2-1-1. "
-                   "Or dial 8-4-6 for a timer. For other features and settings, refer to {{boardname}} dot local.")
+                   "Or dial 8-5-2 for a timer. For other features and settings, refer to {{boardname}} dot local.")
         : i18n_str("operator.default_prompt",
-                   "Operator. To leave a message, dial 2-1-1. Or dial 8-4-6 for a timer. "
+                   "Operator. To leave a message, dial 2-1-1. Or dial 8-5-2 for a timer. "
                    "For other features and settings, refer to {{boardname}} dot local.");
 }
 
@@ -2887,10 +3096,18 @@ static int regen_build(regen_item_t *it, int max)
     char expanded[PROMPT_TEXT_MAX + 64];
     for (size_t i = 0; i < np; i++) {
         if (!is_wav_name(list[i].name) || !list[i].text[0]) continue;
+        /* A text from before the language changed, whose message the voice pack now speaks: read by the new
+         * language's voice it would come out wrong and replace the pack's. An edited text is made. */
+        if (weather_pack_speaks(list[i].name) && !prompts_text_pending(&list[i])) continue;
         expand_prompt_vars(list[i].text, expanded, sizeof(expanded));
         regen_add(it, &n, max, list[i].name, expanded, true);
     }
     free(list);
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    /* In another language the built-in texts below would be English read by that language's voice:
+     * those prompts come from the voice pack instead, and only texts the user wrote are made. */
+    if (strcmp(lang, "en") != 0) return n;
     /* Prompts never edited still play the built-in default: make it in the server's voice. */
     expand_prompt_vars(operator_default_text(), expanded, sizeof(expanded));
     regen_add(it, &n, max, "operator.wav", expanded, false);
@@ -2904,9 +3121,7 @@ static int regen_build(regen_item_t *it, int max)
     regen_add(it, &n, max, WIFI_SETUP_CLIP, "Wi-Fi setup. The phone is restarting as its own Wi-Fi network. "
               "Join it from a phone or computer, then open 192 dot 168 dot 4 dot 1 in a browser.", false);
 
-    char lang[8];
-    board_language_get(lang, sizeof(lang));
-    if (strcmp(lang, "en") == 0) {   /* the server's voice is English */
+    {
         regen_add(it, &n, max, "jenny.wav", REGEN_JENNY_TEXT, false);
         char name[12];
         for (int d = 0; d < 10; d++) {
@@ -3391,10 +3606,10 @@ static int append_phone_settings_tab(char *buf, size_t cap, int off)
             (unsigned)(BOARD_AM_MAX_MS_MAX / 1000));
         if (num_lines > 1) {
             off = appendf(buf, cap, off,
-                "<label><input type=\"checkbox\" name=\"other_line\" value=\"1\"%s> "
+                "<label><input type=\"checkbox\" name=\"no_other\" value=\"1\"%s> "
                 "%s</label>",
-                am.other_line ? " checked" : "",
-                i18n_str("am.other_line_label", "Also answer unanswered calls from other line"));
+                am.other_line ? "" : " checked",
+                i18n_str("am.no_other_label", "Do not answer calls from this board's other line"));
         }
         off = appendf(buf, cap, off,
             "<div class=\"toolbar sub\"><button type=\"submit\" class=\"primary\">%s</button></div>"
@@ -3934,18 +4149,21 @@ static int append_prompt_field_rows(char *buf, size_t cap, int off, const char *
                      : "Up to date with the generated audio.")
         : (text[0] ? ""   /* the built-in text, shown as it is: nothing to flag */
                    : "No text set — this clip stays silent/skipped until generated.");
+    if (weather_pack_speaks(clip_name))
+        status = "The voice pack's own message plays now, in its language. To use your own words, write them here in "
+                 "that language and generate the audio.";
 
     off = appendf(buf, cap, off,
         "<form method=\"POST\" action=\"/prompt_text_set\" class=\"settings-form\">"
         "<input type=\"hidden\" name=\"name\" value=\"%s\">"
         "<label>Spoken prompt text"
-        "<textarea name=\"text\" maxlength=\"%d\" rows=\"%d\" placeholder="
+        "<textarea name=\"text\" maxlength=\"%d\" rows=\"%d\"%s placeholder="
         "\"Leave blank for no spoken prompt\">%s</textarea>"
         "<span class=\"fieldhint\">%s Type <code>{{boardname}}</code> to say this "
         "board's name.</span>"
         "</label>"
         "<div class=\"toolbar sub\"><button type=\"submit\">Save text</button>%s</div>",
-        ename, PROMPT_TEXT_MAX - 1, rows, etext, status,
+        ename, PROMPT_TEXT_MAX - 1, rows, have ? "" : " data-trv", etext, status,
         /* Offered once a provisioner is set up, unless it has said it has no TTS. */
         (voip_prov_url()[0] && (voip_prov_has_key() || voip_prov_enrolled()) && voip_prov_tts_state() != 0)
             ? "<button type=\"submit\" class=\"primary\" formaction=\"/prompt_tts\" "
@@ -6414,6 +6632,13 @@ static int append_weather_card(char *buf, size_t cap, int off)
             "<div class=\"statusrow\"><span class=\"label\">Voice pack</span><span>%s%s%s</span></div>",
             st.pack == WEATHER_PACK_READY ? "installed" : "not installed", size_kb,
             st.pack == WEATHER_PACK_READY ? (st.pack_on_sd ? ", on the microSD card" : ", internal storage") : "");
+        char wlang[8];
+        board_language_get(wlang, sizeof(wlang));
+        if (st.pack == WEATHER_PACK_READY && strcmp(wlang, st.pack_lang) != 0)
+            off = appendf(buf, cap, off,
+                "<p class=\"hint\"><b>This voice pack isn't in the language of these pages. Press Download again "
+                "to get the pack for your language, if the project has one: the weather, the clock and the "
+                "built-in messages are then spoken in it.</b></p>");
         if (st.pack == WEATHER_PACK_READY && st.pack_no_clock)
             off = appendf(buf, cap, off,
                 "<p class=\"hint\"><b>This is the older voice pack: it has no words for the speaking clock "
@@ -6472,7 +6697,7 @@ static int append_weather_card(char *buf, size_t cap, int off)
 
     /* What it says now. */
     char text[512], etext[sizeof(text) * 2], when[48] = "";
-    weather_report_text(text, sizeof(text));
+    weather_report_text(text, sizeof(text), '\n');
     html_escape(text, etext, sizeof(etext));
     if (st.fetched) {
         struct tm lt;
@@ -6481,9 +6706,14 @@ static int append_weather_card(char *buf, size_t cap, int off)
     }
     char emsg[sizeof(st.fetch_msg) * 6];
     html_escape(st.fetch_msg, emsg, sizeof(emsg));
-    off = appendf(buf, cap, off,
-        "</div><div><h3>What it says now</h3><p>%s</p><p class=\"hint\">%s%s%s</p>",
-        c.enabled ? etext : "(the report is off)", when, st.fetch_msg[0] ? (when[0] ? "; last try: " : "Last try: ") : "",
+    off = appendf(buf, cap, off, "</div><div><h3>What it says now</h3><p>");
+    if (!c.enabled) off = appendf(buf, cap, off, "(the report is off)");
+    else for (char *s = etext, *e; s; s = e) {      /* a piece at a time (<wbr>), so tr.js can translate each */
+        e = strchr(s, '\n');
+        if (e) *e++ = '\0';
+        off = appendf(buf, cap, off, "%s%s", s, e ? " <wbr>" : "");
+    }
+    off = appendf(buf, cap, off, "</p><p class=\"hint\">%s%s%s</p>", when, st.fetch_msg[0] ? (when[0] ? "; last try: " : "Last try: ") : "",
         emsg);
     if (c.enabled && placed && s_viewer_signed_in)
         off = appendf(buf, cap, off,
@@ -6532,8 +6762,8 @@ static esp_err_t weather_json_handler(httpd_req_t *req)
 {
     weather_status_t st = weather_status();
     char json[96];
-    snprintf(json, sizeof(json), "{\"pack\":%d,\"done\":%u,\"size\":%u}", (int)st.pack,
-             (unsigned)st.pack_done, (unsigned)st.pack_bytes);
+    snprintf(json, sizeof(json), "{\"pack\":%d,\"done\":%u,\"size\":%u,\"lang\":\"%s\"}", (int)st.pack,
+             (unsigned)st.pack_done, (unsigned)st.pack_bytes, st.pack_lang);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
 }
@@ -6915,6 +7145,45 @@ static int append_restarts_card(char *buf, size_t cap, int off)
     return appendf(buf, cap, off, "</div>");
 }
 
+
+/* The rotary dial test card's script. RT_ (the strings) is written just before it. */
+static const char PULSE_TEST_JS[] =
+"var rdT=0,rdLast='';"
+"function rdEl(i){return document.getElementById(i);}"
+"function rdShow(i,on){rdEl(i).hidden=!on;}"
+"function rdLine(){return +rdEl('rdline').value;}"
+"function rdPost(b){return fetch('/test/pulse',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b})"
+".then(function(r){return r.json();}).then(function(d){if(d.ok){if(b=='action=save')rdLast='saved';rdPoll();}"
+"else rdEl('rdmsg').textContent=d.reason=='mem'?RD.mem:d.reason=='onhook'?RD.pickup:RD.busy;return d;})"
+".catch(function(){rdEl('rdmsg').textContent=RD.unreach;});}"
+"function rdStart(){rdShow('rdres',false);rdShow('rdlog',false);rdEl('rdmsg').textContent='';rdLast='';rdPost('action=start&line='+rdLine());}"
+"function rdCopy(){var t=rdEl('rdlog'),ok=false;t.hidden=false;t.focus();t.select();t.setSelectionRange(0,t.value.length);"
+"try{ok=!!t.value&&document.execCommand('copy');}catch(e){}rdEl('rdmsg').textContent=ok?RD.copied:RD.nocopy;}"
+"function rdLim(t){return RD.lim.replace('%1',t.min).replace('%2',t.max).replace('%3',t.gap);}"
+"function rdRows(d){var b=rdEl('rdtab');b.textContent='';d.steps.forEach(function(k){var r=b.insertRow(),w=k.d||10;"
+"[k.d,!k.n?RD.skipped:k.cur,!k.n?'-':k.rec,k.ok?k.bmin+'-'+k.bmax+' ms':k.n?RD.miss:'-']"
+".forEach(function(t,i){var c=r.insertCell();c.textContent=t;if(i==1&&k.n&&k.cur!=w)c.style.fontWeight='700';});});}"
+"function rdSummary(d){var s='Rotary dial test report\\nFirmware: '+d.fw+'\\nResult: '+d.verdict+'\\nPhone (make, model, country): \\n\\n';"
+"s+='breaks '+d.bmin+'-'+d.bmax+' ms (avg '+d.bavg+'), makes '+d.mmin+'-'+d.mmax+' ms (avg '+d.mavg+'), '+(d.pps/10)+' pulses/s, break '+d.pct+'%, bounce up to '+d.bounce+' ms\\n';"
+"s+='limits in use: '+rdLim(d.cur)+'\\nrecommended:   '+rdLim(d.rec)+'\\n\\ndigit breaks counted recommended pulse-ms\\n';"
+"d.steps.forEach(function(k){s+=k.d+' '+k.n+' '+k.cur+' '+k.rec+' '+(k.ok?k.bmin+'-'+k.bmax:'-')+'\\n';});return s;}"
+"function rdDone(d){rdRows(d);rdShow('rdres',true);rdShow('rdsave',d.can_save);"
+"var m=d.verdict=='good'?RD.good:d.verdict=='tuned'?RD.tuned:d.verdict=='slow'?RD.slow:RD.unclear;"
+"if(!d.can_save&&rdLast=='saved')m=RD.saved;rdEl('rdmsg').textContent=m;"
+"rdEl('rdsum').textContent=d.good?RD.sum.replace('%1',d.bmin+'-'+d.bmax).replace('%2',d.mmin+'-'+d.mmax).replace('%3',d.pps/10)"
+".replace('%4',rdLim(d.cur)).replace('%5',rdLim(d.rec)):'';"
+"var s=rdSummary(d);rdEl('rdlog').value=s;"
+"rdEl('rdissue').href='https://github.com/InaccurateLabs/Analog-Redial/issues/new?title='+encodeURIComponent('Rotary dial test report ('+d.verdict+')')+'&body='+encodeURIComponent(s);}"
+"function rdPoll(){clearTimeout(rdT);fetch('/api/pulse_test').then(function(r){return r.json();}).then(function(d){"
+"var run=d.state=='running';rdShow('rdkey',run);rdShow('rdskip',run);rdShow('rdstop',run);rdShow('rdstart',!run);"
+"var l=rdLine();rdShow('rdstd',!!d.tuned[l]&&!run);"
+"if(run){rdEl('rdbig').textContent=d.digit;rdEl('rdstep').textContent=RD.step.replace('%1',d.step).replace('%2',d.total);"
+"rdEl('rdmsg').textContent='';rdLast=rdLast||'run';}"
+"else if(d.state=='done'){rdDone(d);}"
+"else if(d.state=='stopped'&&rdLast=='run'){rdEl('rdmsg').textContent=RD.stopped;rdLast='';}"
+"else if(d.tuned[l]&&!rdEl('rdmsg').textContent){rdEl('rdmsg').textContent=RD.std.replace('%1',rdLim(d.lim[l]));}"
+"if(run)rdT=setTimeout(rdPoll,250);}).catch(function(){rdT=setTimeout(rdPoll,1000);});}"
+"rdEl('rdline').addEventListener('change',function(){rdEl('rdmsg').textContent='';rdPoll();});rdPoll();</script>";
 
 /* The touch-tone test card's script. DT (the strings) is written just before it. */
 static const char DTMF_TEST_JS[] =
@@ -8581,6 +8850,72 @@ static int append_diag_tab(char *buf, size_t cap, int off)
         i18n_str("diag.test.dtmf_nocopy", "Could not copy automatically: select everything in the box above and copy it."));
     off = appendf(buf, cap, off, "%s", DTMF_TEST_JS);
 
+    /* --- rotary dial test --- */
+    off = appendf(buf, cap, off,
+        "<div class=\"card\"><h2>%s</h2><div class=\"settings-form\">"
+        "<p class=\"hint\">%s</p>"
+        "<div class=\"toolbar sub\">"
+        "<select id=\"rdline\">%s</select>"
+        "<button type=\"button\" id=\"rdstart\" onclick=\"rdStart()\">%s</button>"
+        "<button type=\"button\" id=\"rdskip\" hidden onclick=\"rdPost('action=skip')\">%s</button>"
+        "<button type=\"button\" id=\"rdstop\" hidden onclick=\"rdPost('action=stop')\">%s</button></div>"
+        "<div id=\"rdkey\" aria-live=\"polite\" hidden style=\"margin:.6em 0\"><span>%s</span> "
+        "<b id=\"rdbig\" style=\"font-size:2.6em;line-height:1;margin-left:.2em\"></b> "
+        "<span id=\"rdstep\" class=\"hint\"></span></div>"
+        "<p class=\"hint\" id=\"rdmsg\" aria-live=\"polite\"></p>"
+        "<div id=\"rdres\" hidden><p class=\"hint\" id=\"rdsum\"></p>"
+        "<table class=\"mini\"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead>"
+        "<tbody id=\"rdtab\"></tbody></table>"
+        "<div class=\"toolbar sub\">"
+        "<button type=\"button\" id=\"rdsave\" hidden onclick=\"rdPost('action=save')\">%s</button>"
+        "<button type=\"button\" onclick=\"rdCopy()\">%s</button>"
+        "<a class=\"button\" id=\"rdissue\" target=\"_blank\" rel=\"noopener\">%s</a></div>"
+        "<textarea id=\"rdlog\" hidden readonly rows=\"8\" style=\"width:100%%;font-family:monospace;font-size:12px;margin-top:.5em\"></textarea></div>"
+        "<div class=\"toolbar sub\"><button type=\"button\" id=\"rdstd\" hidden onclick=\"rdPost('action=std&line='+rdLine())\">%s</button></div></div></div>",
+        i18n_str("diag.test.pulse_label", "Rotary dial test"),
+        i18n_str("diag.test.pulse_hint",
+                 "For a rotary phone that dials wrong numbers or loses digits. Lift the handset, press "
+                 "Start, and dial each digit shown." HINT_FOLD
+                 "Six digits, about half a minute. Let the dial run back by itself, and wait for the next "
+                 "digit. Nothing gets dialed. It times the dial's pulses and, if the standard limits don't "
+                 "fit, offers limits for this line. Dials differ by country and slow down with age: the "
+                 "report helps more phones work without tuning, and holds only timings and the firmware version." HINT_FOLD_END),
+        tl_opts,
+        i18n_str("diag.test.dtmf_start", "Start"),
+        i18n_str("diag.test.pulse_skip", "Skip this digit"),
+        i18n_str("diag.test.dtmf_stop", "Stop"),
+        i18n_str("diag.test.pulse_dial", "Dial"),
+        i18n_str("diag.test.pulse_col_digit", "Digit"),
+        i18n_str("diag.test.pulse_col_cur", "Counted now"),
+        i18n_str("diag.test.pulse_col_rec", "With these limits"),
+        i18n_str("diag.test.pulse_col_ms", "Pulse length"),
+        i18n_str("diag.test.dtmf_save", "Save for this line"),
+        i18n_str("diag.test.pulse_copy", "Copy report"),
+        i18n_str("diag.test.dtmf_issue", "Post it on GitHub"),
+        i18n_str("diag.test.pulse_std", "Back to standard limits"));
+    off = appendf(buf, cap, off,
+        "<script>var RD={step:'%s',stopped:'%s',good:'%s',tuned:'%s',slow:'%s',unclear:'%s',saved:'%s',busy:'%s',"
+        "mem:'%s',skipped:'%s',miss:'%s',std:'%s',pickup:'%s',unreach:'%s',copied:'%s',nocopy:'%s',sum:'%s',lim:'%s'};",
+        i18n_str("diag.test.pulse_step", "Digit %1 of %2"),
+        i18n_str("diag.test.pulse_stopped", "Test stopped. Hanging up also ends it."),
+        i18n_str("diag.test.pulse_good", "This dial fits the standard limits with room to spare, so there is nothing to change."),
+        i18n_str("diag.test.pulse_tuned", "These limits fit this dial. Save them, then dial a number to check."),
+        i18n_str("diag.test.pulse_slow", "This dial is slower than any setting allows, so some digits may still be lost. It may need cleaning and oiling. Save the limits to get as close as possible, and please send the report."),
+        i18n_str("diag.test.pulse_unclear", "Too few digits came out as dialed to measure this dial. Run the test again, dialing each digit shown, and please send the report if it happens twice."),
+        i18n_str("diag.test.dtmf_saved", "Saved for this line."),
+        i18n_str("diag.test.dtmf_busy", "This line is busy. Hang up, pick up again and wait for dial tone, then press Start."),
+        i18n_str("diag.test.dtmf_mem", "The board is short of memory right now. Try again in a moment."),
+        i18n_str("diag.test.dtmf_skipped", "not tested"),
+        i18n_str("diag.test.pulse_miss", "not as dialed"),
+        i18n_str("diag.test.pulse_tuned_now", "This line is using tuned limits: %1."),
+        i18n_str("diag.test.dtmf_pickup", "Pick up the handset on this line and wait for dial tone, then press Start."),
+        i18n_str("diag.test.dtmf_unreach", "Could not reach the board. Check the connection and try again."),
+        i18n_str("diag.test.pulse_copied", "Report copied. Paste it into an email or a GitHub issue."),
+        i18n_str("diag.test.dtmf_nocopy", "Could not copy automatically: select everything in the box above and copy it."),
+        i18n_str("diag.test.pulse_sum", "This dial: pulses %1 ms long, %2 ms apart, %3 a second. Accepted now: %4. Suggested: %5."),
+        i18n_str("diag.test.pulse_lim", "pulses of %1 to %2 ms, a digit ends after %3 ms"));
+    off = appendf(buf, cap, off, "%s", PULSE_TEST_JS);
+
 
     off = append_callcap_card(buf, cap, off);
     off = append_livestream_card(buf, cap, off);
@@ -10205,6 +10540,45 @@ static esp_err_t language_set_handler(httpd_req_t *req)
     }
     board_language_set(lang);
 
+    /* The page asked whether to fetch the voice pack in this language too, and the answer was yes:
+     * start it and show its progress. */
+    char voice[4] = "";
+    if (form_field(body, "voice", voice, sizeof(voice)) && voice[0] == '1' && !weather_pack_blocker()) {
+        weather_install(NULL);
+        /* The board's pages pause for the download a moment from now, so a normal page would arrive without
+         * its style sheet or not at all (seen on a payphone: a bare page). This one needs nothing more from
+         * the board: it waits, asks now and then whether the download is over, and goes back when it is. */
+        char back[128] = "", safe[128] = "/settings?tab=general";
+        if (httpd_req_get_hdr_value_str(req, "Referer", back, sizeof(back)) == ESP_OK) {
+            const char *path = strstr(back, "://");
+            path = path ? strchr(path + 3, '/') : NULL;
+            size_t k = 0;
+            for (; path && path[k] && k < sizeof(safe) - 1; k++) {
+                char c = path[k];
+                if (!(isalnum((unsigned char)c) || strchr("/?=&_.-#", c))) { k = 0; break; }
+            }
+            if (path && k) { memcpy(safe, path, k); safe[k] = '\0'; }
+        }
+        char html[1300];
+        int n = snprintf(html, sizeof(html),
+            "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<title>Voice pack</title>"
+            "<style>body{font:16px system-ui,sans-serif;max-width:34em;margin:3em auto;padding:0 1em}</style>"
+            "<h1>Downloading the voice pack</h1>"
+            "<p>The language is changed. The board is now downloading the voice pack for it, so the spoken "
+            "messages match. This takes 2 to 3 minutes, and the board's pages pause meanwhile.</p>"
+            "<p>Leave this page open: it goes back by itself when the download is done. Lifting a phone pauses "
+            "the download until you hang up.</p><p id=\"vw\">Waiting...</p>"
+            "<script>(function(){var n=0,t0=Date.now(),w=document.getElementById('vw');"
+            "setInterval(function(){n++;w.textContent='Waiting... '+Math.round((Date.now()-t0)/1000)+' s';"
+            "fetch('/api/weather',{cache:'no-store'}).then(function(r){return r.json();})"
+            ".then(function(j){if(j.pack!=2&&n>2)location.replace('%s');}).catch(function(){});},5000);})();</script>",
+            safe);
+        httpd_resp_set_type(req, "text/html; charset=utf-8");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        return httpd_resp_send(req, html, n);
+    }
+
     /* Reachable from the header picker on every page, not just Settings ->
      * General, so bounce back to wherever it was actually used. */
     redirect_to_referer_or(req, "/settings?tab=general");
@@ -10723,7 +11097,7 @@ static esp_err_t idle_power_settings_handler(httpd_req_t *req)
 }
 
 /* POST /answering_machine -- form body line=N, enabled=1 (checkbox),
- * rings=N, max_secs=N, other_line=1 (checkbox, 2-line boards only). */
+ * rings=N, max_secs=N, no_other=1 (checkbox, 2-line boards only). */
 static esp_err_t answering_machine_handler(httpd_req_t *req)
 {
     char body[WIFI_FORM_MAX_BODY];
@@ -10734,14 +11108,14 @@ static esp_err_t answering_machine_handler(httpd_req_t *req)
     form_field(body, "enabled", enabled, sizeof(enabled));
     form_field(body, "rings", rings, sizeof(rings));
     form_field(body, "max_secs", max_secs, sizeof(max_secs));
-    form_field(body, "other_line", other, sizeof(other));
+    form_field(body, "no_other", other, sizeof(other));
 
     int line = lstr[0] ? atoi(lstr) : -1;
     board_am_cfg_t cfg = {
         .enabled = (enabled[0] == '1'),
         .rings = rings[0] ? (uint8_t)strtoul(rings, NULL, 10) : 0,
         .max_ms = max_secs[0] ? (uint32_t)strtoul(max_secs, NULL, 10) * 1000 : 0,
-        .other_line = (other[0] == '1'),
+        .other_line = (other[0] != '1'),
     };
     if (line < 0 || line >= 2 || board_am_set(line, cfg) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad line or values out of range");
@@ -11588,6 +11962,110 @@ static esp_err_t dtmf_test_json_handler(httpd_req_t *req)
             cJSON_AddNumberToObject(o, "rec", kr->pass_rec);
             cJSON_AddNumberToObject(o, "tw", kr->twist_db10);
             cJSON_AddItemToArray(keys, o);
+        }
+    }
+    char *text = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t err = httpd_resp_sendstr(req, text ? text : "{}");
+    free(text);
+    return err;
+}
+
+/* POST /test/pulse -- action=start&line=N, skip, stop, save (the finished test's
+ * recommendation, for its line), or std&line=N (back to the standard limits). */
+static esp_err_t test_pulse_handler(httpd_req_t *req)
+{
+    char body[64], abuf[8] = {0}, lbuf[8] = {0};
+    if (!read_form_body(req, body, sizeof(body))) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body"); return ESP_OK;
+    }
+    form_field(body, "action", abuf, sizeof(abuf));
+    form_field(body, "line", lbuf, sizeof(lbuf));
+    int line = atoi(lbuf);
+    esp_err_t err = ESP_OK;
+    bool onhook = false;
+    if (!strcmp(abuf, "start")) {
+        err = telephony_pulse_test_start(line);
+        onhook = err == ESP_ERR_INVALID_STATE && telephony_state(line) == TEL_IDLE;
+    } else if (!strcmp(abuf, "skip")) {
+        telephony_pulse_test_skip();
+    } else if (!strcmp(abuf, "stop")) {
+        telephony_pulse_test_stop();
+    } else if (!strcmp(abuf, "save")) {
+        const pulse_test_result_t *r = telephony_pulse_test_result();
+        err = r ? telephony_pulse_timing_set(telephony_pulse_test_status().line, &r->recommended) : ESP_ERR_INVALID_STATE;
+    } else if (!strcmp(abuf, "std")) {
+        err = telephony_pulse_timing_set(line, NULL);
+    } else {
+        err = ESP_ERR_INVALID_ARG;
+    }
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, err == ESP_OK ? "{\"ok\":true}" :
+                              err == ESP_ERR_NO_MEM ? "{\"ok\":false,\"reason\":\"mem\"}" :
+                              onhook ? "{\"ok\":false,\"reason\":\"onhook\"}" : "{\"ok\":false,\"reason\":\"busy\"}");
+}
+
+static cJSON *pulse_timing_json(const pulse_timing_t *t)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "min", t->min_ms);
+    cJSON_AddNumberToObject(o, "max", t->max_ms);
+    cJSON_AddNumberToObject(o, "gap", t->gap_ms);
+    return o;
+}
+
+static esp_err_t pulse_test_json_handler(httpd_req_t *req)
+{
+    static const char *const STATES[] = { "idle", "running", "done", "stopped" };
+    static const char *const VERDICTS[] = { "good", "tuned", "slow", "unclear" };
+    telephony_pulse_test_status_t st = telephony_pulse_test_status();
+    const pulse_timing_t std = PULSE_TIMING_DEFAULT;
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "state", STATES[st.state]);
+    cJSON_AddNumberToObject(root, "line", st.line);
+    cJSON *tuned = cJSON_AddArrayToObject(root, "tuned"), *lim = cJSON_AddArrayToObject(root, "lim");
+    for (int l = 0; l < board_hw_config_get().num_lines; l++) {
+        pulse_timing_t t = ag1170_pulse_timing(l);
+        cJSON_AddItemToArray(tuned, cJSON_CreateBool(memcmp(&t, &std, sizeof(t)) != 0));
+        cJSON_AddItemToArray(lim, pulse_timing_json(&t));
+    }
+    if (st.state == TEL_PULSE_TEST_RUNNING) {
+        cJSON_AddNumberToObject(root, "digit", st.digit);
+        cJSON_AddNumberToObject(root, "step", st.idx + 1);
+        cJSON_AddNumberToObject(root, "total", st.total);
+    }
+    const pulse_test_result_t *r = telephony_pulse_test_result();
+    if (r) {
+        pulse_timing_t cur = ag1170_pulse_timing(st.line);
+        cJSON_AddStringToObject(root, "verdict", VERDICTS[r->verdict]);
+        cJSON_AddBoolToObject(root, "can_save", r->verdict != PULSE_VERDICT_UNCLEAR &&
+                                                memcmp(&r->recommended, &cur, sizeof(cur)) != 0);
+        cJSON_AddStringToObject(root, "fw", esp_app_get_description()->version);
+        cJSON_AddNumberToObject(root, "good", r->good_steps);
+        cJSON_AddNumberToObject(root, "bmin", r->break_min);
+        cJSON_AddNumberToObject(root, "bmax", r->break_max);
+        cJSON_AddNumberToObject(root, "bavg", r->break_avg);
+        cJSON_AddNumberToObject(root, "mmin", r->make_min);
+        cJSON_AddNumberToObject(root, "mmax", r->make_max);
+        cJSON_AddNumberToObject(root, "mavg", r->make_avg);
+        cJSON_AddNumberToObject(root, "bounce", r->bounce_max);
+        cJSON_AddNumberToObject(root, "pps", r->pps10);
+        cJSON_AddNumberToObject(root, "pct", r->break_pct);
+        cJSON_AddItemToObject(root, "cur", pulse_timing_json(&r->current));
+        cJSON_AddItemToObject(root, "rec", pulse_timing_json(&r->recommended));
+        cJSON *steps = cJSON_AddArrayToObject(root, "steps");
+        for (int k = 0; k < PULSE_TEST_STEPS; k++) {
+            const pulse_test_step_result_t *sr = &r->steps[k];
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "d", sr->digit);
+            cJSON_AddNumberToObject(o, "n", sr->breaks);
+            cJSON_AddBoolToObject(o, "ok", sr->good);
+            cJSON_AddNumberToObject(o, "cur", sr->count_cur);
+            cJSON_AddNumberToObject(o, "rec", sr->count_rec);
+            cJSON_AddNumberToObject(o, "bmin", sr->good ? sr->break_min : 0);
+            cJSON_AddNumberToObject(o, "bmax", sr->break_max);
+            cJSON_AddItemToArray(steps, o);
         }
     }
     char *text = cJSON_PrintUnformatted(root);
@@ -15241,6 +15719,7 @@ static esp_err_t media_upload_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, "ok\n");
         return ESP_OK;
     }
+    if (strcmp(name, WEATHER_PACK_NAME) == 0) weather_pack_changed();   /* a voice pack put there by hand */
 
     /* This is the generic "write any named file to storage" endpoint --
      * gen_prompt.py --upload uses it for prompt/clip WAVs, and
@@ -15973,7 +16452,9 @@ static esp_err_t send_update_notice(httpd_req_t *req)
  * the call's audio and took 15 s to arrive. Free memory checked when the request comes in can't
  * see that coming, so a call alone is enough. JSON, static files and the favicon still answer. */
 #define PAGE_MIN_FREE   (28 * 1024)
-#define PAGE_MIN_BLOCK  (12 * 1024)
+/* The largest single buffer a page asks for is 8.2 KB. This was 12 KB, and a board with 48 KB free in
+ * pieces of 10 KB (after a download restarted the web server) then showed the waiting page for ever. */
+#define PAGE_MIN_BLOCK  (9 * 1024)
 /* "Load it anyway" on the waiting page lasts until the next call starts: pages open during this one, as long as
  * memory is above the limits. Those stay: on a two-line board, pages opened one after another during a call
  * took free memory from 45 KB to 6 KB (2026-12-28). */
@@ -16108,6 +16589,12 @@ static esp_err_t post_guard(httpd_req_t *req)
  * Deliberately no ESP_LOGx on the way to the restart: if logging is what's
  * stuck, a log call here would hang the watchdog as well. The reason crosses
  * the restart in RTC memory and is logged properly on the next boot. */
+#ifdef CONFIG_AUDIO_CONVERT_MP3
+#define HTTPD_STACK  32768
+#else
+#define HTTPD_STACK  16384
+#endif
+#define HTTPD_START_BLOCK (HTTPD_STACK + 256)   /* one free block this big, or webui_start() doesn't try */
 #define WD_PERIOD_MS 20000
 #define WD_WAIT_MS   5000
 #define WD_MISSES    4
@@ -16126,6 +16613,42 @@ static void wd_alive_work(void *arg)
 }
 
 #define STUCK_TASK_US (120 * 1000000LL)
+
+/* Starting the server and the log lines that go with it take more stack than the watchdog has: a log line
+ * alone is about 1.8 KB. From the watchdog's own task this crashed the board (2026-12-29, after a voice pack
+ * download). So a task of its own does it, which exists only for as long as it takes. */
+#define RETRY_STACK 4096
+static volatile TaskHandle_t s_retry_waiter;
+static volatile bool         s_retry_ok;
+static void server_retry_task(void *arg)
+{
+    (void)arg;
+    /* The echo cancellers of idle lines hold some 15 KB each, and may have taken it back in the very place
+     * the server's stack was: they lend it for a moment. */
+    bool lent = net_job_begin(0);
+    if (lent && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= HTTPD_START_BLOCK) {
+        net_job_end();
+        lent = false;
+    }
+    bool freed = lent && aec_release_buffers();
+    s_retry_ok = webui_start() == ESP_OK;
+    if (freed) aec_restore_buffers();
+    if (lent) net_job_end();
+    ESP_LOGI(TAG, "watchdog: starting the web server again %s (%u bytes of stack to spare)",
+             s_retry_ok ? "worked" : "failed", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    xTaskNotifyGive(s_retry_waiter);
+    vTaskDelete(NULL);
+}
+
+static bool server_retry(void)
+{
+    s_retry_waiter = xTaskGetCurrentTaskHandle();
+    s_retry_ok = false;
+    if (xTaskCreate(server_retry_task, "web_retry", RETRY_STACK, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS)
+        return false;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    return s_retry_ok;
+}
 
 static void webui_watchdog_task(void *arg)
 {
@@ -16158,8 +16681,7 @@ static void webui_watchdog_task(void *arg)
              * want of one free 16 KB block for its stack (memory fragmented by the job that paused
              * it). Try again each period; if it still can't, restart the board once no phone is in
              * use, which gives the memory back. */
-            if (webui_start() == ESP_OK) {
-                esp_rom_printf("webui watchdog: web server started again\n");
+            if (server_retry()) {
                 misses = 0;
             } else if (++misses >= WD_MISSES && telephony_restart_ok()) {
                 esp_rom_printf("webui watchdog: web server can't start again (memory) -- restarting\n");
@@ -16223,6 +16745,42 @@ bool webui_resume(void)
     return err == ESP_OK;
 }
 
+/* httpd_start() opens its sockets first and leaves them open when its task can't be created (ESP-IDF v5.2.8),
+ * so every later try would fail with "address in use" until a restart. Nothing else uses these two ports. */
+static void close_leaked_sockets(uint16_t server_port, uint16_t ctrl_port)
+{
+    for (int fd = LWIP_SOCKET_OFFSET; fd < LWIP_SOCKET_OFFSET + CONFIG_LWIP_MAX_SOCKETS; fd++) {
+        struct sockaddr_storage a;
+        socklen_t len = sizeof(a);
+        if (getsockname(fd, (struct sockaddr *)&a, &len) != 0) continue;
+        uint16_t port = ntohs(a.ss_family == AF_INET6 ? ((struct sockaddr_in6 *)&a)->sin6_port
+                                                      : ((struct sockaddr_in *)&a)->sin_port);
+        int type = 0, listening = 0;
+        socklen_t tl = sizeof(type), ll = sizeof(listening);
+        getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &tl);
+        getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &listening, &ll);
+        if ((port == server_port && type == SOCK_STREAM && listening) || (port == ctrl_port && type == SOCK_DGRAM))
+            close(fd);
+    }
+}
+
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+/* Bench build only: stop the server as a download does and hold so much memory that it can't start again,
+ * until called with false. Leaves the rest to the watchdog. */
+bool g_bench_skip_check;   /* web_starve 2: let httpd_start() itself run out of memory */
+void webui_bench_starve(bool on)
+{
+    static void *hog[24];
+    if (!on) {
+        for (int i = 0; i < 24; i++) { free(hog[i]); hog[i] = NULL; }
+        return;
+    }
+    webui_pause();
+    for (int i = 0; i < 24 && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) > 12000; i++) hog[i] = malloc(8000);
+    s_paused = false;
+}
+#endif
+
 esp_err_t webui_start(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -16271,7 +16829,7 @@ esp_err_t webui_start(void)
      * ESP_ERR_HTTPD_HANDLERS_FULL). Leaving real headroom this time instead
      * of matching the count exactly. (Blown through again at 96 with 97
      * routes, losing the catch-all route -- each slot is only a few bytes.) */
-    config.max_uri_handlers = 172;
+    config.max_uri_handlers = 176;
     /* Default httpd task stack is 4 KB. Our page handlers stack a few
      * storage_entry_t[32]/dialplan_entry_info_t[40] arrays and then descend
      * into SPIFFS readdir -> esp_flash_read, which is itself stack-hungry;
@@ -16288,7 +16846,7 @@ esp_err_t webui_start(void)
      * REAL cost of MP3 support on this hardware (a permanent +24KB on the
      * one always-running httpd task), not the ~23KB flash delta -- see
      * audio_convert's Kconfig help text. */
-    config.stack_size = 32768;
+    config.stack_size = HTTPD_STACK;
 #else
     /* 8 KB was sized for SPIFFS-only traversal (see the comment above this
      * block). Confirmed live (2026-08ish): the Dial Codes tab, back when it
@@ -16312,13 +16870,26 @@ esp_err_t webui_start(void)
      * exposure hasn't gone away, just the one array-heavy trigger for it.
      * 16 KB is a generous, cheap (one-time, single always-running task)
      * margin against that -- no reason to walk it back now. */
-    config.stack_size = 16384;
+    config.stack_size = HTTPD_STACK;
 #endif
 
     httpd_handle_t server = NULL;
+    /* Only with room for the task's stack. Keep the margin small: with 2 KB on top, 17.9 KB free was refused
+     * and the board restarted for nothing (2026-12-29). If it fails after all, close_leaked_sockets(). */
+    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+    extern bool g_bench_skip_check;
+    if (g_bench_skip_check) largest = HTTPD_START_BLOCK;
+#endif
+    if (largest < HTTPD_START_BLOCK) {
+        ESP_LOGW(TAG, "web server not started: the largest free block is %u bytes, it needs %u",
+                 (unsigned)largest, (unsigned)HTTPD_START_BLOCK);
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "httpd_start failed: %s", esp_err_to_name(err));
+        if (err == ESP_ERR_HTTPD_TASK) close_leaked_sockets(config.server_port, config.ctrl_port);
         return err;
     }
     s_server = server;
@@ -16333,6 +16904,7 @@ esp_err_t webui_start(void)
         autoupdate_set_web_hooks(webui_pause, webui_resume);
         weather_set_web_hooks(webui_pause, webui_resume);
         weather_set_busy_hook(telephony_in_use);
+        voip_prov_set_busy_hook(telephony_in_use);
         voip_prov_set_web_hooks(webui_pause, webui_resume);
     }
 
@@ -16343,6 +16915,8 @@ esp_err_t webui_start(void)
         { .uri = "/settings",        .method = HTTP_GET, .handler = settings_page_handler },
         { .uri = "/dialplan",        .method = HTTP_GET, .handler = redirect_to_index_handler },
         { .uri = "/static/style.css",.method = HTTP_GET, .handler = static_css_handler },
+        { .uri = "/static/tr.js",    .method = HTTP_GET, .handler = static_trjs_handler },
+        { .uri = "/static/lang.json",.method = HTTP_GET, .handler = lang_json_handler },
         { .uri = "/static/favicon.svg", .method = HTTP_GET, .handler = favicon_svg_handler },
         { .uri = "/favicon.ico",     .method = HTTP_GET, .handler = favicon_ico_handler },
         { .uri = "/api/status",      .method = HTTP_GET, .handler = status_json_handler },
@@ -16482,6 +17056,8 @@ esp_err_t webui_start(void)
         { .uri = "/test/dtmf",              .method = HTTP_POST, .handler = test_dtmf_handler },
         { .uri = "/api/dtmf_test",          .method = HTTP_GET,  .handler = dtmf_test_json_handler },
         { .uri = "/dtmf_report.txt",        .method = HTTP_GET,  .handler = dtmf_report_handler },
+        { .uri = "/test/pulse",             .method = HTTP_POST, .handler = test_pulse_handler },
+        { .uri = "/api/pulse_test",         .method = HTTP_GET,  .handler = pulse_test_json_handler },
         { .uri = "/ring_freq",              .method = HTTP_POST, .handler = ring_freq_handler },
         { .uri = "/api/weather",            .method = HTTP_GET,  .handler = weather_json_handler },
         { .uri = "/api/ring_test",          .method = HTTP_GET,  .handler = ring_test_json_handler },

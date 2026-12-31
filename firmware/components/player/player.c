@@ -536,10 +536,22 @@ esp_err_t player_play_segments_lead(int line, const char *storage_name, const pl
     return play_start(line, storage_name, done_cb, ctx, false, lead_in_ms, segs, nsegs);
 }
 
+static player_alt_fn s_alt;
+void player_set_alt(player_alt_fn fn) { s_alt = fn; }
+
 static esp_err_t play_start(int line, const char *storage_name, player_done_cb_t done_cb, void *ctx,
                             bool chained, uint16_t lead_in_ms, const player_seg_t *segs, size_t nsegs)
 {
     if (line < 0 || line >= AUDIO_NUM_LINES) return ESP_ERR_INVALID_ARG;
+    /* The board's own prompts may be spoken from the voice pack, in its language. */
+    char alt[STORAGE_MAX_NAME];
+    player_seg_t alt_segs[PLAYER_ALT_SEGS];
+    size_t alt_n = !segs && s_alt ? s_alt(storage_name, alt, sizeof(alt), alt_segs) : 0;
+    if (alt_n) {
+        storage_name = alt;
+        segs = alt_segs;
+        nsegs = alt_n;
+    }
     /* A clip that was told to stop may still be winding down: its reader can be inside a storage
      * read that takes 200 ms or more, longer than the callers' own waits. Give it time to go,
      * so the new clip plays, where it used to be refused. */

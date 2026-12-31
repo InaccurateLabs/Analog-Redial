@@ -25,7 +25,7 @@ Protocol (version 1), all bodies JSON:
                                            key or board auth
     POST /api/v1/release   {line}          board auth
     POST /api/v1/status    {}              key or board auth
-    POST /api/v1/tts       {text, [start, length]}
+    POST /api/v1/tts       {text, [lang], [start, length]}
                                            key or board auth; answers audio/wav
                                            (8 kHz mu-law) when TTS is set up;
                                            with start/length, just those bytes
@@ -432,6 +432,7 @@ class Service:
         self.nonces = {}
         self.rate = {}
         self.tts_voice = ("", 0.0)   # (voice the TTS service reports, when we asked)
+        self.tts_voices = {}         # language -> voice, from the same answer
         self.tts_recent = {}         # text -> (wav, when): a board fetches a long clip in parts
         self.lock = threading.Lock()
 
@@ -578,7 +579,7 @@ class Service:
         return {"service": "analog-redial-provisioner", "protocol": PROTOCOL_VERSION,
                 "name": self.cfg["name"], "sip_server": self.cfg["sip_server"],
                 "sip_port": self.cfg["sip_port"], "server_time": int(time.time()),
-                "tts": bool(self.cfg["tts_url"]), "tts_voice": self.voice()}
+                "tts": bool(self.cfg["tts_url"]), "tts_voice": self.voice(), "tts_voices": self.voices()}
 
     def voice(self):
         """The TTS service's voice, asked at most every 5 minutes ("" if off or down)."""
@@ -587,13 +588,29 @@ class Service:
         voice, asked = self.tts_voice
         if time.time() - asked < 300:
             return voice
+        voices = {}
         try:
             with urllib.request.urlopen(self.cfg["tts_url"].rstrip("/") + "/health", timeout=2) as r:
-                voice = str(json.load(r).get("voice", ""))[:32]
+                health = json.load(r)
+            voice = str(health.get("voice", ""))[:32]
+            if isinstance(health.get("voices"), dict):
+                voices = {str(k)[:2]: str(v)[:32] for k, v in list(health["voices"].items())[:16]}
         except (OSError, ValueError):
             voice = ""
+        self.tts_voices = voices or ({"en": voice} if voice else {})
         self.tts_voice = (voice, time.time())
         return voice
+
+    def voices(self):
+        """Language -> voice, for a board that speaks another language ({} if off or down)."""
+        return self.tts_voices if self.voice() else {}
+
+    @staticmethod
+    def tts_lang(body):
+        lang = str(body.get("lang") or "en").lower()
+        if not re.fullmatch(r"[a-z]{2}", lang):
+            raise ApiError(400, "bad_lang", "lang is a two-letter language code")
+        return lang
 
     def check(self, auth, body):
         kind, name = auth
@@ -876,9 +893,10 @@ class Service:
             raise ApiError(400, "bad_text", "No text to speak")
         if len(text) > self.cfg["tts_max_chars"]:
             raise ApiError(400, "bad_text", f"Keep it under {self.cfg['tts_max_chars']} characters")
+        lang = self.tts_lang(body)
         self.check_tts_auth(auth)
         req = urllib.request.Request(url.rstrip("/") + "/synthesize",
-                                     data=json.dumps({"text": text}).encode(),
+                                     data=json.dumps({"text": text, "lang": lang}).encode(),
                                      headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
@@ -908,7 +926,7 @@ class Service:
         if (not isinstance(start, int) or not isinstance(length, int) or isinstance(start, bool)
                 or start < 0 or not 0 < length <= self.TTS_PART_MAX):
             raise ApiError(400, "bad_range", f"start >= 0 and 0 < length <= {self.TTS_PART_MAX}")
-        text = " ".join(str(body.get("text", "")).split())
+        text = self.tts_lang(body) + "\n" + " ".join(str(body.get("text", "")).split())
         now = time.time()
         with self.lock:
             self.tts_recent = {t: v for t, v in self.tts_recent.items() if now - v[1] < self.TTS_RECENT_S}

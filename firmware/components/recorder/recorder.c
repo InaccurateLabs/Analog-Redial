@@ -339,6 +339,9 @@ static void rec_task(void *arg)
         ESP_LOGI(TAG, "line %d: file ready %d ms after the recorder task started", line,
                  (int)((esp_timer_get_time() - t_task) / 1000));
     activity_log("Line %d: recording started", line + 1);
+    if (!a->downlink && audio_voice_fx(line) != VOICE_FX_NONE)
+        ESP_LOGW(TAG, "line %d: voice effect %d is on for this recording", line, (int)audio_voice_fx(line));
+    uint32_t hot_blocks = 0, blocks = 0;   /* blocks whose raw peak was near full scale: not a voice */
 
     uint32_t data_bytes = 0;
     int32_t  acc = 0;      /* decimation accumulator, carried across reads */
@@ -402,6 +405,8 @@ static void rec_task(void *arg)
         /* Gain actually applied to THIS block: the smoothed estimate,
          * capped so this specific block's own peak can't clear
          * AGC_CEILING_PEAK no matter how stale that estimate is. */
+        blocks++;
+        if (raw_peak >= 5000) hot_blocks++;
         int32_t block_gain_q8 = agc_gain_q8;
         if (raw_peak > 0) {
             int32_t ceiling_gain = (int32_t)(((int64_t)AGC_CEILING_PEAK << 8) / raw_peak);
@@ -522,6 +527,11 @@ static void rec_task(void *arg)
             o += r;
         }
         ESP_LOGI(TAG, "line %d: gain trace (x, every ~0.5 s): %s", line, tr);
+        if (hot_blocks * 4 > blocks)
+            ESP_LOGW(TAG, "line %d: '%s' is mostly full-scale noise (%u of %u blocks; voice effect %d, "
+                          "largest free block %u B): please report this log", line, a->name,
+                     (unsigned)hot_blocks, (unsigned)blocks, (int)audio_voice_fx(line),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
     }
     if (ok) activity_log("Line %d: recording saved (%.1fs)",
                          line + 1, (double)data_bytes / (double)out_rate);

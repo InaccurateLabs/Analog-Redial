@@ -94,6 +94,8 @@ const char *voip_prov_hello_status(void);
 
 /* Lets the web page be stopped while the check-in's TLS handshake runs (the web UI sets these). */
 void voip_prov_set_web_hooks(bool (*pause)(void), bool (*resume)(void));
+/* Says whether a phone is in use: the check-in waits until none is. */
+void voip_prov_set_busy_hook(bool (*busy)(void));
 
 int         voip_prov_tts_state(void);
 /* Has the server speak `text` (already expanded, e.g. {{boardname}}) and saves

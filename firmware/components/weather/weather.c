@@ -1,5 +1,6 @@
 /* weather.c -- see weather.h. */
 #include "weather.h"
+#include "payphone.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -49,7 +50,9 @@ static const char *TAG = "weather";
 /* Free memory and block above which the voice pack downloads with the web page still running. */
 #define ROOMY_FREE       (68 * 1024)
 #define ROOMY_BLOCK      (40 * 1024)
-#define MAX_RESUMES      40                       /* voice pack: times a broken download is picked up again */
+#define MAX_RESUMES      12                       /* voice pack: resumes in a row that bring no data before giving up */
+#define PACK_CALL_WAIT_S 1800                     /* voice pack: how long a download waits for a call to end */
+#define MAX_ATTEMPTS     400                      /* and connections in all (a 1.7 MB pack at one record each is about 100) */
 #define JSON_MAX         4096
 #define INDEX_MAX        8192
 #define CHUNK            2048
@@ -220,6 +223,114 @@ static bool index_lookup(const char *idx, const char *name, uint32_t *off, uint3
 }
 
 static void pack_check(void);
+static bool (*s_line_busy)(void);   /* a phone is in use */
+static bool (*s_web_pause)(void);
+static bool (*s_web_resume)(void);
+/* What the voice pack download took for itself, so it can hand both back for the length of a call. */
+static bool s_pack_web_paused, s_pack_aec_freed;
+
+/* The clips built into the firmware (the .wav files in assets) that a pack in another language can replace: it
+ * carries them as "f_<name>". Where each is in the pack, kept from pack_check() so that playing a
+ * prompt costs no read of the index: 8 bytes each, all zero for an English pack. */
+static const char *const FIXED[] = {
+    "operator", "operator_2line", "record_prompt", "am_greeting", "wrong_number", "timer_prompt", "timer_done",
+    "alarm_prompt", "alarm_done", "msg_none", "msg_menu", "msg_next", "msg_menu_last", "jenny", "wifi_setup",
+    "point", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "coin_deposit", "coin_thanks", "coin_nickel", "coin_dime", "coin_quarter",
+};
+#define FIXED_N (sizeof(FIXED) / sizeof(FIXED[0]))
+static struct { uint32_t off, len; } s_fixed[FIXED_N];
+static bool s_fixed_any;
+
+/* The payphone's "please deposit" with the board's own price in it: "coin_dep" <number> "coin_cents".
+ * Looked up once per price. */
+static struct { uint32_t off, len; } s_dep[3];
+static int s_dep_price = -1;      /* the price s_dep was looked up for */
+
+static bool index_lookup(const char *idx, const char *name, uint32_t *off, uint32_t *len);
+
+static size_t deposit_segs(player_seg_t *segs)
+{
+    int price = payphone_cfg().price_cents;
+    if (price != s_dep_price) {
+        char num[8];
+        snprintf(num, sizeof(num), "n%d", price);
+        const char *want[3] = { "coin_dep", num, "coin_cents" };
+        memset(s_dep, 0, sizeof(s_dep));
+        char *idx = read_index();
+        if (!idx) return 0;
+        for (int i = 0; i < 3; i++) {
+            uint32_t o, l;
+            if (index_lookup(idx, want[i], &o, &l)) { s_dep[i].off = o; s_dep[i].len = l; }
+        }
+        free(idx);
+        s_dep_price = price;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (!s_dep[i].len) return 0;      /* a price past the pack's numbers: the general message */
+        segs[i] = (player_seg_t){ .off = s_dep[i].off, .len = s_dep[i].len, .gap_ms = i < 2 ? 60 : 0 };
+    }
+    return 3;
+}
+
+/* The language of a clip a speech server made, from the voice named in its tag ("redial-tts
+ * voice=if_sara ..."; a Kokoro voice's first letter is its language). "" for anything else: a
+ * recording, or a file of the user's from elsewhere. */
+static const char *own_clip_lang(const char *name)
+{
+    storage_reader_t rd = { 0 };
+    if (storage_read_open(name, &rd) != ESP_OK) return "";
+    char h[160];
+    size_t n = storage_read_chunk(&rd, h, sizeof(h));
+    storage_read_close(&rd);
+    static const char KEY[] = "redial-tts voice=";
+    for (size_t i = 0; i + sizeof(KEY) <= n; i++) {
+        if (memcmp(h + i, KEY, sizeof(KEY) - 1) != 0) continue;
+        switch (h[i + sizeof(KEY) - 1]) {
+        case 'a': case 'b': return "en";
+        case 'f': return "fr";
+        case 'i': return "it";
+        case 'e': return "es";
+        default:  return "";
+        }
+    }
+    return "";
+}
+
+/* The table's entry for `name` if the pack's version is the one to play, else -1. A copy of the user's
+ * comes first when it is a recording or speaks the pack's language; one a speech server spoke in another
+ * language gives way (it is still there, and is heard again with a pack in its own language). */
+static int pack_clip(const char *name)
+{
+    if (!s_fixed_any || s_st.pack != WEATHER_PACK_READY) return -1;
+    size_t n = strlen(name);
+    if (n < 5 || strcmp(name + n - 4, ".wav") != 0) return -1;
+    for (size_t i = 0; i < FIXED_N; i++) {
+        if (strlen(FIXED[i]) != n - 4 || strncmp(FIXED[i], name, n - 4) != 0) continue;
+        if (!s_fixed[i].len) return -1;
+        if (storage_has_own(name)) {
+            const char *l = own_clip_lang(name);
+            if (!l[0] || strcmp(l, s_st.pack_lang) == 0) return -1;
+        }
+        return (int)i;
+    }
+    return -1;
+}
+
+bool weather_pack_speaks(const char *name) { return pack_clip(name) >= 0; }
+
+static size_t pack_alt(const char *name, char *alt_name, size_t alt_len, player_seg_t *segs)
+{
+    int i = pack_clip(name);
+    if (i < 0) return 0;
+    snprintf(alt_name, alt_len, "%s", WEATHER_PACK_NAME);
+    if (strcmp(name, PAYPHONE_DEPOSIT_CLIP) == 0) {
+        size_t n = deposit_segs(segs);
+        if (n) return n;
+    }
+    segs[0] = (player_seg_t){ .off = s_fixed[i].off, .len = s_fixed[i].len, .gap_ms = 0 };
+    return 1;
+}
 
 /* Is the file still there (or back)? The Storage tab, a card swap or an upload can change that behind
  * this module's back. Opening the file is all it takes; the full check only runs if the answer changed. */
@@ -230,6 +341,12 @@ void weather_pack_recheck(void)
     bool there = storage_read_open(WEATHER_PACK_NAME, &rd) == ESP_OK;
     if (there) storage_read_close(&rd);
     if (there != (s_st.pack == WEATHER_PACK_READY)) pack_check();
+}
+
+/* The file was replaced (an upload under the pack's name): read it again. */
+void weather_pack_changed(void)
+{
+    if (s_st.pack != WEATHER_PACK_INSTALLING) pack_check();
 }
 
 static void pack_check(void)
@@ -245,7 +362,26 @@ static void pack_check(void)
     }
     uint32_t mo, ml;
     bool no_clock = idx && !index_lookup(idx, "clk_at_tone", &mo, &ml);   /* the first clock word (timeclock) */
+    char lang[4] = "en";
+    const char *lp = idx ? strstr(idx, "\n#lang ") : NULL;
+    if (lp) {
+        lp += 7;
+        size_t k = 0;
+        while (k < sizeof(lang) - 1 && lp[k] >= 'a' && lp[k] <= 'z') { lang[k] = lp[k]; k++; }
+        if (k) lang[k] = '\0';
+    }
+    bool any = false;
+    s_fixed_any = false;   /* nothing plays from the table while it is rewritten */
+    s_dep_price = -1;
+    for (size_t i = 0; i < FIXED_N; i++) {
+        char key[24];
+        snprintf(key, sizeof(key), "f_%s", FIXED[i]);
+        s_fixed[i].off = s_fixed[i].len = 0;
+        if (idx && index_lookup(idx, key, &mo, &ml)) { s_fixed[i].off = mo; s_fixed[i].len = ml; any = true; }
+    }
+    s_fixed_any = any;
     taskENTER_CRITICAL(&s_lock);
+    memcpy(s_st.pack_lang, lang, sizeof(s_st.pack_lang));
     if (s_st.pack != WEATHER_PACK_INSTALLING) {
         s_st.pack = idx ? WEATHER_PACK_READY : WEATHER_PACK_MISSING;
         s_st.pack_bytes = size;
@@ -323,10 +459,20 @@ static const char *install(const char *base)
     if (why) return why;
     bool to_sd = storage_cap_bytes_internal() < INTERNAL_MIN_CAP;
 
+    /* The pack in the board's language if the project has one, else the English one. */
+    char lang[8];
+    board_language_get(lang, sizeof(lang));
+    if (strlen(lang) != 2) snprintf(lang, sizeof(lang), "en");
     char url[200];
-    snprintf(url, sizeof(url), "%sweather_en.json", base);
+    snprintf(url, sizeof(url), "%sweather_%s.json", base, lang);
     int status;
     char *mj = get_small(url, &status);
+    if (!mj && status == 404 && strcmp(lang, "en") != 0) {
+        ESP_LOGI(TAG, "no voice pack in '%s': taking the English one", lang);
+        snprintf(lang, sizeof(lang), "en");
+        snprintf(url, sizeof(url), "%sweather_en.json", base);
+        mj = get_small(url, &status);
+    }
     if (!mj) {
         static char e[64];
         snprintf(e, sizeof(e), "couldn't get the pack's description (HTTP %d)", status);
@@ -366,7 +512,7 @@ static const char *install(const char *base)
                            : storage_write_begin_local(WEATHER_PACK_NAME, size, &w);
     if (werr != ESP_OK) return "couldn't start writing the pack to storage";
 
-    snprintf(url, sizeof(url), "%sweather_en.pak", base);
+    snprintf(url, sizeof(url), "%sweather_%s.pak", base, lang);
     uint8_t *buf = malloc(CHUNK);
     mbedtls_sha256_context sha;
     mbedtls_sha256_init(&sha);
@@ -380,9 +526,13 @@ static const char *install(const char *base)
      * the middle of the download can split the block it would have used: the connection then fails
      * partway (seen on the payphone, 2026-12-22, at 60 to 380 KB). So a broken connection is opened
      * again where it stopped (an HTTP range request); the checksum covers the joined pieces. */
+    uint32_t last_total = 0;
+    int stalled = 0;   /* resumes in a row that brought nothing: a big pack may need many that do */
     for (int attempt = 0; !err && total < size; attempt++) {
         if (attempt > 0) {
-            if (attempt > MAX_RESUMES) { err = "the download stopped early: try again"; break; }
+            stalled = total > last_total ? 0 : stalled + 1;
+            last_total = total;
+            if (stalled > MAX_RESUMES || attempt > MAX_ATTEMPTS) { err = "the download stopped early: try again"; break; }
             ESP_LOGW(TAG, "voice pack: connection lost at %u KB (%u KB free, largest block %u KB): resuming",
                      (unsigned)(total / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                      (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
@@ -402,7 +552,11 @@ static const char *install(const char *base)
             continue;
         }
         int quiet = 0;
+        bool for_call = false;
         while (total < size) {
+            /* A phone was picked up: the storage writes and the encryption make its sound break up
+             * (electrical, 2026-12-30: a distorted dial tone). Stop here and carry on after the call. */
+            if (s_line_busy && s_line_busy()) { for_call = true; break; }
             int64_t t0 = esp_timer_get_time();
             int n = esp_http_client_read(c, (char *)buf, (int)(size - total < CHUNK ? size - total : CHUNK));
             int64_t t1 = esp_timer_get_time();
@@ -428,6 +582,22 @@ static const char *install(const char *base)
             }
         }
         close_url(c);
+        if (for_call) {
+            ESP_LOGI(TAG, "voice pack: a phone is in use: download paused at %u KB", (unsigned)(total / 1024));
+            set_msg(s_st.pack_msg, sizeof(s_st.pack_msg), "Paused while a phone is in use...");
+            bool had_web = s_pack_web_paused, had_aec = s_pack_aec_freed;
+            if (had_aec) { aec_restore_buffers(); s_pack_aec_freed = false; }
+            if (had_web && s_web_resume) { s_web_resume(); s_pack_web_paused = false; }
+            int waited = 0;
+            while (s_line_busy() && waited++ < PACK_CALL_WAIT_S) vTaskDelay(pdMS_TO_TICKS(1000));
+            if (s_line_busy()) { err = "stopped: a phone stayed in use. Try again after the call"; break; }
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            ESP_LOGI(TAG, "voice pack: phones idle again: carrying on");
+            if (had_aec) s_pack_aec_freed = aec_release_buffers();
+            if (had_web && s_web_pause) s_pack_web_paused = s_web_pause();
+            set_msg(s_st.pack_msg, sizeof(s_st.pack_msg), "Downloading...");
+            last_total = total > 0 ? total - 1 : 0;   /* not a resume that brought nothing */
+        }
     }
     free(buf);
     ESP_LOGI(TAG, "voice pack: %u KB in %.1f s (network %.1f s, checksum %.1f s, storage %.1f s, %d resumes); %d writes, %d over 100 ms, slowest %.0f ms",
@@ -553,8 +723,6 @@ static bool heap_ok_pack(void)
  * memory dips under the gate for a moment and a fetch that would have fitted is refused. So: give that a
  * moment to finish, and if memory is still short with no call running, hand back the echo cancellers'
  * buffers (about 13 KB for two lines) for the download and take them again afterwards. */
-static bool (*s_web_pause)(void);
-static bool (*s_web_resume)(void);
 void weather_set_web_hooks(bool (*pause)(void), bool (*resume)(void)) { s_web_pause = pause; s_web_resume = resume; }
 
 static const char *with_memory(const char *(*job)(void), const char *short_msg)
@@ -597,11 +765,11 @@ static const char *with_memory_pack(const char *base)
 {
     vTaskDelay(pdMS_TO_TICKS(1500));
     if (!net_job_begin(NET_JOB_WAIT_MS)) return "another download is running: try again in a few minutes";
-    bool freed = false;
+    s_pack_aec_freed = false;
     mem_job_begin();
     if (!heap_ok_pack()) {
-        freed = aec_release_buffers();
-        if (freed)
+        s_pack_aec_freed = aec_release_buffers();
+        if (s_pack_aec_freed)
             ESP_LOGI(TAG, "freed echo-canceller memory for the voice pack: %u bytes free, largest block %u",
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
@@ -610,33 +778,43 @@ static const char *with_memory_pack(const char *base)
      * download wants a 16.7 KB block for each record: on a 1-line payphone with 64 KB free and a 29 KB
      * block it failed (2026-12-22) as soon as the page's own requests and the storage writes had
      * split the block. A board with plenty keeps its page, and its progress bar, up. */
-    bool web_paused = false;
+    s_pack_web_paused = false;
     bool roomy = heap_caps_get_free_size(MALLOC_CAP_8BIT) >= ROOMY_FREE &&
                  heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= ROOMY_BLOCK;
-    if (!roomy && s_web_pause) web_paused = s_web_pause();
-    if (web_paused)
+    if (!roomy && s_web_pause) s_pack_web_paused = s_web_pause();
+    if (s_pack_web_paused)
         ESP_LOGI(TAG, "web page paused for the voice pack: %u KB free, largest block %u KB",
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
-    static char m[112];
+    /* Pausing the page frees its 16 KB stack, which alone is just short of the 16.7 KB a record needs: the
+     * block grows once the page's connections have closed and their memory joins it, which can take most of
+     * a minute (electrical, 2026-12-30: refused at once, fine a minute later). So wait for it, up to 90 s,
+     * unless someone picks up a phone. */
+    for (int i = 0; i < 30 && !heap_ok_pack() && !(s_line_busy && s_line_busy()); i++) {
+        if (i == 0) {
+            ESP_LOGI(TAG, "voice pack: waiting for memory to free up (up to 90 s)");
+            set_msg(s_st.pack_msg, sizeof(s_st.pack_msg), "Waiting for free memory (up to 90 seconds)...");
+        }
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+    static char m[128];
     const char *err;
     if (heap_ok_pack()) {
         err = install(base);
-        if (err && !web_paused && s_web_pause && strstr(err, "stopped early")) {
+        if (err && !s_pack_web_paused && s_web_pause && strstr(err, "stopped early")) {
             /* The running page got in the way: once more without it. */
-            web_paused = s_web_pause();
+            s_pack_web_paused = s_web_pause();
             ESP_LOGW(TAG, "voice pack download failed with the web page running: trying again without it");
-            if (web_paused) err = install(base);
+            if (s_pack_web_paused) err = install(base);
         }
     } else {
-        snprintf(m, sizeof(m), "the board is short of memory right now: try again (%u KB free, largest block %u KB; needs %u and %u)",
+        snprintf(m, sizeof(m), "short of memory after waiting 90 s: try again or restart the board (%u KB free, largest block %u KB)",
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
-                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024),
-                 (unsigned)(MIN_FREE_HEAP_PACK / 1024), (unsigned)(MIN_BLOCK_PACK / 1024));
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
         err = m;
     }
-    if (web_paused && s_web_resume) s_web_resume();   /* if it can't start, the web watchdog keeps trying */
-    if (freed) aec_restore_buffers();
+    if (s_pack_web_paused && s_web_resume) s_web_resume();   /* if it can't start, the web watchdog keeps trying */
+    if (s_pack_aec_freed) aec_restore_buffers();
     mem_job_end();
     net_job_end();
     return err;
@@ -690,7 +868,6 @@ static bool kick(void)
     return true;
 }
 
-static bool (*s_line_busy)(void);
 void weather_set_busy_hook(bool (*busy)(void)) { s_line_busy = busy; }
 
 static void tick(void *arg)
@@ -745,6 +922,7 @@ void weather_init(void)
 {
     cfg_load();
     pack_check();
+    player_set_alt(pack_alt);
     const esp_timer_create_args_t ta = { .callback = tick, .name = "weather" };
     esp_timer_handle_t t;
     if (esp_timer_create(&ta, &t) == ESP_OK) esp_timer_start_periodic(t, TICK_US);
@@ -885,7 +1063,7 @@ static const struct { const char *name, *text; } WORDS[] = {
     { "c_thunder", "thunderstorms," }, { "c_thunder_hail", "thunderstorms with hail," },
 };
 
-size_t weather_report_text(char *buf, size_t cap)
+size_t weather_report_text(char *buf, size_t cap, char sep)
 {
     if (!cap) return 0;
     buf[0] = '\0';
@@ -895,24 +1073,35 @@ size_t weather_report_text(char *buf, size_t cap)
     if (!p) return 0;
     build(p, &f, weather_cfg().parts);
     size_t off = 0;
+    bool lead = false;        /* the last piece was a number that begins its phrase ("30 percent chance...") */
     for (int i = 0; i < p->n && off + 1 < cap; i++) {
         const char *t = NULL;
         char num[8];
+        bool is_num = false;
         if (p->name[i][0] == 'n' && p->name[i][1] >= '0' && p->name[i][1] <= '9') {
             snprintf(num, sizeof(num), "%s", p->name[i] + 1);
             t = num;
+            is_num = true;
         }
         for (size_t k = 0; !t && k < sizeof(WORDS) / sizeof(WORDS[0]); k++)
             if (!strcmp(WORDS[k].name, p->name[i])) t = WORDS[k].text;
         const char *txt = t ? t : p->name[i];
         bool stop = p->gap[i] >= GAP_SENTENCE && txt[strlen(txt) - 1] != '.';
-        int w = snprintf(buf + off, cap - off, "%s%s%s", off ? " " : "", txt, stop ? "." : "");
+        /* What belongs to the phrase before: a number or "minus" after words that lead to it, and the words after a number
+         * that begins one or before a full stop's "degrees". */
+        bool after_words = i && (!strcmp(p->name[i - 1], "and") || !strcmp(p->name[i - 1], "high") ||
+                                 !strcmp(p->name[i - 1], "low") || !strcmp(p->name[i - 1], "low_only"));
+        bool minus = !strcmp(p->name[i], "minus"), was_minus = i && !strcmp(p->name[i - 1], "minus");
+        bool join = after_words || was_minus || lead || !strcmp(p->name[i], "degrees");
+        lead = is_num && !join;
+        char gap[2] = { join ? ' ' : sep, '\0' };
+        int w = snprintf(buf + off, cap - off, "%s%s%s", !off || was_minus ? "" : gap, minus ? "-" : txt, stop ? "." : "");
         if (w > 0) off += (size_t)w < cap - off ? (size_t)w : cap - off - 1;
     }
     free(p);
     /* A capital after each full stop (the clips' texts are lower-case where they join). */
     for (size_t i = 0; i < off; i++)
-        if (buf[i] >= 'a' && buf[i] <= 'z' && (i == 0 || (i >= 2 && buf[i - 1] == ' ' && buf[i - 2] == '.')))
+        if (buf[i] >= 'a' && buf[i] <= 'z' && (i == 0 || (i >= 2 && (buf[i - 1] == ' ' || buf[i - 1] == sep) && buf[i - 2] == '.')))
             buf[i] -= 32;
     return off;
 }

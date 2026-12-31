@@ -105,7 +105,33 @@ i2c_master_bus_handle_t board_i2c_bus(void)
 
 #define BOARD_ES8388_ADDR 0x10
 #define BOARD_V6_EXP_ADDR 0x38
-static int s_v6_seen = -1;   /* -1: not probed yet */
+static board_hw_rev_t s_hw_rev = BOARD_HW_NOT_PROBED;
+
+/* Which way the resistor on GPIO15 pulls: 1 up, 0 down, -1 neither (none fitted). The pin
+ * is nudged each way with the chip's own weak pulls, never driven, then left alone to read. */
+static int gpio15_resistor(void)
+{
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << GPIO_NUM_15,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    int level[2];
+    for (int up = 0; up < 2; up++) {
+        io.pull_up_en = up ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE;
+        io.pull_down_en = up ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE;
+        gpio_config(&io);
+        esp_rom_delay_us(200);
+        io.pull_up_en = GPIO_PULLUP_DISABLE;
+        io.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        gpio_config(&io);
+        esp_rom_delay_us(200);
+        level[up] = gpio_get_level(GPIO_NUM_15);
+    }
+    return level[0] == level[1] ? level[0] : -1;
+}
 
 void board_detect_codec(void)
 {
@@ -121,22 +147,36 @@ void board_detect_codec(void)
         ESP_LOGW(TAG, "codec detect: no ES8388 answering at 0x10 (built for %s)",
                  board_pcb_variant_name());
     }
-    /* Only v6 has a TCA9534A at 0x38 (U6); the coin board's is at 0x39. So
-     * the bus says which board this is, whatever the firmware was built for. */
-    s_v6_seen = i2c_master_probe(s_bus, BOARD_V6_EXP_ADDR, 50) == ESP_OK ? 1 : 0;
+    /* The board says which one it is, whatever the firmware was built for: only v6 and v7
+     * have a TCA9534A at 0x38 (U6; the coin board's is at 0x39), and R17 (100k) on GPIO15
+     * goes to GND on v6 (the BM64's MFB) but to 3.3 V on v7 (the Ethernet chip select). */
+    if (i2c_master_probe(s_bus, BOARD_V6_EXP_ADDR, 50) != ESP_OK) s_hw_rev = BOARD_HW_NO_EXPANDER;
+    else {
+        int r17 = gpio15_resistor();
+        s_hw_rev = r17 < 0 ? BOARD_HW_V6_OR_V7 : r17 ? BOARD_HW_V7 : BOARD_HW_V6;
+    }
 #if BOARD_LINE1_ON_EXPANDER
-    if (!s_v6_seen)
-        ESP_LOGW(TAG, "no expander at 0x%02X: built for SMD6, but this may not be a v6 board",
-                 BOARD_V6_EXP_ADDR);
-#else
-    if (s_v6_seen)
-        ESP_LOGE(TAG, "expander answering at 0x%02X: this looks like a v6 board, but the firmware "
-                      "is built for %s -- flash the SMD6 build", BOARD_V6_EXP_ADDR,
-                 board_pcb_variant_name());
+    if (s_hw_rev == BOARD_HW_NO_EXPANDER)
+        ESP_LOGW(TAG, "no expander at 0x%02X: built for %s, but this may not be a v6 or v7 board",
+                 BOARD_V6_EXP_ADDR, board_pcb_variant_name());
 #endif
+    if (board_hw_mismatch())
+        ESP_LOGE(TAG, "this is a %s board, but the firmware is built for %s: flash the %s build",
+                 board_hw_rev_name(), board_pcb_variant_name(), board_hw_rev_name());
 }
 
-int board_looks_like_v6(void) { return s_v6_seen; }
+board_hw_rev_t board_hw_rev(void) { return s_hw_rev; }
+
+const char *board_hw_rev_name(void)
+{
+    return s_hw_rev == BOARD_HW_V6 ? "SMD6" : s_hw_rev == BOARD_HW_V7 ? "SMD7" : "";
+}
+
+bool board_hw_mismatch(void)
+{
+    const char *hw = board_hw_rev_name();
+    return hw[0] && strcmp(hw, board_pcb_variant_name()) != 0;
+}
 
 board_codec_t board_detected_codec(void) { return s_detected_codec; }
 
@@ -857,12 +897,14 @@ esp_err_t board_intercom_set(board_intercom_t cfg)
 #define AM_RINGS_NVS_KEY1  "am_rings1"
 #define AM_MAXMS_NVS_KEY0  "am_maxms0"
 #define AM_MAXMS_NVS_KEY1  "am_maxms1"
-#define AM_OTHER_NVS_KEY0  "am_other0"
-#define AM_OTHER_NVS_KEY1  "am_other1"
+/* 1 = don't answer the board's other line. Its own key: the older "am_other0/1" meant the opposite and was
+ * off unless ticked, so nearly every board had "off" saved without anyone choosing it. */
+#define AM_OTHER_NVS_KEY0  "am_noother0"
+#define AM_OTHER_NVS_KEY1  "am_noother1"
 
 board_am_cfg_t board_am_get(int line)
 {
-    board_am_cfg_t cfg = { .enabled = false, .rings = 4, .max_ms = 30000, .other_line = false };
+    board_am_cfg_t cfg = { .enabled = false, .rings = 4, .max_ms = 30000, .other_line = true };
     nvs_handle_t h;
     if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return cfg;
     uint8_t en, rings, other;
@@ -879,7 +921,7 @@ board_am_cfg_t board_am_get(int line)
         cfg.max_ms = ms;
     }
     if (nvs_get_u8(h, line == 1 ? AM_OTHER_NVS_KEY1 : AM_OTHER_NVS_KEY0, &other) == ESP_OK) {
-        cfg.other_line = (other != 0);
+        cfg.other_line = (other == 0);
     }
     nvs_close(h);
     return cfg;
@@ -897,7 +939,7 @@ esp_err_t board_am_set(int line, board_am_cfg_t cfg)
     err = nvs_set_u8(h, line == 1 ? AM_EN_NVS_KEY1 : AM_EN_NVS_KEY0, cfg.enabled ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_u8(h, line == 1 ? AM_RINGS_NVS_KEY1 : AM_RINGS_NVS_KEY0, cfg.rings);
     if (err == ESP_OK) err = nvs_set_u32(h, line == 1 ? AM_MAXMS_NVS_KEY1 : AM_MAXMS_NVS_KEY0, cfg.max_ms);
-    if (err == ESP_OK) err = nvs_set_u8(h, line == 1 ? AM_OTHER_NVS_KEY1 : AM_OTHER_NVS_KEY0, cfg.other_line ? 1 : 0);
+    if (err == ESP_OK) err = nvs_set_u8(h, line == 1 ? AM_OTHER_NVS_KEY1 : AM_OTHER_NVS_KEY0, cfg.other_line ? 0 : 1);
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     if (err == ESP_OK) {
@@ -1088,22 +1130,21 @@ esp_err_t board_aec_on_set(int line, uint8_t version)
     return err;
 }
 
-bool board_dtmf_tuning_get(int line, void *out, size_t len)
+static bool line_blob_get(const char *key, void *out, size_t len)
 {
     nvs_handle_t h;
     if (nvs_open(BOARD_NAME_NVS_NS, NVS_READONLY, &h) != ESP_OK) return false;
     size_t got = len;
-    esp_err_t err = nvs_get_blob(h, (line == 1) ? "dtmf_t1" : "dtmf_t0", out, &got);
+    esp_err_t err = nvs_get_blob(h, key, out, &got);
     nvs_close(h);
     return err == ESP_OK && got == len;
 }
 
-esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len)
+static esp_err_t line_blob_set(const char *key, const void *data, size_t len)
 {
     nvs_handle_t h;
     esp_err_t err = nvs_open(BOARD_NAME_NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
-    const char *key = (line == 1) ? "dtmf_t1" : "dtmf_t0";
     if (data) {
         err = nvs_set_blob(h, key, data, len);
     } else {
@@ -1113,6 +1154,26 @@ esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len)
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     return err;
+}
+
+bool board_dtmf_tuning_get(int line, void *out, size_t len)
+{
+    return line_blob_get((line == 1) ? "dtmf_t1" : "dtmf_t0", out, len);
+}
+
+esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len)
+{
+    return line_blob_set((line == 1) ? "dtmf_t1" : "dtmf_t0", data, len);
+}
+
+bool board_pulse_timing_get(int line, void *out, size_t len)
+{
+    return line_blob_get((line == 1) ? "pulse_t1" : "pulse_t0", out, len);
+}
+
+esp_err_t board_pulse_timing_set(int line, const void *data, size_t len)
+{
+    return line_blob_set((line == 1) ? "pulse_t1" : "pulse_t0", data, len);
 }
 
 uint8_t board_ring_hz_get(int line)

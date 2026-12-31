@@ -407,6 +407,11 @@ static void post_event(const in_evt_t *e, uint32_t wait_ms)
         ESP_LOGE(TAG, "line %d: event %d lost -- the event queue is full (%lu so far)",
                  e->line, (int)e->type, (unsigned long)lost);
 }
+/* The line under the rotary dial test (telephony_pulse_test_*), -1 = none. Its
+ * digits go nowhere: the test times the pulses itself. */
+static volatile int s_pt_line = -1;
+static pulse_test_capture_t *volatile s_pt_cap;
+
 static void ag_cb(const ag1170_event_t *ev, void *ctx)
 {
     /* Test mode: the injected hook state is the line's state, so the real handset and dial are ignored
@@ -416,7 +421,8 @@ static void ag_cb(const ag1170_event_t *ev, void *ctx)
     switch (ev->type) {
         case AG1170_EV_OFFHOOK: e.type = IN_OFFHOOK; break;
         case AG1170_EV_ONHOOK:  e.type = IN_ONHOOK;  break;
-        case AG1170_EV_DIGIT:   e.type = IN_DIGIT; e.digit = (char)('0' + ev->digit); break;
+        case AG1170_EV_DIGIT:   if (ev->line == s_pt_line) return;   /* the rotary dial test's */
+                                e.type = IN_DIGIT; e.digit = (char)('0' + ev->digit); break;
         default: return;
     }
     post_event(&e, 200);
@@ -2537,7 +2543,8 @@ static void handle_action(int line, const dialplan_action_t *a)
             /* A two-line board's built-in prompt also mentions 321 (call the
              * other phone); an uploaded or generated operator.wav wins. */
             const char *op = "operator.wav";
-            if (board_hw_config_get().num_lines >= 2 && !storage_has_own(op)) op = "operator_2line.wav";
+            if (board_hw_config_get().num_lines >= 2 &&
+                (!storage_has_own(op) || weather_pack_speaks(op))) op = "operator_2line.wav";
             esp_err_t pe = player_play(line, op, clip_done_cb, NULL);
             if (pe != ESP_OK && op[8] == '_') { op = "operator.wav"; pe = player_play(line, op, clip_done_cb, NULL); }
             if (pe == ESP_OK) {
@@ -3467,12 +3474,14 @@ static void on_bt_call(int line, bt_call_state_t cs)
 static volatile uint32_t s_heartbeat;
 uint32_t telephony_heartbeat(void) { return s_heartbeat; }
 
+static void pt_tick(void);
 static void fsm_task(void *arg)
 {
     const TickType_t tick = pdMS_TO_TICKS(10);
     while (1) {
         in_evt_t e;
         s_heartbeat++;
+        if (s_pt_cap) pt_tick();
         while (xQueueReceive(s_q, &e, 0) == pdTRUE) {
             /* Drop events for a line with no hardware (phantom line on a
              * board configured for fewer lines than the array width). */
@@ -4204,7 +4213,7 @@ esp_err_t telephony_dtmf_test_start(int line)
 {
     if (line < 0 || line >= NLINES_ACTIVE || line >= board_hw_config_get().num_lines)
         return ESP_ERR_INVALID_ARG;
-    if (s_dt_state == TEL_DTMF_TEST_RUNNING || s_dt_state == TEL_DTMF_TEST_ANALYZING)
+    if (s_dt_state == TEL_DTMF_TEST_RUNNING || s_dt_state == TEL_DTMF_TEST_ANALYZING || s_pt_cap)
         return ESP_ERR_INVALID_STATE;
     if (s_line[line].state != TEL_DIALTONE) return ESP_ERR_INVALID_STATE;
     dtmf_test_capture_t *cap = malloc(sizeof(*cap));
@@ -4269,6 +4278,117 @@ const dtmf_test_result_t *telephony_dtmf_test_result(void)
 const char *telephony_dtmf_test_report_name(void)
 {
     return DT_REPORT_NAME;
+}
+
+/* ---- rotary dial test (telephony_pulse_test_*) ---- */
+#define PT_TIMEOUT_US (4 * 60 * 1000000LL) /* in case the page is closed with the handset up */
+
+static volatile telephony_pulse_test_state_t s_pt_state = TEL_PULSE_TEST_IDLE;
+static volatile bool s_pt_stop;
+static int64_t s_pt_deadline_us;
+static int s_pt_result_line;
+static pulse_test_result_t s_pt_result;
+
+/* From the line task, 1 ms: just stores the edge. */
+static void pt_edge(int line, int level, uint32_t held_ms, void *ctx)
+{
+    (void)ctx;
+    pulse_test_capture_t *cap = s_pt_cap;
+    if (cap && line == s_pt_line) pulse_test_on_level(cap, level, held_ms, (uint32_t)(esp_timer_get_time() / 1000));
+}
+
+/* On the phone logic's task, every pass while a test runs: steps it on, and ends it. */
+static void pt_tick(void)
+{
+    pulse_test_capture_t *cap = s_pt_cap;
+    int line = s_pt_line;
+    int64_t now = esp_timer_get_time();
+    pulse_test_tick(cap, (uint32_t)(now / 1000));
+    bool finished = cap->idx >= PULSE_TEST_STEPS;
+    if (!finished && !s_pt_stop && s_line[line].state == TEL_DIALTONE && now < s_pt_deadline_us) return;
+
+    ag1170_set_edge_cb(NULL, NULL);
+    s_pt_cap = NULL;
+    vTaskDelay(pdMS_TO_TICKS(5));   /* lets the line task finish an edge it has already started on */
+    if (finished) {
+        pulse_timing_t cur = ag1170_pulse_timing(line);
+        s_pt_result_line = line;
+        pulse_test_analyze(cap, &cur, &s_pt_result);
+        const pulse_test_result_t *r = &s_pt_result;
+        ESP_LOGI(TAG, "rotary dial test line %d: verdict %d, %d of %d digits good, breaks %u-%u ms, makes %u-%u ms, "
+                      "%u.%u pulses/s, bounce up to %u ms; recommends %u-%u ms, digit ends after %u ms",
+                 line, r->verdict, r->good_steps, PULSE_TEST_STEPS, r->break_min, r->break_max, r->make_min,
+                 r->make_max, r->pps10 / 10, r->pps10 % 10, r->bounce_max, r->recommended.min_ms,
+                 r->recommended.max_ms, r->recommended.gap_ms);
+    }
+    free(cap);
+    s_pt_line = -1;   /* after the dial has come to rest: its last digit was still the test's */
+    telephony_resume_dialtone(line);
+    s_pt_state = finished ? TEL_PULSE_TEST_DONE : TEL_PULSE_TEST_STOPPED;
+}
+
+esp_err_t telephony_pulse_test_start(int line)
+{
+    if (line < 0 || line >= NLINES_ACTIVE || line >= board_hw_config_get().num_lines)
+        return ESP_ERR_INVALID_ARG;
+    if (s_pt_cap || s_dt_state == TEL_DTMF_TEST_RUNNING || s_dt_state == TEL_DTMF_TEST_ANALYZING)
+        return ESP_ERR_INVALID_STATE;
+    if (s_line[line].state != TEL_DIALTONE) return ESP_ERR_INVALID_STATE;
+    pulse_test_capture_t *cap = malloc(sizeof(*cap));
+    if (!cap) return ESP_ERR_NO_MEM;
+    pulse_test_init(cap);
+    cap->closed_at_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    s_pt_stop = false;
+    s_pt_deadline_us = esp_timer_get_time() + PT_TIMEOUT_US;
+    /* No dial tone to break, and neither timer applies now. */
+    s_line[line].offhook_alert_at_us = 0;
+    s_line[line].intercom_at_us = 0;
+    audio_tx_silence(line);
+    s_pt_line = line;
+    s_pt_state = TEL_PULSE_TEST_RUNNING;
+    s_pt_cap = cap;
+    ag1170_set_edge_cb(pt_edge, NULL);
+    ESP_LOGI(TAG, "rotary dial test line %d started", line);
+    return ESP_OK;
+}
+
+void telephony_pulse_test_skip(void)
+{
+    pulse_test_capture_t *cap = s_pt_cap;
+    if (cap) cap->skip = true;
+}
+
+void telephony_pulse_test_stop(void)
+{
+    if (s_pt_cap) s_pt_stop = true;
+}
+
+telephony_pulse_test_status_t telephony_pulse_test_status(void)
+{
+    telephony_pulse_test_status_t st = { .state = s_pt_state, .total = PULSE_TEST_STEPS, .line = s_pt_result_line };
+    pulse_test_capture_t *cap = s_pt_cap;
+    if (cap) {
+        st.line = s_pt_line;
+        st.idx = cap->idx < PULSE_TEST_STEPS ? cap->idx : PULSE_TEST_STEPS - 1;
+        st.digit = pulse_test_digit(st.idx);
+    }
+    return st;
+}
+
+const pulse_test_result_t *telephony_pulse_test_result(void)
+{
+    return s_pt_state == TEL_PULSE_TEST_DONE ? &s_pt_result : NULL;
+}
+
+esp_err_t telephony_pulse_timing_set(int line, const pulse_timing_t *t)
+{
+    if (line < 0 || line >= NLINES_ACTIVE || (t && !pulse_timing_valid(t))) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = t ? board_pulse_timing_set(line, t, sizeof(*t)) : board_pulse_timing_set(line, NULL, 0);
+    if (err != ESP_OK) return err;
+    ag1170_set_pulse_timing(line, t);
+    if (t) ESP_LOGI(TAG, "line %d: dial pulses %u-%u ms, digit ends after %u ms", line, t->min_ms, t->max_ms, t->gap_ms);
+    else   ESP_LOGI(TAG, "line %d: dial pulse limits back to standard", line);
+    return ESP_OK;
 }
 
 dtmf_tuning_t telephony_dtmf_tuning(int line)

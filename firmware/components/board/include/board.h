@@ -47,9 +47,19 @@ bool        board_type_mismatch(void);
  * expected-vs-actual. Compare against board_pcb_variant_name() (running
  * binary's own compile-time type, board_config.h) for the other half. */
 void        board_type_recorded(char *out, size_t len);
-/* From the bus at boot (board_detect_codec): 1 if v6's U6 expander answers
- * at 0x38, 0 if not, -1 if the bus hasn't been probed. Works on any build. */
-int         board_looks_like_v6(void);
+/* The board itself, read at boot by board_detect_codec(): v6 and v7 can be told
+ * apart from each other and from older boards; v4 and v5 look the same. Works on
+ * any build. */
+typedef enum {
+    BOARD_HW_NOT_PROBED = -1,
+    BOARD_HW_NO_EXPANDER = 0,   /* older than v6 (or its expander doesn't answer) */
+    BOARD_HW_V6_OR_V7 = 1,      /* the expander answers, GPIO15's resistor is missing */
+    BOARD_HW_V6 = 6,
+    BOARD_HW_V7 = 7,
+} board_hw_rev_t;
+board_hw_rev_t board_hw_rev(void);
+const char *board_hw_rev_name(void);  /* "SMD6", "SMD7", or "" when that isn't known */
+bool        board_hw_mismatch(void);  /* it's known, and this firmware is built for another board */
 /* Records the CURRENTLY RUNNING binary's type as correct, clearing any
  * mismatch -- for a genuine board swap (old hardware retired, new board
  * really is a different variant), not for silencing a real mixup. */
@@ -284,10 +294,10 @@ esp_err_t board_intercom_set(board_intercom_t cfg);
 /* ---- Answering machine (per line) ----
  * After `rings` unanswered rings, auto-answers and plays this line's own
  * greeting (recorded via dial code 999, see telephony.c) then records the
- * caller after a beep. `other_line` gates whether an unanswered call FROM
- * this board's other line (not VoIP) also gets auto-answered -- off by
- * default, since routing a family member's unanswered intercom call to
- * voicemail isn't obviously wanted. Meaningless/hidden in the UI on a
+ * caller after a beep. `other_line`: an unanswered call from this board's
+ * other line is answered too, like one from outside. On unless switched off
+ * (changed 2026-12-29: it was off unless ticked, and a machine that was
+ * enabled never answered a 321 call). Meaningless/hidden in the UI on a
  * 1-line board. See archive/ANSWERING_MACHINE.md. */
 #define BOARD_AM_RINGS_MIN    1
 #define BOARD_AM_RINGS_MAX   15
@@ -300,7 +310,7 @@ typedef struct {
     bool     other_line;
 } board_am_cfg_t;
 
-/* Defaults to disabled / 4 rings / 30000 ms / other_line off. */
+/* Defaults to disabled / 4 rings / 30000 ms / other_line on. */
 board_am_cfg_t board_am_get(int line);
 /* ESP_ERR_INVALID_ARG if rings or max_ms are outside their MIN..MAX above. */
 esp_err_t board_am_set(int line, board_am_cfg_t cfg);
@@ -396,6 +406,11 @@ esp_err_t board_ring_hz_set(int line, uint8_t hz);
  * _set with data NULL goes back to none. */
 bool      board_dtmf_tuning_get(int line, void *out, size_t len);
 esp_err_t board_dtmf_tuning_set(int line, const void *data, size_t len);
+
+/* ---- Rotary dial pulse limits, per line ----
+ * Saved by the rotary dial test, the same way (pulse_timing_t, ag1170's). */
+bool      board_pulse_timing_get(int line, void *out, size_t len);
+esp_err_t board_pulse_timing_set(int line, const void *data, size_t len);
 
 /* ---- Speaker (earpiece) drive level, per line ----
  * ES8388 LOUT1VOL/ROUT1VOL convention (see es8388.h / the bring-up `spkamp`

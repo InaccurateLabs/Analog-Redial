@@ -32,6 +32,10 @@ In order of risk, lowest first. Each one: build, run on phone.local, compare `he
 
 Settings in 2-4 go in `sdkconfig.defaults` **and** the tracked `firmware/sdkconfig`; then delete the `build.<type>/` folders. `release.py` regenerates its own build folders.
 
+### Voice effects: robot's buffers only for robot (user asked for this, after v1.6.0)
+
+An effect costs about 9 KB of heap per line while it is on: three streams (`fx_down`, `fx_up`, `fx_up8` in `audio.c`), each from `voice_fx_create()`. Half of a stream is robot's own (`rb_in` 512 bytes and `rb_out` 1 KB), allocated for chipmunk, Dalek and tremolo too. Allocating those two only when the effect is robot saves about 4.6 KB per line for the others. Two things to get right: `voice_fx_process()` runs on the audio task, so allocate before the effect is switched on, not inside it; and switching from another effect to robot in the middle of a call has to add them (and refuse the switch, leaving the old effect on, if there is no memory). `reset()` clears both buffers, so it has to allow for them being absent.
+
 ## Pattern worth reusing
 
 Buffers for a feature that's usually off (diagnostics, streams, logs) are allocated when the feature starts and freed when it stops, not kept as static arrays. Check for a failed allocation and make readers handle "not allocated yet".

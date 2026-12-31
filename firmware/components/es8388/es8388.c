@@ -2,6 +2,7 @@
 #include "board.h"
 #include "board_pins.h"
 #include "esp_log.h"
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -10,6 +11,9 @@ static const char *TAG = "es8388";
 static i2c_master_dev_handle_t s_dev;
 static uint8_t s_addr = BOARD_CODEC_I2C_ADDR;
 static uint8_t s_shadow[0x40];
+static es8388_config_t s_cfg;          /* what the last good init used */
+static volatile bool   s_ready;        /* set up and not being set up right now: es8388_check() may look */
+static uint32_t        s_repairs;
 
 /* ES8388 control word: plain 8-bit register address + 8-bit data. */
 static esp_err_t raw_write(uint8_t reg, uint8_t value)
@@ -113,8 +117,11 @@ esp_err_t es8388_set_dac_volume(uint8_t left_step, uint8_t right_step)
     return (e1 != ESP_OK) ? e1 : e2;
 }
 
+static esp_err_t configure(uint8_t spk_l, uint8_t spk_r);
+
 esp_err_t es8388_init(const es8388_config_t *cfg)
 {
+    s_ready = false;
     es8388_config_t c = cfg ? *cfg : ES8388_DEFAULT_CONFIG();
     if (c.i2c_addr == 0) c.i2c_addr = BOARD_CODEC_I2C_ADDR;
     if (c.sample_rate_hz == 0) c.sample_rate_hz = 48000;
@@ -125,7 +132,21 @@ esp_err_t es8388_init(const es8388_config_t *cfg)
         return err;
     }
 
-    if ((err = es8388_reset()) != ESP_OK) return err;
+    /* board_speaker_volume_get() returns whatever was persisted via `spkamp` or
+     * the web UI slider, so a level set by hand survives a reboot. */
+    if ((err = configure(board_speaker_volume_get(0, ES8388_DEFAULT_SPK_VOL),
+                         board_speaker_volume_get(1, ES8388_DEFAULT_SPK_VOL))) != ESP_OK) return err;
+    s_cfg = c;
+    s_ready = true;
+    ESP_LOGI(TAG, "init ok: addr=0x%02X fs=%uHz", c.i2c_addr, (unsigned)c.sample_rate_hz);
+    return ESP_OK;
+}
+
+/* Reset the chip and write every register it needs. */
+static esp_err_t configure(uint8_t spk_l, uint8_t spk_r)
+{
+    esp_err_t err = es8388_reset();
+    if (err != ESP_OK) return err;
 
     /* Sequence below follows Espressif's proven es8388_init()/es8388_start()
      * order (esp-adf audio_hal/driver/es8388), adapted for: I2S slave (ESP32
@@ -172,11 +193,7 @@ esp_err_t es8388_init(const es8388_config_t *cfg)
      * 33; one earlier session read 19-37% at 30 that never reproduced, so this
      * is a margin, not a measured limit -- the web UI's audio-level check finds
      * the real one per board. (31 was previously picked by ear, which doesn't
-     * show distortion.)
-     * board_speaker_volume_get() returns whatever was persisted via `spkamp` or
-     * the web UI slider, so a level set by hand survives a reboot. */
-    uint8_t spk_l = board_speaker_volume_get(0, ES8388_DEFAULT_SPK_VOL);
-    uint8_t spk_r = board_speaker_volume_get(1, ES8388_DEFAULT_SPK_VOL);
+     * show distortion.) */
     es8388_set_dac_volume(spk_l, spk_r);
     raw_write(ES8388_REG_LOUT2VOL, spk_l);             /* LOUT2 mirrors LOUT1 (J7 monitor header) */
     raw_write(ES8388_REG_ROUT2VOL, spk_r);             /* ROUT2 mirrors ROUT1 (J7 monitor header) */
@@ -219,7 +236,54 @@ esp_err_t es8388_init(const es8388_config_t *cfg)
     raw_write(ES8388_REG_ADCPOWER, 0x09);              /* power up ADC L/R */
 
     es8388_set_dac_mute(false);
-
-    ESP_LOGI(TAG, "init ok: addr=0x%02X fs=%uHz", c.i2c_addr, (unsigned)c.sample_rate_hz);
     return ESP_OK;
 }
+
+/* True if the chip answers and no longer holds what was written to it. The two power registers are the test:
+ * after a reset they read 0xC0 and 0xFC, everything off. No answer isn't proof of anything. */
+static bool settings_lost(uint8_t *dac, uint8_t *adc)
+{
+    return es8388_read_reg(ES8388_REG_DACPOWER, dac) == ESP_OK &&
+           es8388_read_reg(ES8388_REG_ADCPOWER, adc) == ESP_OK &&
+           (*dac != s_shadow[ES8388_REG_DACPOWER] || *adc != s_shadow[ES8388_REG_ADCPOWER]);
+}
+
+esp_err_t es8388_check(void)
+{
+    uint8_t dac = 0, adc = 0;
+    if (!s_ready || !settings_lost(&dac, &adc)) return ESP_OK;
+    vTaskDelay(pdMS_TO_TICKS(5));
+    if (!s_ready || !settings_lost(&dac, &adc)) return ESP_OK;   /* one bad read, or someone is setting it up */
+
+    s_ready = false;
+    /* Levels set since the start (web page, micamp, the self-test) are kept, not only the saved ones. */
+    uint8_t spk_l = s_shadow[ES8388_REG_LOUT1VOL], spk_r = s_shadow[ES8388_REG_ROUT1VOL];
+    uint8_t amp = s_shadow[ES8388_REG_ADCCONTROL1], mute = s_shadow[ES8388_REG_DACCONTROL3];
+    uint8_t vl = s_shadow[ES8388_REG_LADCVOL], vr = s_shadow[ES8388_REG_RADCVOL];
+    esp_err_t err = configure(spk_l, spk_r);
+    raw_write(ES8388_REG_ADCCONTROL1, amp);
+    raw_write(ES8388_REG_LADCVOL, vl);
+    raw_write(ES8388_REG_RADCVOL, vr);
+    raw_write(ES8388_REG_DACCONTROL3, mute);
+    s_repairs++;
+    uint8_t dac2 = 0, adc2 = 0;
+    if (err == ESP_OK && settings_lost(&dac2, &adc2)) err = ESP_FAIL;
+    s_ready = true;
+    ESP_LOGW(TAG, "the codec had lost its settings (DACPOWER 0x%02X, ADCPOWER 0x%02X: no sound either way), %s; "
+             "%u time(s) since the start", dac, adc, err == ESP_OK ? "set up again" : "setting it up again FAILED",
+             (unsigned)s_repairs);
+    return err;
+}
+
+uint32_t es8388_repairs(void) { return s_repairs; }
+
+#if CONFIG_BRINGUP_BENCH_FIXTURE
+esp_err_t es8388_upset(void)
+{
+    if (!s_dev) return ESP_ERR_INVALID_STATE;
+    const uint8_t on[2] = { ES8388_REG_CONTROL1, 0x80 }, off[2] = { ES8388_REG_CONTROL1, 0x00 };
+    esp_err_t err = i2c_master_transmit(s_dev, on, 2, 100);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    return err == ESP_OK ? i2c_master_transmit(s_dev, off, 2, 100) : err;
+}
+#endif

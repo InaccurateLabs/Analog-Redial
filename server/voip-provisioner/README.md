@@ -55,7 +55,7 @@ Install with `--with-tts` (on a re-run, repeat your other options too):
 sudo ./install.sh --sip-server pbx.local --with-tts
 ```
 
-It adds `redial-tts`, a second service that only listens on `127.0.0.1:8078`, in its own Python environment with the Kokoro voice model (about 350 MB, downloaded once). No new port is opened: boards ask the provisioner on its usual port, and the provisioner forwards to it. One voice serves every board (`af_sarah`; pick another with `--tts-voice`).
+It adds `redial-tts`, a second service that only listens on `127.0.0.1:8078`, in its own Python environment with the Kokoro voice model (about 350 MB, downloaded once). No new port is opened: boards ask the provisioner on its usual port, and the provisioner forwards to it. One English voice serves every board (`af_sarah`; pick another with `--tts-voice`). A board set to another language asks for speech in it: French (`ff_siwis`), Spanish (`ef_dora`) and Italian (`if_sara`) are built in, and `--voices fr=…,es=…` on `redial-tts` changes or adds one (any Kokoro voice; its first letter is its language).
 
 On a board, each spoken-prompt box (operator message, record prompt, answering-machine greeting) then has a **Generate on server** button. The audio comes back as 8 kHz mu-law WAV, trimmed and levelled, and is saved on the board.
 
@@ -142,7 +142,7 @@ All bodies are JSON. Every POST carries `Authorization: Redial-HMAC id="key:<id>
 | `POST /api/v1/circle/rename` `{circle, name}` | board (member) | `{id, name}` |
 | `POST /api/v1/circle/member` `{circle, listed}` | board (member) | `{id, name, listed}`: whether the others in the circle see this board in their list (default yes; unlisted boards can still call and be called) |
 | `POST /api/v1/label` `{line, label}` | board | `{number, line, label}`: names the number on that line (up to 24 characters, e.g. `Max`). The household and circles see it next to the number, and it's the caller ID. `register` also takes `label` |
-| `POST /api/v1/tts` `{text}`, optionally `start`, `length` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`, `bad_range`). With `start`/`length` (up to 256 KB), just those bytes of the clip; the RIFF header gives the clip's size. Boards fetch long clips in 24 KB parts, each on a new connection, so TLS records stay small enough for their memory |
+| `POST /api/v1/tts` `{text}`, optionally `lang`, `start`, `length` | key or board | `audio/wav` (8 kHz mono mu-law), or a JSON error (`tts_unavailable`, `tts_failed`, `bad_text`, `bad_lang`, `bad_range`). `lang` is a two-letter code (default `en`); `/api/v1/info` lists the languages the server speaks in `tts_voices`. With `start`/`length` (up to 256 KB), just those bytes of the clip; the RIFF header gives the clip's size. Boards fetch long clips in 24 KB parts, each on a new connection, so TLS records stay small enough for their memory |
 
 Errors come back as `{"error": "<code>", "message": "<readable text>"}`.
 
