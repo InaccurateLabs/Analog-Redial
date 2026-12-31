@@ -67,6 +67,23 @@ The bare board plus SMT assembly, delivered to the US. **Assembly includes the S
 
 JLCPCB's minimum order is 5, so you end up with four spare boards. Most of the price is fixed set-up and shipping.
 
+### Example: five boards shipped to France
+
+From a builder's v6 order in December 2026, in euros:
+
+| | 5 boards |
+|---|---|
+| JLCPCB: assembled boards | €46.33 |
+| DigiKey: parts to solder, before VAT* | €153.35 |
+| Shipping (JLCPCB by DHL Express; DigiKey was free) | €21.66 |
+| Import taxes, customs fees and VAT** | €83.27 |
+| **Delivered total** | **€304.61** |
+| **Per board** | **about €61** |
+
+\* Scaled up from an order for three boards. It includes a Bluetooth module (BT401) and a USB-C power supply for each board, which the US prices above don't.
+
+\** €52.60 on the boards (€13.60 import taxes paid to JLCPCB, €39.00 EU customs fees paid to DHL) and €30.67 for 20% VAT on the DigiKey parts.
+
 
 ## Ordering from JLCPCB
 

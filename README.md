@@ -141,7 +141,7 @@ Most of a small order is fixed PCB setup fees, so boards get cheaper when people
 
 Questions? [Join the Discord](https://discord.gg/zEZkqfcxqE) and ask there.
 
-Price breakdown: [Get a board](docs/board.md#what-it-costs).
+Price breakdown: [Get a board](docs/board.md#what-it-costs). Ordering from Europe? See the [example order shipped to France](docs/board.md#example-five-boards-shipped-to-france).
 
 ---
 <br><img src="docs/pics/V5_board_annotated.png" width="600" alt="Analog Redial v5 board, with its parts labelled">
