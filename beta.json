@@ -1,0 +1,49 @@
+{
+  "version": "v1.6.1-beta.8",
+  "channel": "beta",
+  "released": "2026-12-31",
+  "notes": "French and Italian: pages that stayed English are translated (recent activity, message texts, weather preview, firmware card, dial test result, VoIP steps). French voice: numbers 80 to 101 pronounced correctly, vingt et une before heure, minute and seconde, smoother weather report. Press Get the translation and download the voice pack again to get these.",
+  "base": "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/",
+  "images": {
+    "smd4/16MB": {
+      "file": "v1.6.1-beta.8/smd4-16MB.bin",
+      "size": 2361328,
+      "sha256": "354acd37331c2bc8fe10d8f2dedbe24998371ff1a767cb4036f25093fe1e2f05"
+    },
+    "smd5/16MB": {
+      "file": "v1.6.1-beta.8/smd5-16MB.bin",
+      "size": 2360896,
+      "sha256": "da2059c2be5bf2268f55bdb928dbb1f812df56231aa605235494d66fa50d4245"
+    },
+    "smd6/16MB": {
+      "file": "v1.6.1-beta.8/smd6-16MB.bin",
+      "size": 2366208,
+      "sha256": "391bfde66c7bbf8373d5118be867536abc3ad2d42a0c5ac44cbe090ea3f22a25"
+    },
+    "smd2/16MB": {
+      "file": "v1.6.1-beta.8/smd2-16MB.bin",
+      "size": 2343952,
+      "sha256": "eebb426346d68eef95c08b7eab66d3e4209767cf7a17cb5484dc123aec65c1ae"
+    },
+    "smd4/8MB": {
+      "file": "v1.6.1-beta.8/smd4-8MB.bin",
+      "size": 2293216,
+      "sha256": "2d8c1b0f7bb41a6cc50aa6736bb17f9b8f6d774520454d90aa06a0ec0531ecec"
+    },
+    "smd5/8MB": {
+      "file": "v1.6.1-beta.8/smd5-8MB.bin",
+      "size": 2292784,
+      "sha256": "4e08204b0f15ee40b1fcd37f545dc88231e2f0b3cff4317a9ec8559a47160988"
+    },
+    "smd6/8MB": {
+      "file": "v1.6.1-beta.8/smd6-8MB.bin",
+      "size": 2298096,
+      "sha256": "b632a7e42fd079278dd1348a8355b6e351d6aa06c1a1d598e761cb1c9fce1b21"
+    },
+    "smd2/8MB": {
+      "file": "v1.6.1-beta.8/smd2-8MB.bin",
+      "size": 2276128,
+      "sha256": "4bfbb877e3e926ba548a822d623720097ce0d5153fb0e896e87a142170e14009"
+    }
+  }
+}

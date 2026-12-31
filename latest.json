@@ -1,0 +1,49 @@
+{
+  "version": "v1.6.0",
+  "channel": "stable",
+  "released": "2026-12-29",
+  "notes": "A big release: many fixes, more free memory, and new things to dial. New: speaking clock (dial 6478 or 863); upload any audio file as a dial code clip; storage backup and restore; jitter buffer on by default for smoother internet calls; coin counting by a 3-slot payphone's own bell; dial codes that call a SIP address on your network; play every tone from Settings. Fixed: answering a ringing phone could restart the board; the Scavenger hunt page restarted it; an audio chip that lost its settings left calls silent until a restart; saving recordings got slower over time; skips in the weather report; chipmunk voice broke up at high pitch; the web page could stay away after a download. Changed: the timer is now 852 (was 846); the answering machine, if on, also answers calls from the board's other line (Settings can turn that off). Thanks to jerub for the memory-safety fixes. Not tested on a v2 board or an 8 MB module.",
+  "base": "https://raw.githubusercontent.com/InaccurateLabs/Analog-Redial/firmware/",
+  "images": {
+    "smd4/16MB": {
+      "file": "v1.6.0/smd4-16MB.bin",
+      "size": 2326816,
+      "sha256": "dd2478148113bb4ee1a5e54d685bbcb0d7190f91dff6fc39d6404315751bced5"
+    },
+    "smd5/16MB": {
+      "file": "v1.6.0/smd5-16MB.bin",
+      "size": 2326400,
+      "sha256": "499f85a0fe9ce1360cf02b1dd2aa85ee74232a46f955bcd25e961a7af2060134"
+    },
+    "smd6/16MB": {
+      "file": "v1.6.0/smd6-16MB.bin",
+      "size": 2331712,
+      "sha256": "a43c345ededcda85030d5fafe168f6cd5b62a5af1d367e21ec0954ef0c24fe9c"
+    },
+    "smd2/16MB": {
+      "file": "v1.6.0/smd2-16MB.bin",
+      "size": 2309424,
+      "sha256": "96bce514fe1e3f78a31835eed2da67e51f5ccb0f5eab29100513549943ac73bd"
+    },
+    "smd4/8MB": {
+      "file": "v1.6.0/smd4-8MB.bin",
+      "size": 2258656,
+      "sha256": "2698d4631723486712b522a2b04cf8ad7bd19f2af2e99e81ce3ef9122d735e6b"
+    },
+    "smd5/8MB": {
+      "file": "v1.6.0/smd5-8MB.bin",
+      "size": 2258240,
+      "sha256": "4b6766f675b37d44b7c385b643c0ffd459f88f512c9e586f526e611e2f4214a8"
+    },
+    "smd6/8MB": {
+      "file": "v1.6.0/smd6-8MB.bin",
+      "size": 2263552,
+      "sha256": "fae8ad0a5ad7b6dec5a2daafc446f330c83ea32ef4c8568ac42c7bf790984177"
+    },
+    "smd2/8MB": {
+      "file": "v1.6.0/smd2-8MB.bin",
+      "size": 2241632,
+      "sha256": "285829628f1dee85c1f947ef77b1d3ca21ef301d88c6747057f09f7003165036"
+    }
+  }
+}
